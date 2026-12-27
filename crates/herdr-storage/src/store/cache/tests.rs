@@ -21,33 +21,37 @@ fn each_flush_waits_for_its_revision_and_newer_mutations_coalesce() {
     store.set("key".into(), Json::from(3)).unwrap();
     store.flush().unwrap().unwrap()(3);
     assert!(store.begin_write().is_none());
-    first.persist().unwrap();
-    assert_eq!(store.finish_write(&first, true), [1]);
+    assert_eq!(store.finish_write(first.persist()), (vec![1], Ok(())));
     assert_eq!(load(&path).unwrap().unwrap()["key"], 1);
     let next = store.begin_write().unwrap();
-    next.persist().unwrap();
+    let completed = next.persist();
+    assert!(store.begin_write().is_none());
     assert_eq!(load(&path).unwrap().unwrap()["key"], 3);
-    assert_eq!(store.finish_write(&next, true), [2, 3]);
+    assert_eq!(store.finish_write(completed), (vec![2, 3], Ok(())));
     assert!(store.begin_write().is_none());
     assert!(store.flush().unwrap().is_none());
 }
 
 #[test]
 fn a_failed_write_parks_until_a_new_mutation_or_explicit_flush() {
-    let mut store = store();
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("store.json");
+    let mut store = Cache::open(path.clone());
+    std::fs::create_dir(&path).unwrap();
     store.set("key".into(), Json::from(1)).unwrap();
-    store.flush().unwrap().unwrap()(1);
-    let first = store.begin_write().unwrap();
-    assert_eq!(store.finish_write(&first, false), [1]);
-    assert!(store.begin_write().is_none());
-    store.flush().unwrap().unwrap()(2);
-    let retry = store.begin_write().unwrap();
-    assert!(store.finish_write(&first, true).is_empty());
-    assert_eq!(store.finish_write(&retry, false), [2]);
-    assert!(store.begin_write().is_none());
+    for waiter in [1, 2] {
+        store.flush().unwrap().unwrap()(waiter);
+        let write = store.begin_write().unwrap();
+        let (waiting, outcome) = store.finish_write(write.persist());
+        assert_eq!(waiting, [waiter]);
+        assert!(outcome.is_err());
+        assert!(store.begin_write().is_none());
+    }
+    std::fs::remove_dir(&path).unwrap();
     store.clear().unwrap();
     let last = store.begin_write().unwrap();
-    assert_eq!(last.body.as_slice(), b"{}");
+    assert_eq!(store.finish_write(last.persist()), (vec![], Ok(())));
+    assert_eq!(std::fs::read(path).unwrap(), b"{}");
 }
 
 #[test]
@@ -58,6 +62,25 @@ fn an_abandoned_write_allows_another_attempt() {
     assert!(store.begin_write().is_none());
     drop(write);
     assert!(store.begin_write().is_some());
+}
+
+#[test]
+fn matching_revision_numbers_do_not_authorize_another_caches_completion() {
+    let temp = tempfile::tempdir().unwrap();
+    let create = |file: &str| {
+        let mut cache = Cache::<usize>::open(temp.path().join(file));
+        cache.set("key".into(), file.into()).unwrap();
+        cache.flush().unwrap().unwrap()(1);
+        cache
+    };
+    let mut left = create("left");
+    let mut right = create("right");
+    let pending = right.begin_write().unwrap();
+    let other = left.begin_write().unwrap().persist();
+    let (waiting, outcome) = right.finish_write(other);
+    assert!(waiting.is_empty() && outcome.is_err());
+    assert_eq!(right.finish_write(pending.persist()), (vec![1], Ok(())));
+    assert!(left.begin_write().is_some());
 }
 
 #[test]
@@ -120,8 +143,8 @@ fn failed_replacement_keeps_the_old_value_and_snapshot() {
     assert!(store.set("key".into(), oversized).is_err());
     assert_eq!(store.values().unwrap()["key"], "old");
     let write = store.begin_write().unwrap();
-    assert_eq!(write.revision, 1);
-    assert_eq!(*write.body, encode(store.values().unwrap()).unwrap());
+    assert_eq!(*write.revision, 1);
+    assert_eq!(*write.stage.body, encode(store.values().unwrap()).unwrap());
 }
 
 #[test]

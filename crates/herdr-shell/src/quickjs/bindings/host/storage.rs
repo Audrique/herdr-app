@@ -35,15 +35,14 @@ fn drive(host: &tasks::Host, store: SharedCache) {
     let Some(write) = store.borrow_mut().begin_write() else {
         return;
     };
-    let work = write.clone();
     let next = host.clone();
     host.run_blocking(
-        move || work.persist(),
-        move |result| {
+        move || write.persist(),
+        move |completed| {
+            let (waiters, result) = store.borrow_mut().finish_write(completed);
             if let Err(error) = &result {
                 tracing::error!("the store could not be written: {error}");
             }
-            let waiters = store.borrow_mut().finish_write(&write, result.is_ok());
             // Settling a waiter can immediately write to the same cache.
             for settle in waiters {
                 settle(result.clone());

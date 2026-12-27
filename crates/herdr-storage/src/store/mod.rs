@@ -2,7 +2,7 @@
 //! same encoding, owner permissions and durable replacement.
 
 mod cache;
-pub use cache::{Cache, PendingWrite};
+pub use cache::{Cache, Completed, DiskWrite, Pending};
 use serde_json::Value as Json;
 
 use std::io::{Read, Write};

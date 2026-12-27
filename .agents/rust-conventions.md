@@ -33,8 +33,10 @@ Consult the [component map](knowledge/architecture.md) before choosing a crate.
   can retry or publish once. A [published snapshot](../crates/herdr-shell/src/view/snapshot.rs)
   owns the live handlers until the last frame releases it.
 - Prefer distinct types when their data differs. Use a state parameter when
-  phases carry the same identity forward. Use an enum for alternatives chosen
-  at runtime. Check external inputs, permissions and current owners again at
+  phases carry the same identity forward. A [store write](../crates/herdr-storage/src/store/cache/mod.rs)
+  goes from `DiskWrite<Pending>` to `DiskWrite<Completed>`. The cache accepts
+  the completion once and verifies the ticket belongs to that cache.
+- Use an enum for alternatives chosen at runtime. Check external inputs, permissions and current owners again at
   the point of use. A type cannot guarantee a folder still exists after an await.
 
 ## Test the contract

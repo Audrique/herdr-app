@@ -19,22 +19,42 @@ struct Disk<W> {
     path: PathBuf,
     revision: u64,
     dirty: Option<Arc<Vec<u8>>>,
-    in_flight: Weak<PendingWrite>,
+    in_flight: Weak<u64>,
     paused: bool,
     waiting: Vec<(u64, W)>,
 }
 
-/// Keep this ticket until completion. Dropping abandoned work lets the
-/// next mutation or flush start a write without an explicit cancellation.
-pub struct PendingWrite {
+/// A single attempt to persist a revision. Dropping either stage releases
+/// the reservation, so an abandoned job can be retried.
+///
+/// A previous revision cannot run again after a newer write.
+/// ```compile_fail,E0382
+/// # use herdr_storage::store::Cache;
+/// # fn replay(cache: &mut Cache<()>) {
+/// let write = cache.begin_write().unwrap();
+/// let _done = write.persist();
+/// let _replay = write.persist();
+/// # }
+/// ```
+#[must_use = "finish the write or drop it to allow a retry"]
+pub struct DiskWrite<Stage> {
+    revision: Arc<u64>,
+    stage: Stage,
+}
+
+pub struct Pending {
     path: PathBuf,
-    revision: u64,
     body: Arc<Vec<u8>>,
 }
 
-impl PendingWrite {
-    pub fn persist(&self) -> Result<(), String> {
-        persist(&self.path, &self.body)
+pub struct Completed(Result<(), String>);
+
+impl DiskWrite<Pending> {
+    pub fn persist(self) -> DiskWrite<Completed> {
+        DiskWrite {
+            revision: self.revision,
+            stage: Completed(persist(&self.stage.path, &self.stage.body)),
+        }
     }
 }
 
@@ -110,18 +130,18 @@ impl<W> Cache<W> {
         }
     }
 
-    pub fn begin_write(&mut self) -> Option<Arc<PendingWrite>> {
+    pub fn begin_write(&mut self) -> Option<DiskWrite<Pending>> {
         let disk = self.disk.as_mut()?;
         if disk.paused || disk.in_flight.strong_count() != 0 {
             return None;
         }
-        let write = Arc::new(PendingWrite {
+        let stage = Pending {
             path: disk.path.clone(),
-            revision: disk.revision,
             body: disk.dirty.clone()?,
-        });
-        disk.in_flight = Arc::downgrade(&write);
-        Some(write)
+        };
+        let revision = Arc::new(disk.revision);
+        disk.in_flight = Arc::downgrade(&revision);
+        Some(DiskWrite { stage, revision })
     }
 
     /// Check the limit before the host allocates a task. A clean file
@@ -141,18 +161,24 @@ impl<W> Cache<W> {
         }))
     }
 
-    /// Return the affected waiters. Waking them can immediately mutate this cache.
-    #[must_use]
-    pub fn finish_write(&mut self, write: &Arc<PendingWrite>, success: bool) -> Vec<W> {
-        let Some(disk) = &mut self.disk else {
-            return vec![];
+    /// Return waiters and their actual disk outcome. Waking a waiter can
+    /// immediately mutate the same cache, so the caller releases its borrow first.
+    pub fn finish_write(&mut self, write: DiskWrite<Completed>) -> (Vec<W>, Result<(), String>) {
+        let Some(disk) = self
+            .disk
+            .as_mut()
+            .filter(|disk| disk.in_flight.ptr_eq(&Arc::downgrade(&write.revision)))
+        else {
+            return (
+                Vec::new(),
+                Err("localStorage write belongs to a different cache".into()),
+            );
         };
-        if !disk.in_flight.ptr_eq(&Arc::downgrade(write)) {
-            return vec![];
-        }
+        let revision = *write.revision;
+        let Completed(outcome) = write.stage;
         disk.in_flight = Weak::new();
-        if write.revision == disk.revision {
-            if success {
+        if revision == disk.revision {
+            if outcome.is_ok() {
                 disk.dirty = None;
             } else {
                 // Only an explicit flush or a newer snapshot should retry.
@@ -161,11 +187,13 @@ impl<W> Cache<W> {
         }
         let count = disk
             .waiting
-            .partition_point(|(revision, _)| *revision <= write.revision);
-        disk.waiting
+            .partition_point(|(requested, _)| *requested <= revision);
+        let waiters = disk
+            .waiting
             .drain(..count)
             .map(|(_, waiter)| waiter)
-            .collect()
+            .collect();
+        (waiters, outcome)
     }
 }
 

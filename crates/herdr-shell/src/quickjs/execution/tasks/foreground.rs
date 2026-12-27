@@ -31,8 +31,8 @@ impl Host {
 
     pub(in crate::quickjs) fn run_blocking<T: Send + 'static>(
         &self,
-        work: impl FnOnce() -> Result<T, String> + Send + 'static,
-        done: impl FnOnce(Result<T, String>) + 'static,
+        work: impl FnOnce() -> T + Send + 'static,
+        done: impl FnOnce(T) + 'static,
     ) {
         let background = self.background.clone();
         self.foreground
