@@ -78,19 +78,6 @@ pub struct ViewType {
     application: Option<Rc<ApplicationGeneration>>,
 }
 
-/// An application entry loaded by one [`ShellRuntime`].
-///
-/// The JavaScript class stays opaque so hosts cannot bypass initialization,
-/// policy, task ownership, or application-generation cleanup. It is a
-/// single-mount handle: the owning runtime consumes it on its first mount
-/// attempt, including an attempt whose construction or initialization fails.
-/// A foreign runtime is rejected before that consumption.
-pub struct LoadedApplication {
-    runtime: Weak<ShellRuntime>,
-    view_type: ViewType,
-    mounted: Cell<bool>,
-}
-
 impl ViewType {
     /// A view class handed straight to the host rather than read off a
     /// module's default export.

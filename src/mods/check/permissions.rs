@@ -1,15 +1,18 @@
 use std::path::Path;
 
 use anyhow::Context as _;
-use herdr_shell::{ApplicationSource, Capabilities, manifest::Manifest};
+use herdr_shell::{ApplicationSource, Capabilities, Policy, manifest::Manifest};
 
-pub(super) fn grant(source: &ApplicationSource) -> anyhow::Result<()> {
+pub(super) fn grant(source: &ApplicationSource, host: Policy) -> anyhow::Result<Policy> {
     let root = source.root();
-    let store = herdr_shell::set_bundle_id(&herdr_shell::bundle_id_for_path(root))?;
+    let id = herdr_shell::bundle_id_for_path(root);
+    let store = herdr_shell::app_data_dir(&id)?;
     std::fs::create_dir_all(&store)
         .with_context(|| format!("cannot create mod storage in {}", store.display()))?;
-    herdr_shell::set_capabilities(local_capabilities(root, &store, source.manifest()));
-    Ok(())
+    Ok(host
+        .with_application(id)
+        .with_storage_path(store.join("store.json"))
+        .with_capabilities(local_capabilities(root, &store, source.manifest())))
 }
 
 fn local_capabilities(root: &Path, store: &Path, manifest: Option<&Manifest>) -> Capabilities {

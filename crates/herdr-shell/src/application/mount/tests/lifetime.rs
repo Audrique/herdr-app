@@ -19,7 +19,9 @@ fn only_the_mounting_runtime_can_begin_closing_a_root(cx: &mut TestAppContext) {
     let window = cx.add_window(|_, _| gpui::Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     context.update(|window, cx| {
-        let root = owner.try_load(fixture.path(), window, cx).unwrap();
+        let root = owner
+            .try_load(fixture.path(), Policy::new(), window, cx)
+            .unwrap();
         let view = &root.read(cx).application().unwrap().view;
         let generation = view.read(cx).application_generation().unwrap();
         other.close_now(&root, Instant::now(), window, cx);
@@ -56,7 +58,9 @@ fn releasing_a_reloaded_root_retires_the_live_view_even_if_a_frame_retains_it(
     let window = cx.add_window(|_, _| gpui::Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let (root, retained, live) = context.update(|window, cx| {
-        let root = runtime.try_load(fixture.path(), window, cx).unwrap();
+        let root = runtime
+            .try_load(fixture.path(), Policy::new(), window, cx)
+            .unwrap();
         let view = root.read(cx).application().unwrap().view.clone();
         let original = view.read(cx).application_generation().unwrap();
         runtime.reload_now(&root, window, cx).unwrap();
@@ -126,7 +130,7 @@ fn async_init_retains_the_selected_policy_and_notifies_its_view(cx: &mut TestApp
     let policy =
         Policy::new().with_capabilities(source.manifest().unwrap().capabilities(root, data.path()));
     let view = context
-        .update(|window, cx| load_view_with_policy(&runtime, &source, Rc::new(policy), window, cx))
+        .update(|window, cx| load_view_with_policy(&runtime, &source, policy, window, cx))
         .unwrap();
     draw(&mut context, &view);
     assert!(snapshot_text(&mut context, &view).contains("pending"));
@@ -156,4 +160,60 @@ fn snapshot_text(context: &mut VisualTestContext, view: &Entity<ScriptView>) -> 
             .map(crate::RenderSnapshot::debug_tree)
             .unwrap_or_default()
     })
+}
+
+#[gpui::test]
+fn shared_code_keeps_the_host_and_session_of_each_mount_on_reload(cx: &mut TestAppContext) {
+    use crate::{HostModule, HostValue};
+    use std::cell::RefCell;
+
+    cx.update(crate::init);
+    let fixture = TempTree::new("copy-policy");
+    fixture.write(
+        "main.js",
+        r#"
+        import { View } from "gpui-kit";
+        import { visit } from "fixture";
+        export default class extends View {
+            init() {
+                sessionStorage.setItem("owner", visit(sessionStorage.getItem("owner") ?? "fresh"));
+            }
+            render() { return "ready"; }
+        }"#,
+    );
+    let runtime = ShellRuntime::new_isolated().unwrap();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let policy = |name: &'static str| {
+        let seen = seen.clone();
+        Policy::new()
+            .with_host_module(HostModule::new("fixture").function("visit", move |args| {
+                seen.borrow_mut().push((name, args.string(0)?.to_owned()));
+                Ok(HostValue::from(name))
+            }))
+            .unwrap()
+    };
+    cx.add_empty_window().update(|window, cx| {
+        let first = runtime
+            .try_load(fixture.path(), policy("one"), window, cx)
+            .unwrap();
+        let second = runtime
+            .try_load(fixture.path(), policy("two"), window, cx)
+            .unwrap();
+        assert!(
+            runtime
+                .try_load(fixture.path(), Policy::new(), window, cx)
+                .is_err()
+        );
+        runtime.reload_now(&first, window, cx).unwrap();
+        runtime.reload_now(&second, window, cx).unwrap();
+    });
+    assert_eq!(
+        *seen.borrow(),
+        [
+            ("one", "fresh".to_owned()),
+            ("two", "fresh".to_owned()),
+            ("one", "one".to_owned()),
+            ("two", "two".to_owned()),
+        ]
+    );
 }

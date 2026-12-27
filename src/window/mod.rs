@@ -140,7 +140,7 @@ struct PendingTerminalChange {
 
 struct MountedMod {
     inst: Instance,
-    /// Its number for commands (`mods::prepare_load`); 0 if it never loaded.
+    /// The command destination assigned when loading starts.
     id: u64,
     root: Option<Entity<ShellRoot>>,
     _watch: Option<Watcher>,

@@ -1,21 +1,14 @@
 //! One-shot checks use the Desktop host module and an in-memory shared store.
 mod permissions;
 
-use super::{CHECKING, discovery, shared_store};
+use super::{ModHost, discovery, shared_store};
 use crate::{core::executable, platform::wsl, workspace::settings};
 use gpui::{App, AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
-use herdr_shell::{AppAssets, ApplicationSource, ShellRuntime};
+use herdr_shell::{AppAssets, ApplicationSource, Policy, ShellRuntime};
 use std::path::Path;
 
-pub(super) fn install_policy() {
-    CHECKING.with(|c| c.set(true));
-    shared_store::use_memory();
-    super::register_host();
-}
-
 pub(crate) fn write_types(path: &Path) -> anyhow::Result<()> {
-    super::register_host();
-    herdr_shell::write_type_declarations(path)?;
+    herdr_shell::write_type_declarations(path, &ModHost::Check.policy())?;
     Ok(())
 }
 
@@ -28,7 +21,7 @@ pub(crate) fn run(path: &Path, print_spec: bool) -> anyhow::Result<()> {
         .with_ansi(false)
         .try_init()
         .ok();
-    install_policy();
+    shared_store::use_memory();
     let dir = if path.is_file() {
         path.parent()
             .filter(|dir| !dir.as_os_str().is_empty())
@@ -42,14 +35,14 @@ pub(crate) fn run(path: &Path, print_spec: bool) -> anyhow::Result<()> {
     }
 
     let source = ApplicationSource::open(dir)?;
-    permissions::grant(&source)?;
+    let policy = permissions::grant(&source, ModHost::Check.policy())?;
     let path = path.to_path_buf();
     gpui_platform::application()
         // Set this before AppKit starts so a check never takes focus or joins the Dock.
         .with_activation_policy(gpui::ActivationPolicy::Prohibited)
         .with_assets(AppAssets::new(source.root().to_path_buf()))
         .run(move |cx| {
-            let code = match render(source, cx) {
+            let code = match render(source, policy, cx) {
                 Ok(spec) => {
                     if print_spec {
                         println!("{spec}");
@@ -71,7 +64,7 @@ pub(crate) fn run(path: &Path, print_spec: bool) -> anyhow::Result<()> {
     anyhow::bail!("check did not run: the window never opened")
 }
 
-fn render(source: ApplicationSource, cx: &mut App) -> anyhow::Result<String> {
+fn render(source: ApplicationSource, policy: Policy, cx: &mut App) -> anyhow::Result<String> {
     super::init(cx);
     let runtime = ShellRuntime::new(cx)?;
     let options = WindowOptions {
@@ -85,7 +78,9 @@ fn render(source: ApplicationSource, cx: &mut App) -> anyhow::Result<String> {
         ..Default::default()
     };
     let window = cx.open_window(options, |_, cx| cx.new(|_| gpui::Empty))?;
-    window.update(cx, |_, window, cx| runtime.check(source, window, cx))?
+    window.update(cx, |_, window, cx| {
+        runtime.check(source, policy, window, cx)
+    })?
 }
 
 fn validate_guest_core() -> Result<(), String> {

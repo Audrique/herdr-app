@@ -69,7 +69,7 @@ fn open_window<'a>(
     std::fs::create_dir_all(home.join("layouts")).unwrap();
     std::fs::write(home.join("layouts/test.json"), layout.to_string()).unwrap();
     cx.update(crate::mods::init);
-    let requests = crate::mods::install_policy();
+    let requests = crate::mods::request_channel();
     crate::mods::set_shared("layout".into(), json!("test"));
     crate::mods::set_shared("frame.welcomed".into(), json!("test"));
     let (view, cx) = cx.add_window_view(|window, cx| {

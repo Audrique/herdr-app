@@ -18,13 +18,17 @@ pub mod view;
 #[cfg(feature = "render-test-support")]
 pub use application::mount::DescriptionSession;
 pub use application::watch::application_file_counts;
-pub use application::{ApplicationSource, manifest, set_bundle_id};
-pub use host::capability::install as set_capabilities;
-pub use host::modules::{clear_exported_modules, export_module};
-pub use host::{modules as host_modules, policy};
-pub use quickjs::bindings::host::set_storage_path;
+pub use application::{ApplicationSource, manifest};
+#[cfg(test)]
+use host::capability::install as set_capabilities;
+pub use host::modules as host_modules;
+#[cfg(test)]
+use host::modules::{clear_exported_modules, export_module};
+pub use host::policy::Policy;
+#[cfg(test)]
+use quickjs::bindings::host::set_storage_path;
 pub use runtime::metrics;
-pub use runtime::path_identity as bundle_id_for_path;
+pub use runtime::{app_data_dir, path_identity as bundle_id_for_path};
 pub use typings::{type_declarations, write_type_declarations};
 pub use view::drag_paths::DraggedPaths;
 pub use view::{action, dock, root, snapshot};
@@ -39,7 +43,7 @@ pub use host::modules::{
     HostArguments, HostError, HostModule, HostObject, HostResult, HostValue, RESERVED_SPECIFIERS,
 };
 pub use host::process::capture_host_output;
-pub use quickjs::{LoadedApplication, ShellRuntime};
+pub use quickjs::ShellRuntime;
 pub use runtime::error::ShellError;
 pub use runtime::metrics::RuntimeMetrics;
 pub use runtime::scope::{ScopePhase, with_current, with_current_app};

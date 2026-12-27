@@ -1,7 +1,6 @@
 use std::fmt::Write as _;
 
-pub(super) fn declarations() -> String {
-    let registry = crate::host::modules::modules();
+pub(super) fn declarations(registry: &crate::host::modules::HostModules) -> String {
     let mut out = String::new();
     for name in registry.module_names() {
         let Ok(module) = registry.get(name) else {

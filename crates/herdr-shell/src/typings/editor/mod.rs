@@ -15,9 +15,9 @@ const TYPESCRIPT_CONFIG_FILE_NAME: &str = "tsconfig.json";
 
 /// Generate types once for the root and every nested directory importing builtins.
 /// Continue after a failed write and report the first error.
-pub fn write_type_declarations(root: &Path) -> io::Result<Vec<PathBuf>> {
+pub fn write_type_declarations(root: &Path, policy: &crate::Policy) -> io::Result<Vec<PathBuf>> {
     fs::create_dir_all(root)?;
-    let declarations = type_declarations();
+    let declarations = type_declarations(policy);
     let mut written = Vec::new();
     let mut first_error = None;
     let mut record = |result| match result {

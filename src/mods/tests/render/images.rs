@@ -47,8 +47,11 @@ fn animated_images_advance_with_explicit_and_implicit_ids(cx: &mut TestAppContex
         );
         std::fs::write(staged.path().join("main.js"), source).unwrap();
         let context = cx.add_empty_window();
-        let application =
-            context.update(|window, cx| runtime.try_load(staged.path(), window, cx).unwrap());
+        let application = context.update(|window, cx| {
+            runtime
+                .try_load(staged.path(), Policy::new(), window, cx)
+                .unwrap()
+        });
         struct AnimationRoot(gpui::Entity<herdr_shell::ShellRoot>);
         impl gpui::Render for AnimationRoot {
             fn render(

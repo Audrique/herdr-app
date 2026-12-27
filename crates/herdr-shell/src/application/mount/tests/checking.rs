@@ -25,6 +25,7 @@ fn runtime_check_returns_the_rendered_description(cx: &mut TestAppContext) {
         .update(|window, cx| {
             runtime.check(
                 ApplicationSource::open(application.path()).unwrap(),
+                Policy::new(),
                 window,
                 cx,
             )
@@ -64,6 +65,7 @@ fn runtime_check_materializes_text_views_without_drawing(cx: &mut TestAppContext
         .update(|window, cx| {
             runtime.check(
                 ApplicationSource::open(application.path()).unwrap(),
+                Policy::new(),
                 window,
                 cx,
             )
@@ -98,7 +100,7 @@ fn check_uses_the_manifest_that_the_host_inspected(cx: &mut TestAppContext) {
     let window = cx.add_window(|_, _| gpui::Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let description = context
-        .update(|window, cx| runtime.check(source, window, cx))
+        .update(|window, cx| runtime.check(source, Policy::new(), window, cx))
         .unwrap();
     assert!(description.contains("the inspected entry"));
     assert!(

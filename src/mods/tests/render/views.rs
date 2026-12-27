@@ -130,6 +130,7 @@ fn check_materializes_retained_elements_in_a_rendered_view(cx: &mut TestAppConte
             .update(cx, |_, window, cx| {
                 runtime.check(
                     herdr_shell::ApplicationSource::open(staged.path()).unwrap(),
+                    Policy::new(),
                     window,
                     cx,
                 )

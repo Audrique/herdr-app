@@ -24,8 +24,8 @@ use gpui::{
     WindowBounds, WindowOptions, bounds, point, px, size,
 };
 use herdr_shell::{
-    Capabilities, HostModule, HostValue, RenderSnapshot, ScriptView, ShellRoot, ShellRuntime,
-    policy::Policy,
+    Capabilities, HostModule, HostValue, Policy, RenderSnapshot, ScriptView, ShellRoot,
+    ShellRuntime,
 };
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -476,7 +476,6 @@ fn kitchen_sink_mod_loads_renders_and_handles_events(cx: &mut TestAppContext) {
         .with_shared_storage_path(scratch.path().join("store.json"))
         .with_host_module(build_herdr_stub(stub_state.clone()))
         .expect("herdr stub matches api/herdr.d.ts");
-    herdr_shell::policy::set_default(policy);
 
     let fixture_src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kitchen-sink");
     // Stage into a scratch directory so ShellRuntime::try_load does not write
@@ -502,7 +501,7 @@ fn kitchen_sink_mod_loads_renders_and_handles_events(cx: &mut TestAppContext) {
         .update(|cx| {
             cx.open_window(window_options, |window, cx| {
                 runtime
-                    .try_load(&fixture_dir, window, cx)
+                    .try_load(&fixture_dir, policy, window, cx)
                     .expect("kitchen-sink mod failed to load")
             })
         })
@@ -734,7 +733,6 @@ fn close_js_error_is_captured_by_harness(cx: &mut TestAppContext) {
         .with_application("kitchen-sink-close-err")
         .with_host_module(build_herdr_stub(stub_state.clone()))
         .expect("herdr stub valid");
-    herdr_shell::policy::set_default(policy);
 
     let scratch = tempfile::tempdir().unwrap();
     std::fs::write(
@@ -757,7 +755,9 @@ export default class BrokenClose extends View {
     let window = cx
         .update(|cx| {
             cx.open_window(WindowOptions::default(), |window, cx| {
-                runtime.try_load(scratch.path(), window, cx).expect("load")
+                runtime
+                    .try_load(scratch.path(), policy, window, cx)
+                    .expect("load")
             })
         })
         .expect("open window");

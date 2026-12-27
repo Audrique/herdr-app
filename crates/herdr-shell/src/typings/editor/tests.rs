@@ -40,7 +40,8 @@ fn refresh_writes_once_and_then_says_nothing() {
 fn write_application_creates_the_file_beside_an_application() {
     let temp = crate::tests::TempTree::new("typings");
     let directory = temp.path().join("missing");
-    let written = write_type_declarations(&directory).expect("declarations are writable");
+    let written = write_type_declarations(&directory, &crate::Policy::new())
+        .expect("declarations are writable");
     let path = directory.join(FILE_NAME);
 
     assert_eq!(
@@ -57,7 +58,7 @@ fn an_existing_editor_configuration_is_never_replaced() {
     let directory = temp.path();
     std::fs::write(directory.join(TYPESCRIPT_CONFIG_FILE_NAME), "{}").expect("a tsconfig");
 
-    write_type_declarations(directory).expect("declarations are writable");
+    write_type_declarations(directory, &crate::Policy::new()).expect("declarations are writable");
 
     assert!(!directory.join(CONFIG_FILE_NAME).exists());
     assert_eq!(
@@ -83,7 +84,7 @@ fn write_application_does_not_follow_directory_symlinks_outside_the_root() {
     .expect("outside script");
     symlink(&outside, root.join("escape")).expect("directory symlink");
 
-    write_type_declarations(&root).expect("root declarations");
+    write_type_declarations(&root, &crate::Policy::new()).expect("root declarations");
 
     assert!(root.join(FILE_NAME).is_file());
     assert!(
@@ -152,7 +153,7 @@ fn every_importing_directory_gets_the_same_declarations_and_one_editor_project()
     );
     let root = temp.path();
     let nested = root.join("views/details");
-    let written = write_type_declarations(root).unwrap();
+    let written = write_type_declarations(root, &crate::Policy::new()).unwrap();
     assert_eq!(
         written,
         vec![
@@ -165,5 +166,9 @@ fn every_importing_directory_gets_the_same_declarations_and_one_editor_project()
         std::fs::read(root.join(FILE_NAME)).unwrap(),
         std::fs::read(nested.join(FILE_NAME)).unwrap()
     );
-    assert!(write_type_declarations(root).unwrap().is_empty());
+    assert!(
+        write_type_declarations(root, &crate::Policy::new())
+            .unwrap()
+            .is_empty()
+    );
 }

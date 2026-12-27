@@ -127,13 +127,13 @@ fn loading_copies_reclaims_closed_command_channels_without_dispatch() {
             name: "test".into(),
             props: Value::Null,
         };
-        let live = module(inst.clone(), 1);
+        let live = module(ModHost::Copy(inst.clone(), 1));
         for copy in 2..102 {
-            drop(module(inst.clone(), copy));
+            drop(module(ModHost::Copy(inst.clone(), copy)));
             COMMANDS.with_borrow(|commands| assert!(commands.len() <= 2));
         }
         drop(live);
-        let last = module(inst, 102);
+        let last = module(ModHost::Copy(inst, 102));
         COMMANDS.with_borrow(|commands| assert_eq!(commands.len(), 1));
         drop(last);
     })

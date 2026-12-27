@@ -6,7 +6,7 @@ use crate::quickjs::ShellRuntime;
 use crate::quickjs::execution::jit::shell_jit_config;
 use crate::quickjs::execution::limits;
 use crate::quickjs::modules::builtins::{builtin_loader, builtin_resolver};
-use crate::quickjs::modules::{AppModules, host as host_modules, standard};
+use crate::quickjs::modules::{AppModules, host::HostModuleLoader, standard};
 use crate::quickjs::views::nested;
 use crate::runtime::CallbackArena;
 use crate::runtime::entities::EntityStore;
@@ -40,7 +40,7 @@ impl ShellRuntime {
     /// call frame rather than in runtime-global state. Use this only when a host
     /// deliberately owns multiple isolated runtimes.
     pub fn new_isolated() -> Result<Rc<Self>> {
-        Self::initialize_with_store(GitDependencyStore::for_user()?)
+        Self::interpreter(GitDependencyStore::for_user()?, HostModuleLoader::default())
     }
 
     /// A runtime with the JIT attached, for the tests and benchmarks that
@@ -51,38 +51,28 @@ impl ShellRuntime {
             .config(shell_jit_config()?)
             .build()
             .map_err(|error| anyhow!("failed to start the JavaScript JIT runtime: {error}"))?;
-        Self::initialize_runtime(GitDependencyStore::for_user()?, js_runtime)
+        Self::initialize_runtime(
+            GitDependencyStore::for_user()?,
+            js_runtime,
+            HostModuleLoader::default(),
+        )
     }
 
-    #[cfg(test)]
-    pub(crate) fn new_isolated_interpreter() -> Result<Rc<Self>> {
-        let js_runtime = JitRuntime::builder()
-            .build_interpreter()
-            .map_err(|error| anyhow!("failed to start the JavaScript interpreter: {error}"))?;
-        Self::initialize_runtime(GitDependencyStore::for_user()?, js_runtime)
-    }
-
-    #[cfg(test)]
-    pub(in crate::quickjs) fn new_isolated_with_dependency_store(
+    // JIT maintenance blocks the UI thread as mod generations accumulate.
+    pub(super) fn interpreter(
         dependency_store: GitDependencyStore,
+        host: HostModuleLoader,
     ) -> Result<Rc<Self>> {
-        Self::initialize_with_store(dependency_store)
-    }
-
-    // HERDR: the plain interpreter. In a long-lived window the JIT's upkeep ran
-    // on the main thread and grew with every loaded mod copy (module
-    // generations are never freed), freezing the window for seconds; mod JS
-    // ran no faster with it outside tight numeric loops.
-    fn initialize_with_store(dependency_store: GitDependencyStore) -> Result<Rc<Self>> {
         let js_runtime = JitRuntime::builder()
             .build_interpreter()
             .map_err(|error| anyhow!("failed to start the JavaScript interpreter: {error}"))?;
-        Self::initialize_runtime(dependency_store, js_runtime)
+        Self::initialize_runtime(dependency_store, js_runtime, host)
     }
 
     fn initialize_runtime(
         dependency_store: GitDependencyStore,
         js_runtime: JitRuntime,
+        host: HostModuleLoader,
     ) -> Result<Rc<Self>> {
         let jit_enabled = js_runtime.has_jit();
         if jit_enabled {
@@ -98,13 +88,13 @@ impl ShellRuntime {
             (
                 standard::resolver(),
                 builtin_resolver(),
-                host_modules::HostModuleLoader,
+                host.clone(),
                 app_modules.clone(),
             ),
             (
                 standard::loader(),
                 builtin_loader(),
-                host_modules::HostModuleLoader,
+                host,
                 app_modules.clone(),
             ),
         );

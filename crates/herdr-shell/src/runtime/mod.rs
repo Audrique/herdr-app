@@ -34,7 +34,7 @@ use gpui_base::{
 use crate::{view::ScriptView, view::spec::CallbackId};
 
 /// Where an application's data lives, given who it is.
-pub(crate) fn app_data_dir(id: &str) -> Result<PathBuf> {
+pub fn app_data_dir(id: &str) -> Result<PathBuf> {
     validate_identity(id)?;
     Ok(data_home().join("gpui-shell").join("apps").join(id))
 }

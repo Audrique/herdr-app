@@ -645,7 +645,7 @@ fn runtime_with_source(
     cx.update(crate::init);
 
     let runtime = if interpreter {
-        ShellRuntime::new_isolated_interpreter().expect("interpreter runtime")
+        ShellRuntime::new_isolated().expect("interpreter runtime")
     } else {
         ShellRuntime::new_isolated_jit().expect("automatic JIT runtime")
     };

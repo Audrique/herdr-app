@@ -59,8 +59,11 @@ fn the_mounted_runtime_owns_reload_refresh_and_watch(cx: &mut TestAppContext) {
 
     let window = cx.add_window(|_, _| gpui::Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let root =
-        context.update(|window, cx| runtime.try_load(application.path(), window, cx).unwrap());
+    let root = context.update(|window, cx| {
+        runtime
+            .try_load(application.path(), Policy::new(), window, cx)
+            .unwrap()
+    });
     context.update(|_, cx| {
         assert_eq!(root.read(cx).dialog_count(), 0);
         assert!(
@@ -115,7 +118,7 @@ fn runtime_try_load_preserves_the_structured_script_error(cx: &mut TestAppContex
     let window = cx.add_window(|_, _| gpui::Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let error = context
-        .update(|window, cx| runtime.try_load(application.path(), window, cx))
+        .update(|window, cx| runtime.try_load(application.path(), Policy::new(), window, cx))
         .expect_err("try_load must not replace a structured error with a view");
     assert!(
         error.to_string().contains("main.js"),
@@ -156,8 +159,11 @@ fn the_manifest_selects_an_entry_without_granting_its_requests(cx: &mut TestAppC
         .expect("default application runtime");
     let window = cx.add_window(|_, _| gpui::Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let root =
-        context.update(|window, cx| runtime.try_load(application.path(), window, cx).unwrap());
+    let root = context.update(|window, cx| {
+        runtime
+            .try_load(application.path(), Policy::new(), window, cx)
+            .unwrap()
+    });
     let policy = context.update(|_, cx| {
         let view = root
             .read(cx)
@@ -177,7 +183,7 @@ fn the_manifest_selects_an_entry_without_granting_its_requests(cx: &mut TestAppC
     );
     assert!(
         !policy.capabilities().may_reach("api.example.com"),
-        "the host's default policy remains the permission ceiling"
+        "only the policy supplied by the host can grant permissions"
     );
 }
 
@@ -207,7 +213,7 @@ fn runtime_load_cancels_tasks_when_initialization_fails(cx: &mut TestAppContext)
     let window = cx.add_window(|_, _| gpui::Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let error = context
-        .update(|window, cx| runtime.try_load(application.path(), window, cx))
+        .update(|window, cx| runtime.try_load(application.path(), Policy::new(), window, cx))
         .expect_err("init failed");
     assert!(
         format!("{error:#}").contains("initialization failed"),

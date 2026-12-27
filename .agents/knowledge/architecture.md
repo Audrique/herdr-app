@@ -52,8 +52,11 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   and the [checker](../../src/mods/check/mod.rs) share [mod discovery](../../src/mods/discovery/mod.rs).
   A link handler can live beside a manifest-selected view. Validate both. [ApplicationSource](../../crates/herdr-shell/src/application/source.rs)
   resolves the entry and reads the optional [manifest](../../crates/herdr-shell/src/application/manifest/mod.rs)
-  once. The host chooses permissions before [mounting](../../crates/herdr-shell/src/application/mount/mod.rs)
-  the view with the same dependency requests.
+  once. [Desktop](../../src/mods/mod.rs) passes a [Policy](../../crates/herdr-shell/src/host/policy.rs)
+  to each [mount](../../crates/herdr-shell/src/application/mount/mod.rs) or check.
+  A live copy owns its command route, grants and session across reloads. Copies
+  share persistent storage by path. A check uses [local grants](../../src/mods/check/permissions.rs)
+  and gets no live command route. Its host calls can still execute real work.
 - [QuickJS startup](../../crates/herdr-shell/src/quickjs/bindings/mod.rs) installs
   native operations, builds the [JS prototype](../../crates/herdr-shell/src/quickjs/prelude/)
   and freezes built-ins. Test a new method through the

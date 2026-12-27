@@ -365,13 +365,14 @@ impl AppWindow {
             ));
             return copy;
         };
-        copy.id = mods::prepare_load(&copy.inst);
+        let (id, policy) = mods::policy_for_copy(&copy.inst);
+        copy.id = id;
         self.reload
             .revisions
             .borrow_mut()
             .entry(copy.inst.name.clone())
             .or_insert_with(|| crate::workspace::watch::mod_stamp(&folder.dir));
-        match runtime.try_load(&folder.dir, window, cx) {
+        match runtime.try_load(&folder.dir, policy, window, cx) {
             Ok(root) => {
                 if self.file_events.is_none() {
                     copy._watch = runtime

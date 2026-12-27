@@ -255,12 +255,14 @@ pub fn snapshot_changed(copy: u64) -> bool {
     })
 }
 
-pub(super) fn bind(module: HostModule, copy: u64, props: &Value) -> HostModule {
+pub(super) fn bind(module: HostModule, copy: Option<u64>, props: &Value) -> HostModule {
     let reads = Rc::new(RefCell::new(LiveReads::default()));
-    LIVE_READS.with_borrow_mut(|copies| {
-        copies.retain(|_, reads| reads.strong_count() > 0);
-        copies.insert(copy, Rc::downgrade(&reads));
-    });
+    if let Some(copy) = copy {
+        LIVE_READS.with_borrow_mut(|copies| {
+            copies.retain(|_, reads| reads.strong_count() > 0);
+            copies.insert(copy, Rc::downgrade(&reads));
+        });
+    }
     module
         .function("spaces", reader(reads.clone(), "spaces", |s| &s.spaces))
         .function(

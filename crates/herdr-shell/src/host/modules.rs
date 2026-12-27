@@ -1,107 +1,16 @@
-//! HostModule registrations — Rust functions the host lends to a script, imported by name.
-//!
-//! A script cannot load a native extension. `dlopen`-ed Rust has no stable ABI
-//! and, once inside the process, holds every permission the process holds — a
-//! sandbox that permits it does not mean anything. So the direction is
-//! reversed: **the host registers, at compile time, the Rust it is willing to
-//! expose**, and a script may reach exactly that and nothing else (design doc
-//! §17.6).
+//! Scripts import only the modules registered on their mount policy.
+//! Every call resolves the current export again so a revoked binding cannot
+//! keep using an earlier factory. Async work owns its arguments across awaits.
 //!
 //! ```no_run
-//! use herdr_shell::{HostModule, HostValue};
+//! use herdr_shell::{HostModule, HostValue, Policy};
 //!
-//! herdr_shell::export_module(
+//! let policy = Policy::new().with_host_module(
 //!     HostModule::new("workspace")
-//!         .function("project_name", |_| Ok(HostValue::from("gpui-component"))),
-//! )
-//! .expect("`workspace` is not one of the runtime's own module names");
+//!         .function("project_name", |_| Ok(HostValue::from("Herdr"))),
+//! )?;
+//! # Ok::<(), herdr_shell::HostError>(())
 //! ```
-//!
-//! ```js
-//! import { project_name } from "workspace";
-//!
-//! project_name();
-//! ```
-//!
-//! # Why an import rather than a lookup
-//!
-//! A registered module is resolved by the engine's module loader, so a host
-//! module is imported exactly like `gpui-kit` or `path` is. The obvious alternative
-//! is a lookup — `native("workspace")` answering with a bag of functions — and
-//! it loses twice, both times on *when* a mistake surfaces.
-//!
-//! A lookup puts every misspelled export on the run-time path: the call
-//! type-checks, loads, renders, and throws on the frame that first reaches it.
-//! An import fails while the module graph is linked, before a line of the
-//! application runs.
-//!
-//! A lookup also leaves the type declarations with nothing to say. Only the
-//! host knows what it registered, so the best a generated `.d.ts` can offer for
-//! A runtime registry lookup can only return a bag of untyped functions. A module specifier is
-//! a name declarations can be written against, so the generated ones name the
-//! exports in this registry directly.
-//!
-//! What the import does *not* freeze is the function behind the name. Every
-//! export is a forwarding stub that resolves through the registry on each call,
-//! so revoking a module still takes effect immediately — a script holding an
-//! imported function gets a refusal rather than the withdrawn closure. Only the
-//! *set of names* is fixed, at the moment the importing module is linked, which
-//! is why a host registers before it loads an application.
-//!
-//! # Why an asynchronous function is two halves
-//!
-//! [`HostModule::async_function`] takes a closure that runs on the main thread
-//! and returns a `Send` future that does not. The script gets a promise, and
-//! slow work — a request, a query, a large file — stops holding the thread that
-//! renders.
-//!
-//! The split is not a concession to `Send`. It is the rule below made physical:
-//! the synchronous half may read host state because it runs inside the caller's
-//! scope, and the future cannot re-enter the engine because on another thread
-//! there is no `Ctx` to re-enter it with.
-//!
-//! # Why the boundary is plain data
-//!
-//! A host function receives [`HostArguments`] and returns a [`HostValue`]:
-//! null, boolean, number, string, array, object. It never receives a script
-//! handle. That is not a convenience — a handle would let the host keep a
-//! reference to a script value past the call that produced it, and past the
-//! internal call-scope frame that made the surrounding context valid. It is
-//! also what lets one registry serve both engines, since neither engine's value
-//! type appears in this file.
-//!
-//! # Why a host function must not re-enter the engine
-//!
-//! A host call happens *inside* a script call, which is itself inside a host
-//! call. Calling back into the VM from there would run script code with an
-//! engine frame already on the stack — re-entering QuickJS, and re-entering the
-//! render pass that is currently building an element tree. Holding no script
-//! handle makes that impossible to express, and the internal dispatcher refuses a nested
-//! call outright so a host that finds another route (pumping GPUI until a view
-//! re-renders, say) gets a diagnosable error instead of undefined behavior.
-//!
-//! Reading and writing host state is fine, and is the point: a function may
-//! reach for the ambient `App` through [`crate::runtime::scope::with_current_app`] and
-//! request a re-render with `cx.notify()`, which is delivered after the current
-//! call unwinds.
-//!
-//! # Reaching HostModule registrations is itself a capability
-//!
-//! The default registry is empty, and every entry point into it fails while it
-//! stays that way — the same shape as [`crate::Capabilities::default`], which
-//! permits nothing. A host that installs no modules has granted no extension
-//! surface, and a script that imports one is told so by name. There is
-//! deliberately no per-module grant: the host chose the module list, so the
-//! list *is* the grant.
-//!
-//! # Why the runtime's own modules cannot be taken
-//!
-//! A HostModule shares one specifier namespace with the built-in modules and
-//! the Standard Runtime, and the resolver chain reaches the built-ins first. A
-//! host registering `path` would therefore not shadow the real `path` — it
-//! would register a module nothing can ever import, and never find out. So the
-//! names in [`RESERVED_SPECIFIERS`] are refused at registration, where the
-//! author can still see the sentence.
 
 use std::{
     cell::Cell, collections::BTreeMap, fmt, fmt::Write as _, future::Future, pin::Pin, rc::Rc,
@@ -430,8 +339,7 @@ impl HostModule {
     ///
     /// The name is the specifier: `HostModule::new("workspace")` is what makes
     /// `import { … } from "workspace"` resolve. A name the runtime already owns
-    /// is refused by [`Self::validate`], which [`crate::export_module`] calls —
-    /// see [`RESERVED_SPECIFIERS`].
+    /// is refused by [`crate::Policy::with_host_module`].
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -669,10 +577,7 @@ impl HostModule {
     /// Refuses a name the runtime owns, and a TypeScript face that disagrees
     /// with what was registered.
     ///
-    /// Called by [`crate::export_module`] and [`crate::host::policy::Policy::with_host_module`],
-    /// which is where a host still has somewhere to put the sentence. Building
-    /// a module is infallible on purpose: a builder that returned a `Result`
-    /// from every step could not be a chain.
+    /// [`crate::Policy::with_host_module`] validates the finished module.
     pub fn validate(&self) -> Result<(), HostError> {
         if RESERVED_SPECIFIERS.contains(&self.name.as_str()) {
             return Err(HostError::new(format!(
@@ -804,20 +709,14 @@ pub const RESERVED_SPECIFIERS: &[&str] = &[
     "zlib",
 ];
 
-/// Every HostModule a host has granted.
-///
-/// Crate-internal: a host builds [`HostModule`]s and hands them over one at a
-/// time, through [`crate::export_module`] or [`crate::Policy::with_host_module`].
-/// Registering several at once is rare enough that a second public type for it
-/// would cost more than it saved.
-///
-/// Empty by default, which denies everything.
+/// Modules granted to one mount. Empty by default.
 #[derive(Clone, Default)]
 pub(crate) struct HostModules {
     modules: BTreeMap<String, HostModule>,
 }
 
 impl HostModules {
+    #[cfg(test)]
     pub(crate) fn new() -> Self {
         Self::default()
     }
@@ -858,7 +757,7 @@ impl HostModules {
             format!(
                 "HostModule `{name}` is not available: this Host registered none. \
                  HostModule access is granted by the embedding application, with \
-                 gpui_shell::export_module(...)."
+                 Policy::with_host_module(...)."
             )
         } else {
             format!(
@@ -893,35 +792,15 @@ thread_local! {
     static IN_CALL: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Exports one Rust module for scripts to import by name.
-///
-/// ```no_run
-/// use herdr_shell::{HostModule, HostValue};
-///
-/// herdr_shell::export_module(
-///     HostModule::new("workspace")
-///         .declarations(
-///             r#"
-///             export function project_name(): string;
-///             export function version(): string;
-///             "#,
-///         )
-///         .function("project_name", |_| Ok(HostValue::from("gpui-component")))
-///         .function("version", |_| Ok(HostValue::from("0.1.0"))),
-/// )?;
-/// # Ok::<(), herdr_shell::HostError>(())
-/// ```
-///
-/// Register before loading. Every invocation checks the current module table,
-/// so withdrawing an export also revokes existing imports.
-pub fn export_module(module: HostModule) -> Result<(), HostError> {
+#[cfg(test)]
+pub(crate) fn export_module(module: HostModule) -> Result<(), HostError> {
     module.validate()?;
     crate::host::policy::update_default(move |policy| policy.with_module_unchecked(module));
     Ok(())
 }
 
-/// Revoke imports and release captured GPUI handles when the host goes away.
-pub fn clear_exported_modules() {
+#[cfg(test)]
+pub(crate) fn clear_exported_modules() {
     crate::host::policy::update_default(|policy| policy.without_host_modules());
 }
 
@@ -1054,18 +933,13 @@ mod tests {
         let error = HostModules::new()
             .call("workspace", "project_name", &HostArguments::default())
             .unwrap_err();
-        // Both halves of the sentence are the invariant, not incidental
-        // wording: a host that granted nothing has not wired its extension
-        // surface up, and telling that author "unknown module" would send them
-        // hunting for a typo that is not there. So the message has to say which
-        // of the two failures this is, and where to go to fix it.
         assert!(
             error.message().contains("this Host registered none"),
             "an empty registry must not read like an unknown name: {}",
             error.message()
         );
         assert!(
-            error.message().contains("export_module"),
+            error.message().contains("Policy::with_host_module"),
             "the refusal must name the entry point that fixes it: {}",
             error.message()
         );

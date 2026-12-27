@@ -16,17 +16,13 @@ export default class extends View {
     );
     let paths = Rc::new(RefCell::new(Vec::new()));
     let calls = paths.clone();
-    herdr_shell::policy::set_default(
-        Policy::new()
-            .with_host_module(HostModule::new("fixture").function("note", move |a| {
-                calls.borrow_mut().push(from_host(a.value(0)?));
-                Ok(HostValue::Null)
-            }))
-            .unwrap(),
-    );
-    let runtime = ShellRuntime::new_isolated().unwrap();
-    let window =
-        cx.add_window(|window, cx| Mounted(runtime.try_load(fixture.path(), window, cx).unwrap()));
+    let policy = Policy::new()
+        .with_host_module(HostModule::new("fixture").function("note", move |a| {
+            calls.borrow_mut().push(from_host(a.value(0)?));
+            Ok(HostValue::Null)
+        }))
+        .unwrap();
+    let window = script_window(cx, fixture.path(), policy);
     let mut visual = VisualTestContext::from_window(*window.deref(), cx);
     visual.update(|window, cx| window.draw(cx).clear(cx));
     visual.run_until_parked();
@@ -125,10 +121,7 @@ export default class extends View {{
   }}
 }}"#
         ));
-        let runtime = ShellRuntime::new_isolated().unwrap();
-        let window = cx.add_window(|window, cx| {
-            Mounted(runtime.try_load(fixture.path(), window, cx).unwrap())
-        });
+        let window = script_window(cx, fixture.path(), Policy::new());
         let mut visual = VisualTestContext::from_window(*window.deref(), cx);
         visual.simulate_resize(gpui::size(px(1000.), px(600.)));
         visual.update(|window, cx| window.draw(cx).clear(cx));
@@ -165,15 +158,6 @@ fn file_tree_native_drags_keep_origin_and_do_not_click_on_drop_or_cancel(cx: &mu
     use gpui::{MouseButton, point, px};
     cx.update(herdr_shell::init);
     let clicks = Rc::new(Cell::new(0));
-    let calls = clicks.clone();
-    herdr_shell::policy::set_default(
-        Policy::new()
-            .with_host_module(HostModule::new("fixture").function("clicked", move |_| {
-                calls.set(calls.get() + 1);
-                Ok(HostValue::Null)
-            }))
-            .unwrap(),
-    );
     let script = r#"
 import { View, div } from "gpui-kit";
 import { clicked } from "fixture";
@@ -187,6 +171,13 @@ export default class extends View {
   }
 }"#;
     for source in [None, Some("server")] {
+        let calls = clicks.clone();
+        let policy = Policy::new()
+            .with_host_module(HostModule::new("fixture").function("clicked", move |_| {
+                calls.set(calls.get() + 1);
+                Ok(HostValue::Null)
+            }))
+            .unwrap();
         let fixture = script_fixture(&script.replace(
             "on: \"server\"",
             if source.is_some() {
@@ -199,7 +190,9 @@ export default class extends View {
         let drops = Rc::new(RefCell::new(Vec::new()));
         let observed = drops.clone();
         let window = cx.add_window(|window, cx| PathDropTarget {
-            root: runtime.try_load(fixture.path(), window, cx).unwrap(),
+            root: runtime
+                .try_load(fixture.path(), policy, window, cx)
+                .unwrap(),
             drops: observed,
         });
         let mut visual = VisualTestContext::from_window(*window.deref(), cx);
@@ -272,17 +265,13 @@ export default class extends View {
     );
     let log = Rc::new(RefCell::new(Vec::new()));
     let calls = log.clone();
-    herdr_shell::policy::set_default(
-        Policy::new()
-            .with_host_module(HostModule::new("fixture").function("note", move |a| {
-                calls.borrow_mut().push(from_host(a.value(0)?));
-                Ok(HostValue::Null)
-            }))
-            .unwrap(),
-    );
-    let runtime = ShellRuntime::new_isolated().unwrap();
-    let window =
-        cx.add_window(|window, cx| Mounted(runtime.try_load(fixture.path(), window, cx).unwrap()));
+    let policy = Policy::new()
+        .with_host_module(HostModule::new("fixture").function("note", move |a| {
+            calls.borrow_mut().push(from_host(a.value(0)?));
+            Ok(HostValue::Null)
+        }))
+        .unwrap();
+    let window = script_window(cx, fixture.path(), policy);
     let mut visual = VisualTestContext::from_window(*window.deref(), cx);
     visual.update(|window, cx| window.draw(cx).clear(cx));
     visual.run_until_parked();
@@ -395,19 +384,14 @@ export default class extends View {
   }
 }"#,
     );
-    let log = Rc::new(RefCell::new(Vec::<String>::new()));
-    let calls = log.clone();
-    herdr_shell::policy::set_default(
-        Policy::new()
-            .with_host_module(HostModule::new("fixture").function("note", move |a| {
-                calls.borrow_mut().push(a.string(0)?.to_owned());
-                Ok(HostValue::Null)
-            }))
-            .unwrap(),
-    );
+    let (policy, log) = record_notes(Policy::new());
     let runtime = ShellRuntime::new_isolated().unwrap();
     let window = cx.add_window(|window, cx| {
-        MountedWithCapture(runtime.try_load(fixture.path(), window, cx).unwrap())
+        MountedWithCapture(
+            runtime
+                .try_load(fixture.path(), policy, window, cx)
+                .unwrap(),
+        )
     });
     let mut visual = VisualTestContext::from_window(*window.deref(), cx);
     visual.simulate_resize(gpui::size(px(400.), px(400.)));

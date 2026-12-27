@@ -1,13 +1,10 @@
 use crate::application::ApplicationSource;
 use crate::quickjs::execution::errors::CodeError;
 use crate::quickjs::modules::{ApplicationModuleLease, cache, read_module_source};
-use crate::quickjs::{LoadedApplication, ShellRuntime, ViewType};
+use crate::quickjs::{ShellRuntime, ViewType};
 use crate::runtime::{ApplicationGeneration, scope};
-use crate::view::ScriptView;
 use anyhow::{Result, anyhow};
-use gpui::{App, Entity, Window};
 use rquickjs::{Exception, Persistent, Value};
-use std::cell::Cell;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -17,53 +14,6 @@ impl ShellRuntime {
     /// Loaded source files are always re-stated, even if watcher events are lost.
     pub fn set_source_revision_provider(&self, provider: impl Fn(&Path) -> Option<u64> + 'static) {
         *self.source_revision.borrow_mut() = Some(Box::new(provider));
-    }
-
-    /// Loads an application's JavaScript entry without exposing engine values.
-    ///
-    /// Reuses evaluated code for an unchanged revision, but returns a fresh
-    /// copy lifetime. Constructor/init run when mounted. Module-scope state is
-    /// shared by copies and remains alive after the last copy closes.
-    pub fn load_application(
-        self: &Rc<Self>,
-        directory: &Path,
-        entry: &str,
-    ) -> Result<LoadedApplication> {
-        Ok(LoadedApplication {
-            runtime: Rc::downgrade(self),
-            view_type: self.load_app(directory, entry)?,
-            mounted: Cell::new(false),
-        })
-    }
-
-    /// Creates, initializes and mounts a loaded application as a [`ScriptView`].
-    ///
-    /// The owner consumes the handle before construction. This makes a failed
-    /// attempt terminal too, matching the application-generation cleanup that
-    /// construction and initialization failures perform.
-    pub fn mount_application(
-        self: &Rc<Self>,
-        application: &LoadedApplication,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Result<Entity<ScriptView>> {
-        anyhow::ensure!(
-            application
-                .runtime
-                .upgrade()
-                .is_some_and(|runtime| Rc::ptr_eq(&runtime, self)),
-            "loaded application belongs to a different ShellRuntime"
-        );
-        anyhow::ensure!(
-            !application.mounted.replace(true),
-            "loaded application has already been mounted"
-        );
-        self.instantiate_view_with_policy(
-            &application.view_type,
-            crate::host::policy::default(),
-            window,
-            cx,
-        )
     }
 
     pub(crate) fn load_app(self: &Rc<Self>, dir: &Path, entry: &str) -> Result<ViewType> {
@@ -97,7 +47,8 @@ impl ShellRuntime {
             None => {
                 // Declaration generation also walks source directories. Refresh
                 // once per revision, not once for every copy of that revision.
-                if let Err(error) = crate::typings::write_type_declarations(root) {
+                if let Err(error) = crate::typings::write_type_declarations(root, &scope::policy())
+                {
                     tracing::debug!(
                         "could not update declarations in {}: {error}",
                         root.display()

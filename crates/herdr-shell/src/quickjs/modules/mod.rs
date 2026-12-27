@@ -325,8 +325,11 @@ pub(in crate::quickjs) fn read_module_source(path: &Path) -> Result<String> {
 
 impl ShellRuntime {
     /// Compiles a module and checks a named export without evaluating the module.
-    pub fn check_module(directory: &Path, entry: &str, export: &str) -> Result<()> {
-        let runtime = Self::new_isolated()?;
+    pub fn check_module(directory: &Path, entry: &str, export: &str, policy: Policy) -> Result<()> {
+        let runtime = Self::interpreter(
+            GitDependencyStore::for_user()?,
+            host::HostModuleLoader::for_check(&policy),
+        )?;
         let (root, dependencies) = prepare_module(&runtime.dependency_store, directory, entry)?;
         let lease = runtime
             .app_modules
@@ -491,7 +494,7 @@ impl ModuleCall {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppModules, ShellRuntime};
+    use super::{AppModules, Policy, ShellRuntime, host};
     use crate::application::dependencies::{GitDependencyStore, MaterializedDependency};
     use std::collections::BTreeMap;
     use std::process::Command;
@@ -536,7 +539,7 @@ export default class Panel extends View { render() { return div(); } }
         let directory = crate::tests::TempTree::new("shell?v=app");
         directory.write("main.js", "export { start } from './feature.js';");
         directory.write("feature.js", "export function start() {}");
-        ShellRuntime::check_module(directory.path(), "main.js", "start").unwrap();
+        ShellRuntime::check_module(directory.path(), "main.js", "start", Policy::new()).unwrap();
     }
 
     #[test]
@@ -780,9 +783,11 @@ export default class Panel extends View { render() { return div(); } }
         )
         .expect("application source");
 
-        let runtime =
-            ShellRuntime::new_isolated_with_dependency_store(GitDependencyStore::new(cache))
-                .expect("runtime");
+        let runtime = ShellRuntime::interpreter(
+            GitDependencyStore::new(cache),
+            host::HostModuleLoader::default(),
+        )
+        .expect("runtime");
         let view_type = runtime
             .load_app(&application, "main.js")
             .expect("application load");

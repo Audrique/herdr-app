@@ -35,23 +35,19 @@ export default class extends View {
     let fixture = script_fixture(&source);
     let seen = Rc::new(RefCell::new(None));
     let calls = seen.clone();
-    herdr_shell::policy::set_default(
-        Policy::new()
-            .with_capabilities(capabilities())
-            .with_host_module(HostModule::new("fixture").function("note", move |a| {
-                calls.replace(Some((
-                    a.boolean(0)?,
-                    a.number(1)?,
-                    a.number(2)?,
-                    a.boolean(3)?,
-                )));
-                Ok(HostValue::Null)
-            }))
-            .unwrap(),
-    );
-    let runtime = ShellRuntime::new_isolated().unwrap();
-    let window =
-        cx.add_window(|window, cx| Mounted(runtime.try_load(fixture.path(), window, cx).unwrap()));
+    let policy = Policy::new()
+        .with_capabilities(capabilities())
+        .with_host_module(HostModule::new("fixture").function("note", move |a| {
+            calls.replace(Some((
+                a.boolean(0)?,
+                a.number(1)?,
+                a.number(2)?,
+                a.boolean(3)?,
+            )));
+            Ok(HostValue::Null)
+        }))
+        .unwrap();
+    let window = script_window(cx, fixture.path(), policy);
     cx.run_until_parked();
 
     let (mut peer, _) = listener.accept().unwrap();
@@ -109,30 +105,14 @@ export default class extends View {
     let fixture = script_fixture(&source);
     let reading = Rc::new(Cell::new(false));
     let started = reading.clone();
-    herdr_shell::policy::set_default(
-        Policy::new()
-            .with_capabilities(capabilities())
-            .with_host_module(module(
-                Instance {
-                    name: "read-test".into(),
-                    props: Value::Null,
-                },
-                44,
-            ))
-            .unwrap()
-            .with_host_module(HostModule::new("fixture").function("noteRead", move |_| {
-                started.set(true);
-                Ok(HostValue::Null)
-            }))
-            .unwrap(),
-    );
-    let runtime = ShellRuntime::new_isolated().unwrap();
-    let window = cx.add_window(|_, _| Empty);
-    let root = window
-        .update(cx, |_, window, cx| {
-            runtime.try_load(fixture.path(), window, cx).unwrap()
-        })
+    let policy = copy_policy("read-test", 44)
+        .with_capabilities(capabilities())
+        .with_host_module(HostModule::new("fixture").function("noteRead", move |_| {
+            started.set(true);
+            Ok(HostValue::Null)
+        }))
         .unwrap();
+    let (runtime, window, root) = load_fixture(cx, fixture.path(), policy);
     cx.run_until_parked();
 
     let (mut peer, _) = listener.accept().unwrap();
@@ -201,30 +181,26 @@ export default class extends View {
     let work = dropped.clone();
     let seen = Rc::new(RefCell::new(Vec::new()));
     let calls = seen.clone();
-    herdr_shell::policy::set_default(
-        Policy::new()
-            .with_host_module(
-                HostModule::new("fixture")
-                    .cancellable_async_function("wait", HostValue::Array(vec![]), move |_| {
-                        let guard = Dropped(work.clone());
-                        Ok(async move {
-                            let _guard = guard;
-                            std::future::pending::<herdr_shell::HostResult>().await
-                        })
+    let policy = Policy::new()
+        .with_host_module(
+            HostModule::new("fixture")
+                .cancellable_async_function("wait", HostValue::Array(vec![]), move |_| {
+                    let guard = Dropped(work.clone());
+                    Ok(async move {
+                        let _guard = guard;
+                        std::future::pending::<herdr_shell::HostResult>().await
                     })
-                    .cancellable_async_function("ready", HostValue::Null, |_| {
-                        Ok(async { Ok(HostValue::Number(7.0)) })
-                    })
-                    .function("note", move |a| {
-                        calls.borrow_mut().push(a.value(0)?.clone());
-                        Ok(HostValue::Null)
-                    }),
-            )
-            .unwrap(),
-    );
-    let runtime = ShellRuntime::new_isolated().unwrap();
-    let window =
-        cx.add_window(|window, cx| Mounted(runtime.try_load(fixture.path(), window, cx).unwrap()));
+                })
+                .cancellable_async_function("ready", HostValue::Null, |_| {
+                    Ok(async { Ok(HostValue::Number(7.0)) })
+                })
+                .function("note", move |a| {
+                    calls.borrow_mut().push(a.value(0)?.clone());
+                    Ok(HostValue::Null)
+                }),
+        )
+        .unwrap();
+    let window = script_window(cx, fixture.path(), policy);
     cx.run_until_parked();
     assert_eq!(
         *seen.borrow(),

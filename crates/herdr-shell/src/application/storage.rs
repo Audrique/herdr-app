@@ -108,7 +108,7 @@ impl Storage {
     /// a user's settings is worse than refusing to start.
     pub fn values(&mut self) -> Result<&mut serde_json::Map<String, Json>, String> {
         if self.values.is_none() {
-            // Whatever [`set_storage_path`] read at start-up. The fallback covers
+            // The policy warms the store at mount time. The fallback covers
             // a host that never called it, which is already an error the store
             // reports elsewhere — it must not also become a panic.
             let loaded = match self.warm.take() {

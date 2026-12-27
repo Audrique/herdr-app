@@ -155,7 +155,7 @@ fn main() {
                     });
                 }
             }
-            let requests = mods::install_policy();
+            let requests = mods::request_channel();
             window::notify_recoveries(recovered);
             if let Some(tx) = mods::request_sender() {
                 control::listen(tx);

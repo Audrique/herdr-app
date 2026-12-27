@@ -10,7 +10,7 @@ use crate::runtime::scope::ScopePhase;
 pub use editor::write_type_declarations;
 use std::fmt::Write as _;
 
-pub fn type_declarations() -> String {
+pub fn type_declarations(policy: &crate::Policy) -> String {
     let (nullary, parametric) = styles::style_methods();
 
     let mut out = String::with_capacity(160 * 1024);
@@ -81,7 +81,7 @@ pub fn type_declarations() -> String {
     out.push_str(include_str!("templates/fps.d.ts.in"));
     out.push_str("}\n");
     out.push_str(include_str!("templates/standard.d.ts.in"));
-    out.push_str(&host::declarations());
+    out.push_str(&host::declarations(&policy.modules()));
     out.push_str(include_str!("templates/globals.d.ts.in"));
     out
 }

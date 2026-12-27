@@ -22,10 +22,11 @@ use std::{path::Path, rc::Rc};
 fn load_view_with_policy(
     runtime: &Rc<ShellRuntime>,
     source: &ApplicationSource,
-    policy: Rc<Policy>,
+    policy: Policy,
     window: &mut Window,
     cx: &mut App,
 ) -> Result<Entity<ScriptView>> {
+    let policy = Rc::new(policy);
     let loaded = {
         let (_scope, _) =
             scope::enter_with_runtime(runtime, window, cx, ScopePhase::Task, None, policy.clone());
@@ -61,19 +62,20 @@ impl ShellRuntime {
     pub fn try_load(
         self: &Rc<Self>,
         root: impl AsRef<Path>,
+        policy: Policy,
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Entity<ShellRoot>> {
-        self.mount(ApplicationSource::open(root.as_ref())?, window, cx)
+        self.mount(ApplicationSource::open(root.as_ref())?, policy, window, cx)
     }
 
     fn mount(
         self: &Rc<Self>,
         source: ApplicationSource,
+        policy: Policy,
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Entity<ShellRoot>> {
-        let policy = Rc::new(crate::host::policy::default().duplicate());
         let view = load_view_with_policy(self, &source, policy, window, cx)?;
         Ok(cx.new(|cx| ShellRoot::with_application(view, source.root, source.entry, window, cx)))
     }

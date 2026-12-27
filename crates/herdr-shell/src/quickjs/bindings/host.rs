@@ -32,10 +32,7 @@
 //! so `get` and `set` answer from memory; §17.1's requirement that `store.flush`
 //! become awaitable is still open, and is the only synchronous write left.
 
-use std::{
-    path::{Path, PathBuf},
-    rc::Rc,
-};
+use std::{path::Path, rc::Rc};
 
 use gpui::{App, ClipboardItem};
 use rquickjs::{
@@ -65,12 +62,8 @@ pub fn capabilities() -> Capabilities {
     scope::policy().capabilities().clone()
 }
 
-/// Points the default policy's store at its backing file.
-///
-/// Each application gets its own file so one cannot read another's settings
-/// (§17.3). A plugin host builds a policy per plugin instead; this is the
-/// single-application path.
-pub fn set_storage_path(path: PathBuf) {
+#[cfg(test)]
+pub(crate) fn set_storage_path(path: std::path::PathBuf) {
     crate::host::policy::update_default(|policy| policy.with_storage_path(path));
 }
 
@@ -778,9 +771,7 @@ fn with_storage<R>(
     body: impl FnOnce(&mut Storage) -> JsResult<R>,
 ) -> JsResult<R> {
     if session {
-        return scope::policy()
-            .with_session_storage(body)
-            .expect("a policy always has its session storage");
+        return scope::policy().with_session_storage(body);
     }
     with_local_storage(ctx, body)
 }
@@ -800,12 +791,9 @@ fn with_local_storage<R>(
 
     match scope::policy().with_local_storage(body) {
         Some(result) => result,
-        // Not a manifest problem, so it does not name a capability key: the
-        // embedder skipped `set_storage_path`.
         None => Err(Exception::throw_message(
             ctx,
-            "localStorage has no backing file; the host must call \
-             set_storage_path before the application runs",
+            "localStorage has no backing file. Set a storage path on the mount policy.",
         )),
     }
 }

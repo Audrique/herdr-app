@@ -16,17 +16,13 @@ export default class extends View {
     );
     let sizes = Rc::new(RefCell::new(Vec::new()));
     let calls = sizes.clone();
-    herdr_shell::policy::set_default(
-        Policy::new()
-            .with_host_module(HostModule::new("fixture").function("note", move |a| {
-                calls.borrow_mut().push((a.number(0)?, a.number(1)?));
-                Ok(HostValue::Null)
-            }))
-            .unwrap(),
-    );
-    let runtime = ShellRuntime::new_isolated().unwrap();
-    let window =
-        cx.add_window(|window, cx| Mounted(runtime.try_load(fixture.path(), window, cx).unwrap()));
+    let policy = Policy::new()
+        .with_host_module(HostModule::new("fixture").function("note", move |a| {
+            calls.borrow_mut().push((a.number(0)?, a.number(1)?));
+            Ok(HostValue::Null)
+        }))
+        .unwrap();
+    let window = script_window(cx, fixture.path(), policy);
     let mut visual = VisualTestContext::from_window(*window.deref(), cx);
     visual.update(|window, cx| window.draw(cx).clear(cx));
     visual.run_until_parked();
@@ -86,24 +82,20 @@ export default class extends View {
     );
     let notes = Rc::new(RefCell::new(Vec::new()));
     let calls = notes.clone();
-    herdr_shell::policy::set_default(
-        Policy::new()
-            .with_host_module(HostModule::new("fixture").function("note", move |a| {
-                calls.borrow_mut().push([
-                    a.number(0)?,
-                    a.number(1)?,
-                    a.number(2)?,
-                    a.number(3)?,
-                    a.number(4)?,
-                    a.number(5)?,
-                ]);
-                Ok(HostValue::Null)
-            }))
-            .unwrap(),
-    );
-    let runtime = ShellRuntime::new_isolated().unwrap();
-    let window =
-        cx.add_window(|window, cx| Mounted(runtime.try_load(fixture.path(), window, cx).unwrap()));
+    let policy = Policy::new()
+        .with_host_module(HostModule::new("fixture").function("note", move |a| {
+            calls.borrow_mut().push([
+                a.number(0)?,
+                a.number(1)?,
+                a.number(2)?,
+                a.number(3)?,
+                a.number(4)?,
+                a.number(5)?,
+            ]);
+            Ok(HostValue::Null)
+        }))
+        .unwrap();
+    let window = script_window(cx, fixture.path(), policy);
     let mut visual = VisualTestContext::from_window(*window.deref(), cx);
     let mut read = |keys: &str| {
         notes.borrow_mut().clear();
@@ -179,18 +171,13 @@ export default class extends View {
         let fixture = script_fixture(&source);
         let notes = Rc::new(RefCell::new(Vec::new()));
         let calls = notes.clone();
-        herdr_shell::policy::set_default(
-            Policy::new()
-                .with_host_module(HostModule::new("fixture").function("note", move |a| {
-                    calls.borrow_mut().push(a.number(0)? as usize);
-                    Ok(HostValue::Null)
-                }))
-                .unwrap(),
-        );
-        let runtime = ShellRuntime::new_isolated().unwrap();
-        let window = cx.add_window(|window, cx| {
-            Mounted(runtime.try_load(fixture.path(), window, cx).unwrap())
-        });
+        let policy = Policy::new()
+            .with_host_module(HostModule::new("fixture").function("note", move |a| {
+                calls.borrow_mut().push(a.number(0)? as usize);
+                Ok(HostValue::Null)
+            }))
+            .unwrap();
+        let window = script_window(cx, fixture.path(), policy);
         let mut visual = VisualTestContext::from_window(*window.deref(), cx);
         for _ in 0..3 {
             visual.update(|window, cx| {
@@ -306,17 +293,13 @@ export default class extends View {
     );
     let drawn = Rc::new(Cell::new(0));
     let last = drawn.clone();
-    herdr_shell::policy::set_default(
-        Policy::new()
-            .with_host_module(HostModule::new("fixture").function("note", move |a| {
-                last.set(a.number(0)? as usize);
-                Ok(HostValue::Null)
-            }))
-            .unwrap(),
-    );
-    let runtime = ShellRuntime::new_isolated().unwrap();
-    let window =
-        cx.add_window(|window, cx| Mounted(runtime.try_load(fixture.path(), window, cx).unwrap()));
+    let policy = Policy::new()
+        .with_host_module(HostModule::new("fixture").function("note", move |a| {
+            last.set(a.number(0)? as usize);
+            Ok(HostValue::Null)
+        }))
+        .unwrap();
+    let window = script_window(cx, fixture.path(), policy);
     let mut visual = VisualTestContext::from_window(*window.deref(), cx);
     let settle = |visual: &mut VisualTestContext| {
         for _ in 0..3 {

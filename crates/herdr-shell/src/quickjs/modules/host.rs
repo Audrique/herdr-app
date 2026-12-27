@@ -53,7 +53,7 @@
 //! are distinct to the compiler. Both directions are therefore expressed as
 //! conversions on `'static` wrapper types, where `'js` appears once.
 
-use std::fmt::Write as _;
+use std::{fmt::Write as _, rc::Rc};
 
 use rquickjs::{
     Array, Ctx, Error as JsError, Exception, FromJs, IntoJs, Module, Object, Promise,
@@ -183,10 +183,23 @@ const ASYNC_API: &str = "a HostModule's async function";
 /// and a resolver that throws leaves the exception pending on the context, so
 /// the file resolver behind it never gets to answer. `import "./ui.js"` failing
 /// with "not a HostModule" is what that mistake looks like.
-#[derive(Clone, Copy, Default)]
-pub(in crate::quickjs) struct HostModuleLoader;
+#[derive(Clone, Default)]
+pub(in crate::quickjs) struct HostModuleLoader {
+    linking: Option<Rc<host_modules::HostModules>>,
+}
 
 impl HostModuleLoader {
+    // A headless link check never evaluates the module or enters a GPUI scope.
+    pub(super) fn for_check(policy: &crate::Policy) -> Self {
+        Self {
+            linking: Some(policy.modules()),
+        }
+    }
+
+    fn registry(&self) -> Rc<host_modules::HostModules> {
+        self.linking.clone().unwrap_or_else(host_modules::modules)
+    }
+
     /// Splits a resolved name back into the module and its export surface.
     fn untag(name: &str) -> Option<(&str, &str)> {
         let (module, surface) = name.rsplit_once(GENERATION_TAG)?;
@@ -209,7 +222,7 @@ impl Resolver for HostModuleLoader {
             return Err(JsError::new_resolving(base, name));
         }
 
-        let registry = host_modules::modules();
+        let registry = self.registry();
         let found = registry
             .get(name)
             .map_err(|_| JsError::new_resolving(base, name))?;
@@ -230,7 +243,7 @@ impl Loader for HostModuleLoader {
             return Err(JsError::new_loading(name));
         };
 
-        let registry = host_modules::modules();
+        let registry = self.registry();
         let found = registry
             .get(module)
             .map_err(|error| Exception::throw_message(ctx, error.message()))?;

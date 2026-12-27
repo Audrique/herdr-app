@@ -10,7 +10,7 @@ use crate::core::exec::EXEC_LIMIT;
 use crate::workspace::{DECLARATIONS, app_dir, home, os_home};
 use gpui::App;
 use herdr_shell::{
-    Capabilities, ExecuteGrant, HostError, HostModule, HostObject, HostValue, NetworkGrant,
+    Capabilities, ExecuteGrant, HostError, HostModule, HostObject, HostValue, NetworkGrant, Policy,
 };
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
@@ -32,17 +32,6 @@ pub use shared_store::{finish_shared, shared};
 
 #[cfg(test)]
 mod tests;
-
-thread_local! {
-    static CHECKING: Cell<bool> = const { Cell::new(false) };
-}
-
-/// True while `herdr-app check` loads a mod: `init()` runs there with live
-/// exec and write capabilities, so mods can see it (`herdr.checking()`) and
-/// those side effects warn.
-fn checking() -> bool {
-    CHECKING.with(|c| c.get())
-}
 
 /// The fonts on this machine (`fonts()`): read when the window opens and
 /// again when the home brings new ones.
@@ -253,7 +242,7 @@ fn send_to_copy(copy: u64, command: &str) -> bool {
     })
 }
 
-/// The copies on screen now (`prepare_load` numbers them).
+/// The command IDs of the copies on screen.
 pub fn set_shown_copies(copies: std::collections::HashSet<u64>) {
     SHOWN_COPIES.with(|s| *s.borrow_mut() = copies);
 }
@@ -425,20 +414,41 @@ fn disabled_updates() -> Value {
     })
 }
 
-fn module(inst: Instance, copy: u64) -> HostModule {
-    let props = inst.props;
-    let (cmd_tx, commands) = async_channel::unbounded::<String>();
-    COMMANDS.with_borrow_mut(|commands| {
-        commands.retain(|(_, _, tx)| !tx.is_closed());
-        commands.push((copy, inst.name.clone(), cmd_tx));
+enum ModHost {
+    Check,
+    Copy(Instance, u64),
+}
+
+impl ModHost {
+    fn policy(self) -> Policy {
+        Policy::new()
+            .with_host_module(module(self))
+            .expect("herdr module is valid")
+    }
+}
+
+fn module(host: ModHost) -> HostModule {
+    let (name, props, route) = match host {
+        ModHost::Check => (String::new(), Value::Null, None),
+        ModHost::Copy(inst, id) => (inst.name, inst.props, Some(id)),
+    };
+    let checking = route.is_none();
+    let commands = route.map(|id| {
+        let (tx, rx) = async_channel::unbounded::<String>();
+        COMMANDS.with_borrow_mut(|commands| {
+            commands.retain(|(_, _, tx)| !tx.is_closed());
+            commands.push((id, name.clone(), tx));
+        });
+        rx
     });
+    let copy = route.unwrap_or_default();
     let clicks = std::cell::OnceCell::new();
-    let click_mod = inst.name.clone();
-    let (notify_as, withdraw_as) = (inst.name.clone(), inst.name.clone());
-    let module = snapshots::bind(HostModule::new("herdr"),copy,&props)
-        .async_function("exec", |a| {
+    let click_mod = name.clone();
+    let (notify_as, withdraw_as) = (name.clone(), name);
+    let module = snapshots::bind(HostModule::new("herdr"), route, &props)
+        .async_function("exec", move |a| {
             let command = a.string(0)?.to_owned();
-            if checking() {
+            if checking {
                 tracing::warn!("check: mod exec'd `{command}`; the child runs for real");
             }
             Ok(exec_future(
@@ -462,13 +472,13 @@ fn module(inst: Instance, copy: u64) -> HostModule {
                 Ok(text.map(HostValue::from).unwrap_or(HostValue::Null))
             })
         })
-        .async_function("writeTextFile", |a| {
+        .async_function("writeTextFile", move |a| {
             let expected = a.get(2).and_then(|v| match v {
                 HostValue::Str(s) => Some(s.clone()),
                 _ => None,
             });
             let path = a.string(0)?.to_owned();
-            if checking() {
+            if checking {
                 tracing::warn!("check: mod wrote `{path}`; the write lands for real");
             }
             Ok(crate::mods::files::write_text(
@@ -477,8 +487,8 @@ fn module(inst: Instance, copy: u64) -> HostModule {
                 expected,
             ))
         })
-        .async_function("hc", |a| {
-            if checking() {
+        .async_function("hc", move |a| {
+            if checking {
                 tracing::warn!("check: mod called hc; it runs for real");
             }
             Ok(exec_future(
@@ -489,7 +499,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
                 EXEC_LIMIT,
             ))
         })
-        .function("checking", |_| Ok(HostValue::Bool(checking())))
+        .function("checking", move |_| Ok(HostValue::Bool(checking)))
         .function("home", |_| Ok(home().to_string_lossy().into_owned().into()))
         .function("appHome", |_| {
             Ok(app_dir().to_string_lossy().into_owned().into())
@@ -779,6 +789,9 @@ fn module(inst: Instance, copy: u64) -> HostModule {
         .async_function("nextCommand", move |_| {
             let rx = commands.clone();
             Ok(async move {
+                let Some(rx) = rx else {
+                    return std::future::pending().await;
+                };
                 rx.recv()
                     .await
                     .map(HostValue::Str)
@@ -846,52 +859,26 @@ fn capabilities() -> Capabilities {
         .clipboard_write(true)
 }
 
-/// What mods may touch, and the `herdr` module they import.
-pub fn install_policy() -> async_channel::Receiver<Request> {
-    register_host();
+pub fn request_channel() -> async_channel::Receiver<Request> {
     let (tx, rx) = async_channel::unbounded();
     let _ = REQUESTS.set(tx);
     rx
 }
 
-fn register_host() {
-    herdr_shell::policy::update_default(|p| {
-        p.with_capabilities(capabilities())
-            .with_host_module(module(
-                Instance {
-                    name: String::new(),
-                    props: Value::Null,
-                },
-                0,
-            ))
-            .expect("herdr module is valid")
-    });
-}
-
-/// Gives the next mod copy to load a policy of its own: its `herdr` module
-/// (its props, its identity) and its localStorage file. The shell hands every
-/// view a copy of the default, so each copy needs a fresh policy for its host
-/// module. Persistent storage is shared by path.
-/// Readies the next load of `inst`; returns the copy's number (for commands).
-pub fn prepare_load(inst: &Instance) -> u64 {
-    let (copy, policy) = mod_policy(inst);
-    herdr_shell::policy::set_default(policy);
-    copy
-}
-
-fn mod_policy(inst: &Instance) -> (u64, herdr_shell::policy::Policy) {
+/// Each copy owns a command destination and a host module. Copies of the
+/// same block share persistent storage by path.
+pub fn policy_for_copy(inst: &Instance) -> (u64, Policy) {
     let copy = COPY_SEQ.with(|s| {
         s.set(s.get() + 1);
         s.get()
     });
     let path = crate::workspace::mod_store_path(&app_dir(), &inst.name, &inst.props);
     let _ = std::fs::create_dir_all(path.parent().unwrap());
-    let policy = herdr_shell::policy::Policy::new()
+    let policy = ModHost::Copy(inst.clone(), copy)
+        .policy()
         .with_application(inst.key())
         .with_capabilities(capabilities())
-        .with_shared_storage_path(path)
-        .with_host_module(module(inst.clone(), copy))
-        .expect("herdr module is valid");
+        .with_shared_storage_path(path);
     (copy, policy)
 }
 
@@ -907,7 +894,7 @@ pub fn handle_link(
         pin::pin,
         task::Poll,
     };
-    let (_, policy) = mod_policy(&Instance {
+    let (_, policy) = policy_for_copy(&Instance {
         name: name.to_owned(),
         props: Value::Null,
     });
