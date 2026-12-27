@@ -46,19 +46,32 @@ fn shipped_initial_descriptions(cx: &mut TestAppContext) {
 fn scheduled_tasks_and_automations_filter_the_same_rules(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
-    let setup = r#"
-        this.rules = [
-          {id:"clock",name:"Compare prices",enabled:false,
-           trigger:{kind:"days",every:2,start:"2026-01-01",time:"09:00"}},
-          {id:"pr",name:"Review changes",enabled:true,
-           trigger:{kind:"pr",space:"s1",repo:"example/project",branch:"topic"}}
-        ];
-    "#;
+    let rule = |id, name, enabled, trigger| {
+        json!({
+            "id": id, "name": name, "enabled": enabled, "trigger": trigger,
+            "revision": "r1", "since": 0, "history": [], "cwd": "/fixture/project",
+            "agent": "codex", "prompt": "Review", "model": "", "effort": "", "command": "", "stop": ""
+        })
+    };
+    let file = json!({"version": 1, "rules": [
+        rule("clock", "Compare prices", false, json!({"kind":"days","every":2,"start":"2026-01-01","time":"09:00"})),
+        rule("pr", "Review changes", true, json!({"kind":"pr","space":"s1","repo":"example/project","branch":"topic"}))
+    ]});
     for (id, all) in [("tasks", false), ("automations", true)] {
         let mut values = fixture(true, json!({"bare":true,"selectionField":id}));
-        values.insert("checking".into(), json!(true));
-        let tree =
-            describe_with_values(cx, &staged, &format!("mods/{id}"), values, Some(setup)).unwrap();
+        values.insert(
+            "layout".into(),
+            json!({"id": id, "type": "block", "content": {"mod": id}}),
+        );
+        let (tree, _) = settled_description(
+            cx,
+            staged.path().join("mods").join(id),
+            values,
+            HostState {
+                rules_file: Some(file.to_string()),
+                ..HostState::default()
+            },
+        );
         for label in [
             "New scheduled task",
             "Compare prices",

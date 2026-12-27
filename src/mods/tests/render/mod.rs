@@ -81,6 +81,7 @@ impl Staged {
 #[derive(Default)]
 struct HostState {
     listed_machines: Vec<Value>,
+    rules_file: Option<String>,
     unexpected: Vec<String>,
     effects: Vec<(String, Vec<Value>)>,
     shared: BTreeMap<String, Value>,
@@ -218,6 +219,7 @@ fn fixture_module(values: BTreeMap<String, Value>, calls: Rc<RefCell<HostState>>
             let first = a.get(0).map(from_host).unwrap_or(Value::Null);
             let reply = match name {
                 "readTextFile" if matches!(first.as_str(), Some("/fixture/app/settings.json" | "/fixture/.ssh/config" | "/fixture/app/spaces.json" | "/fixture/.pi/agent/settings.json" | "/fixture/app/whistle.json" | "/fixture/app/keybindings.json" | "/fixture/app/keys.json" | "/fixture/app/keys.error")) => Some(Value::Null),
+                "readTextFile" if first == "/fixture/app/data/automations/rules.json" => calls.borrow().rules_file.clone().map(Value::String),
                 "readTextFile" if first == "/fixture/app/mods/nix-whistle/mappings.json" => Some(json!(include_str!("../../../../defaults/addons/nix-whistle/mappings.json"))),
                 "writeTextFile" if first == "/fixture/app/settings.json" => Some(Value::Null),
                 "readTextFile" => first
