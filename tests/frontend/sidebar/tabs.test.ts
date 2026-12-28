@@ -298,7 +298,12 @@ test("utility motion publishes before paint and activation rechecks the icon, se
   send("utility-tasks");
   send("keynav-pick"); // Existing personal drivers still use the bare command.
   expect(changes).toEqual(["browser", "prs", "tasks", "tasks"]);
-  expect(commands).toEqual(Array.from({ length: 4 }, () => ["layout.show", "nix-whistle.field:panel"]).flat());
+  const reveal = ["layout.show", "nix-whistle.field:panel"];
+  expect(commands).toEqual([...reveal, "browser.open", ...reveal, ...reveal, ...reveal]);
+  Object.assign(space, { machine: "remote" });
+  sheet.render();
+  send("utility-browser:other");
+  expect(commands.filter((command) => command === "browser.open")).toHaveLength(1);
 });
 
 test("overflow keeps the outlined tab when a different tab exits, and falls back when it exits", () => {

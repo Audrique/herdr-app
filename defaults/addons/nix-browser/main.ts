@@ -3,7 +3,8 @@ import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { View, div } from "gpui-kit";
 import { checking, layout, run, shared, spaces, theme, window } from "herdr";
 import { shown } from "./panel.js";
-import { dialogOutline } from "./shared/input/dialog-keys.js";
+import { textOption } from "./shared/desktop/host-options.js";
+import { DialogKeys, dialogOutline } from "./shared/input/dialog-keys.js";
 import { keyName } from "./shared/whistle/keys.js";
 import { Preferences } from "./preferences.js";
 import { Utility } from "./shared/desktop/utility.js";
@@ -33,9 +34,15 @@ export default class Browser extends View {
   declare native: boolean;
   declare preferences: Preferences;
   declare settings?: string;
+  declare dialog?: DialogKeys;
 
   init(_props: unknown, cx: AsyncContext) {
     this.preferences = new Preferences(owner);
+    if (textOption("part") === "settings") {
+      this.dialog = new DialogKeys(cx, "profile");
+      this.settings = owner();
+      return;
+    }
     this.selected = "address";
     // Retire the old mode hint without touching the browser profile.
     if (!checking() && window()?.platform === "linux" && localStorage.getItem("launchMode") === "persistent") {
@@ -70,10 +77,10 @@ export default class Browser extends View {
           this.preferences.warning = undefined;
           this.selected = "address";
           this.nav.input(false);
+        } else if (this.native && command === "native-release") {
+          this.nav.input(false, "release");
         } else if (this.native && (command === "native-focus" || command === "native-blur")) {
           this.nav.input(command === "native-focus");
-        } else if (command === "focus-address" && owner() && !this.native && !this.nav.ownsInput) {
-          this.edit(cx);
         } else if (command.startsWith("edit:") && (this.nav.pane || this.nav.inside) && !this.nav.ownsInput) {
           const space = localSpace();
           if (space && command === `edit:${encodeURIComponent(space)}`) {
@@ -199,6 +206,11 @@ export default class Browser extends View {
     const t = theme();
     const available = !!localSpace();
     const linux = !!owner();
+    if (this.dialog) {
+      return linux && this.settings === owner()
+        ? this.preferences.dialog(t, this.dialog)
+        : div().p(12).child("Return to the original Browser to change its settings.");
+    }
     if (this.settings && this.settings !== owner()) {
       this.settings = undefined;
       this.preferences.dismiss();

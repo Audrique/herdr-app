@@ -52,7 +52,7 @@ export class Utility {
 
   // Native editors own input only while focused. Keep the underlying
   // selection so dismissing a popup or leaving TYPE can return to it.
-  input(active: boolean) {
+  input(active: boolean, leave: "blur" | "release" = "blur") {
     if (!this.enabled) {
       // A late blur must release the local guard even after a layout change.
       this.ownsInput = false;
@@ -62,7 +62,7 @@ export class Utility {
       return;
     }
     this.ownsInput = active;
-    run(`nix-whistle.utility-${active ? "input" : "blur"}:${this.field}`);
+    run(`nix-whistle.utility-${active ? "input" : leave}:${this.field}`);
   }
 
   normal() {
@@ -118,7 +118,7 @@ export class Utility {
   }
 
   frame(root: Element) {
-    return this.pane ? fieldOutline("panel", true)(root, true, 6) : root;
+    return this.enabled ? fieldOutline("panel", true)(root, true, 6) : root;
   }
 
   mark(el: Element, selected: boolean, radius = 6) {

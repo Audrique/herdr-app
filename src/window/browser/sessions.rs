@@ -161,8 +161,13 @@ impl AppWindow {
                             Event::LinkFailed => this.command_error(
                                 "Browser", "Couldn’t open the link in this panel. The previous page is still open.", window, cx,
                             ),
-                            #[cfg(target_os = "macos")]
-                            Event::Release => this.restore_focus(window, cx),
+                            Event::Release => {
+                                // A deliberate return to Whistle differs from losing focus
+                                // to another window, a dialog or a pointer click.
+                                session.owner.copy.send("native-release");
+                                #[cfg(target_os = "macos")]
+                                this.restore_focus(window, cx);
+                            }
                             #[cfg(any(target_os = "linux", windows))]
                             Event::Failed(reason) => {
                                 this.close_browser(window, cx);

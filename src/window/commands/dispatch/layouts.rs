@@ -80,6 +80,12 @@ impl AppWindow {
                     _ => true,
                 };
             }
+            "layout.resize-panel" => {
+                let id = Self::text_arg(args, "id").unwrap_or_default();
+                let direction = Self::text_arg(args, "direction").unwrap_or_default();
+                let amount = args.get("px").and_then(Value::as_f64).unwrap_or(24.) as f32;
+                self.move_panel_divider(id, direction, amount);
+            }
             "layout.resize" => {
                 let id = Self::text_arg(args, "id").unwrap_or_default();
                 if self.option_binds(id, "size") {

@@ -234,7 +234,7 @@ class Browser:
         actions = {
             "address": self.select_address, "reload": self.reload_or_stop,
             "search": self.show_search, "back": lambda: self.web.go_back(),
-            "forward": lambda: self.web.go_forward(), "leave": self.blur,
+            "forward": lambda: self.web.go_forward(), "leave": self.leave,
             "close": Gtk.main_quit,
         }
         for name, action in actions.items():
@@ -342,6 +342,10 @@ class Browser:
             self.child.set_input_focus(X.RevertToParent, X.CurrentTime)
             self.display.sync()
             self.focused()
+
+    def leave(self):
+        os.write(self.status, b"~")
+        self.blur()
 
     def blur(self):
         if self.display.get_input_focus().focus == self.child:

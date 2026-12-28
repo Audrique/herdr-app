@@ -26,6 +26,7 @@ type Direction = keyof Config["bindings"]["resize"];
 export const resizeDirections: Record<Divider, Array<Direction>> = {
   pane: ["left", "down", "up", "right"],
   sidebar: ["left", "right"],
+  panel: ["left", "down", "up", "right"],
 };
 
 function reviewClose(selection: Selection): { overlay: RouterOverlay } {
@@ -181,14 +182,16 @@ const frame = whistle("spatial", {
   pick: ({ id }) => ({ focus: id }),
   cancel: () => ({ terminal: true }),
   close: closeTool,
-});
+}).resize("panel");
 
 const contents = whistle("vertical", {
   edit: editAddress,
   pick: () => ({ keynav: "pick" }),
   cancel: () => ({ keynav: "cancel" }),
   close: closeTool,
-}).insert("owner");
+})
+  .insert("owner")
+  .resize("panel");
 
 // PR rows and diff lines belong to the utility. Queue rapid v x in order
 // even before paint, and never close the panel for a vanished selection.
@@ -200,7 +203,9 @@ const review = whistle("vertical", {
       : closeTool(target),
   visual: () => ({ keynav: "visual" }),
   skip: (_target, { prView }) => prView?.page === "list" && { keynav: "skip" },
-}).insert("owner");
+})
+  .insert("owner")
+  .resize("panel");
 
 // Only used when a shipped list has no active keynav registration.
 export const STOCK_FIELDS: Record<string, Record<string, string>> = {

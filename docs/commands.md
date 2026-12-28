@@ -182,7 +182,7 @@ End a terminal and its sub-agents. Interactive callers can pass confirmed: false
 
 ## `browser.open`
 
-Focus the browser inside the visible local Browser utility (Linux X11, macOS 14+ or Windows). For interactive use only. Use Edit in the panel to enter an address.
+Start or focus the browser inside the visible local Browser utility (Linux X11, macOS 14+ or Windows). For interactive use only.
 
 No arguments.
 
@@ -482,6 +482,16 @@ Size a layout node.
 | `id` | yes |
 | `px` | no |
 | `weight` | no |
+
+## `layout.resize-panel`
+
+Move the open utility's divider left or right (up or down when stacked) by px. Pass its utility id.
+
+| Argument | Required |
+|---|---|
+| `id` | yes |
+| `direction` | yes |
+| `px` | no |
 
 ## `layout.select`
 

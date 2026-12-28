@@ -51,6 +51,11 @@ PY
   click 818 27 # PRs, first of five utilities at the fixture's 1280px width
   field panel
   await test -f "$HOME/lists"
+  # Resize belongs to the frame. The review keeps its own r below.
+  key r h h
+  await utility_frame prs-wide resize 416 722
+  key l l ctrl+space
+  await utility_frame prs-restored whistle 368 722
   key Return
   field prs
   # The fake CLI can write its marker before Desktop has received the
@@ -890,7 +895,8 @@ PY
   printf '%s\n' '{}' >"$HERDR_APP_HOME/whistle.json"
   await shared_state '.whistle.navigation | .move == "j/k" and .files == "f" and .next == "]" and .visual == "v"'
   key Escape
-  await outlined large-return 360 485 200
+  # File 102 (ranking.test.ts) is the middle row of the last batch.
+  await outlined large-return 300 358 200 905 1280 42
   [[ $(grep -cF 'pulls/99/files?per_page=100&page=1' "$HOME/requests") -eq 1 ]]
   [[ $(grep -cF 'pulls/99/files?per_page=100&page=2' "$HOME/requests") -eq 1 ]]
   key x

@@ -21,6 +21,28 @@ sys.exit(not (len(edges) == 4 and lo <= edges[-1] - edges[0] <= hi and
 PY
 }
 
+# The browser child is deliberately absent from app shots. Its GPUI
+# frame must still use the same themed colors and geometry as other tools.
+utility_frame() {
+  shot "$1"
+  python3 - "$evidence/$1.png" "$root/outline-colors.json" "$2" "$3" "$4" <<'PY'
+import json, subprocess, sys
+from pathlib import Path
+file, theme, mode, width, height = sys.argv[1:]
+color = bytes.fromhex(json.loads(Path(theme).read_text())[mode].removeprefix("#"))
+w, h = map(int, subprocess.check_output(["magick", "identify", "-format", "%w %h", file]).split())
+rgb = subprocess.check_output(["magick", file, "-depth", "8", "rgb:-"])
+rows = [rgb[y*w*3:(y+1)*w*3] for y in range(h)]
+ys = [i for i in range(46, h-30) if color * 160 in rows[i]]
+if len(ys) != 4:
+    sys.exit(1)
+row = rows[(ys[0] + ys[-1]) // 2]
+span = (row.rfind(color * 2) - row.find(color * 2)) // 3 + 2
+sys.exit(not ((not int(width) or abs(span - int(width)) <= 2) and
+              (not int(height) or abs(ys[-1] - ys[0] + 1 - int(height)) <= 2)))
+PY
+}
+
 test_utilities() {
   local left folder=$HOME/project
   mkdir -p "$folder"
@@ -37,9 +59,31 @@ test_utilities() {
   key Return
   field panel
   await utility_outline tasks-pane 700 730
+  key r h h
+  await utility_frame tasks-wide resize 416 722
+  key j
+  await utility_frame tasks-still-wide resize 416 722
+  key ctrl+space
+  await utility_frame tasks-resized whistle 416 722
+  input drag 855 310 903 310
+  await utility_frame tasks-dragged whistle 368 722
+  # A late command for the previous stack child must not resize Tasks.
+  action layout.resize-panel --id browser --direction left --px 100 >/dev/null
+  await utility_frame tasks-stale whistle 368 722
+  input drag 903 310 1210 310
+  await utility_frame tasks-minimum whistle 280 722
+  key r h
+  await utility_frame tasks-from-minimum resize 304 722
+  key ctrl+space
+  input drag 967 310 903 310
+  await utility_frame tasks-original whistle 368 722
   key Return
   field tasks
   await utility_outline tasks-new 42 60
+  key r h
+  await utility_frame tasks-inside resize 392 722
+  key l ctrl+space
+  await utility_outline tasks-inside-back 42 60
   key Return
   await utility_outline tasks-name 61 74
   key i
@@ -75,6 +119,13 @@ test_utilities() {
   key j
   field panel
   shot stacked
+  key r k
+  await utility_frame stacked-taller resize 0 243
+  key h
+  await utility_frame stacked-same resize 0 243
+  key ctrl+space
+  input drag 360 242 360 218
+  await utility_frame stacked-dragged whistle 0 267
   key k
   await whistle_pane "$left"
   key j
@@ -97,6 +148,7 @@ test_utilities() {
   resize 1280 800
   key shift+u t
   field panel
+  await utility_frame tasks-width-restored whistle 368 722
   key k
   field utilities
   await shared_state '."nix-whistle.selected-utility" == "tasks"'

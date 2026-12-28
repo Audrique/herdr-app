@@ -211,7 +211,7 @@ pub const COMMANDS: &[Command] = &[
     cmd(
         "browser.open",
         &[],
-        "Focus the browser inside the visible local Browser utility (Linux X11, macOS 14+ or Windows). For interactive use only. Use Edit in the panel to enter an address.",
+        "Start or focus the browser inside the visible local Browser utility (Linux X11, macOS 14+ or Windows). For interactive use only.",
     ),
     cmd(
         "space.select",
@@ -376,6 +376,11 @@ pub const COMMANDS: &[Command] = &[
         "Size a layout node.",
     )
     .writes(Document::LayoutNode),
+    cmd(
+        "layout.resize-panel",
+        &[req("id"), req("direction"), opt("px")],
+        "Move the open utility's divider left or right (up or down when stacked) by px. Pass its utility id.",
+    ),
     cmd(
         "layout.select",
         &[req("stack"), req("child")],

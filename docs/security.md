@@ -90,12 +90,14 @@ is part of your ordinary browser session. For isolated storage choose
 Herdr reads Chromium profile names and directory IDs locally. It stores
 the profile choice and link preference in `shared.json`. Turning on
 **Open links in Herdr** sends web links from terminals and views to this
-profile. The initial address is visible in the Herdr input until submitted.
-Once attached, the browser owns the page, address bar and form input.
+profile. Opening the utility starts the browser directly. The browser
+owns the page, address bar and form input. If you enter an address in
+Herdr while the browser is closed, that input stays visible until submitted.
 Desktop screenshots and other X11 clients can still see the browser.
 
-A one-use page on the local loopback interface identifies a newly created
-browser window. Herdr checks that the window belongs to the current user
+For a new Chromium tab Herdr matches a unique window name. Firefox
+and launches with a destination use a one-use page on the local loopback
+interface. Herdr checks that the new window belongs to the current user
 and is inside the panel before the page redirects to your destination.
 The start page has a random path and disables caching and referrers.
 The destination isn't a process argument. No debugging connection,

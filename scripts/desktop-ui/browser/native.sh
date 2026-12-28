@@ -15,13 +15,11 @@ test_native_browser() {
   key ctrl+space
   await whistle_pane "$left"
   key shift+u b
-  await shared_state '.whistle.field == "panel"'
   if action browser.open >/dev/null 2>&1; then fail 'Control commands must not open the profile.'; fi
-  key e
   await shared_state '.whistle.utilityInput == "browser"'
-  text "$url/"
-  key Return
   input native-ready
+  input native-text "$url/"
+  input native-key Return
   # The WebKit process is already open. Change its toolbar and native
   # entry keys without closing the browser or raising a new window.
   cat >"$HERDR_APP_HOME/keybindings.toml" <<'TOML'

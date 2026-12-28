@@ -34,6 +34,17 @@ class Ticket:
         self.activate = True
         self.deadline = time.monotonic() + 15
         self.cancelled = False
+        self.new_tab = url is None
+        args = [config["program"], *config["args"]]
+        if config["chromium"]:
+            # A unique user title lets us match Chromium's own New Tab
+            # without a local request or a temporary entry in its history.
+            args.append("--window-name=" + self.title)
+            if self.new_tab:
+                self.args = [*args, "chrome://newtab/"]
+                self.server = None
+                self.requested.set()
+                return
         path = "/" + secrets.token_urlsafe(24)
         ticket = self
 
@@ -56,22 +67,19 @@ class Ticket:
                 ticket.requested.set()
                 ticket.ready.wait()
                 if not ticket.cancelled:
-                    self.wfile.write(f'<meta http-equiv="refresh" content="0;url={escape(url)}">'.encode())
+                    self.wfile.write(f'<meta http-equiv="refresh" content="0;url={escape(url or "about:blank")}">'.encode())
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Start)
         host = f"127.0.0.1:{self.server.server_port}"
         threading.Thread(target=self.server.serve_forever, args=(.05,), daemon=True).start()
-        args = [config["program"], *config["args"]]
-        if config["chromium"]:
-            # Chromium can set a unique user title before the first map.
-            args.append("--window-name=" + self.title)
         self.args = [*args, "http://" + host + path]
 
     def finish(self, cancelled):
         self.cancelled = cancelled
         self.ready.set()
-        self.server.shutdown()
-        self.server.server_close()
+        if self.server:
+            self.server.shutdown()
+            self.server.server_close()
 
 
 class Panel:
@@ -95,6 +103,7 @@ class Panel:
         self.queue = deque()
         self.keys = []
         self.active = None
+        self.resume = None
         self.config = None
         self.buffer = b""
         self.running = True
@@ -146,8 +155,11 @@ class Panel:
                 return False
             pid = win.get_full_property(self.x.intern_atom("_NET_WM_PID"), X.AnyPropertyType)
             role = win.get_full_property(self.x.intern_atom("WM_WINDOW_ROLE"), X.AnyPropertyType)
+            # Chromium can set the title before its first MapRequest. Withdrawing
+            # it then lets a tiling WM unmap the child after we give it focus.
             return (pid and len(pid.value) == 1 and Path(f"/proc/{pid.value[0]}").stat().st_uid == os.getuid()
-                    and role and bytes(role.value) == b"browser")
+                    and role and bytes(role.value) == b"browser"
+                    and win.get_attributes().map_state == X.IsViewable)
         except (error.BadWindow, OSError):
             return False
 
@@ -295,6 +307,7 @@ class Panel:
                 self.x.allow_events(X.ReplayPointer, e.time)
                 self.x.flush()
             elif e.type == X.KeyPress and e.window == self.top:
+                os.write(1, b"~")
                 self.blur()
             elif e.type in (X.FocusIn, X.FocusOut) and e.window == self.top and e.mode == X.NotifyNormal:
                 self.report(self.x.get_input_focus().focus == self.top)
@@ -321,7 +334,7 @@ class Panel:
             if ticket.window.query_tree().parent != self.slot:
                 return self.reject()
             if ticket.activate:
-                self.focus()
+                self.focus(edit=ticket.new_tab)
         except error.BadWindow:
             return self.reject()
         ticket.finish(False)
@@ -334,13 +347,17 @@ class Panel:
             self.keys = json.loads(line[5:]).get("leave", [])
             if self.top:
                 self.grab_shortcuts()
+        elif line == b"new":
+            self.queue.append(None)
         elif line.startswith(b"open "):
             self.queue.append(line[5:].decode())
         elif line in (b"focus", b"edit"):
             self.focus(line == b"edit")
         elif line in (b"blur", b"hide"):
             # A tiling WM can briefly collapse the panel while it places the
-            # new window. Only an explicit focus change cancels activation.
+            # new window, before or after focus. An explicit blur cancels
+            # activation, including when leaving the space or utility.
+            self.resume = self.top if line == b"hide" and self.active else None
             if self.pending and line == b"blur":
                 self.pending.activate = False
             self.blur()
@@ -349,7 +366,8 @@ class Panel:
                 self.slot.unmap()
         else:
             self.rect = tuple(map(int, line.split()))
-            self.show()
+            self.show(activate=self.resume is not None and self.resume is self.top)
+            self.resume = None
         self.x.flush()
 
     def close_child(self, win):

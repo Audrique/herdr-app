@@ -210,7 +210,14 @@ impl AppWindow {
                     let mut slot = div().relative().flex().min_w_0().min_h_0();
                     slot = if stacked {
                         // Width preferences (including min/max) aren't heights.
-                        slot.flex_1().w_full()
+                        let share = self.dividers.stacked_share;
+                        let mut slot = slot.flex_1().w_full();
+                        slot.style().flex_grow = Some(if child.id == "panel" {
+                            share
+                        } else {
+                            1. - share
+                        });
+                        slot
                     } else {
                         let slot = sized(slot, child, axis, total);
                         match (&pass.sheet, n.id.as_str(), child.id.as_str()) {

@@ -158,7 +158,15 @@ for line in sys.stdin:
             args[:2] = [point.x, point.y]
     elif d.get_input_focus().focus != window:
         sys.exit("Lost debug window focus")
-    if command in ("move", "click", "ctrl-click"):
+    if command == "drag":
+        move(*args[:2])
+        xtest.fake_input(d, X.ButtonPress, 1)
+        d.sync()
+        time.sleep(0.08)
+        move(*args[2:])
+        time.sleep(0.08)
+        xtest.fake_input(d, X.ButtonRelease, 1)
+    elif command in ("move", "click", "ctrl-click"):
         move(*args[:2])
         time.sleep(0.08)
         if command in ("click", "ctrl-click"):
@@ -171,6 +179,25 @@ for line in sys.stdin:
                 xtest.fake_input(d, X.KeyRelease, control)
             for key in args[2:]:  # Click and type in the same event batch.
                 stroke(key)
+    elif command == "defer-browser":
+        root.change_attributes(event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+    elif command == "map-browser":
+        # Act as the WM for one map on the authenticated, otherwise
+        # unmanaged Xvfb. A premature reparent loses focus on withdrawal.
+        signal.alarm(8)
+        while (request := d.next_event()).type != X.MapRequest:
+            if request.type == X.ReparentNotify:
+                sys.exit("Browser attached before its first map request")
+        child = request.window
+        pid = child.get_full_property(pid_atom, X.AnyPropertyType)
+        if not pid or pid.value[0] != int(value):
+            sys.exit("Unexpected map request outside the fixture browser")
+        time.sleep(0.15)
+        if child.query_tree().parent != root or child.get_attributes().override_redirect:
+            sys.exit("Browser attached before its first map")
+        root.change_attributes(event_mask=X.NoEventMask)
+        child.map()
+        signal.alarm(0)
     elif command == "clipboard":
         # Read only this driver's authenticated Xvfb. Never print the selection.
         signal.alarm(3)

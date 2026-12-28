@@ -1,10 +1,6 @@
 # shellcheck shell=bash
-# No desktop settings or real browser access. Use an existing synthetic Chrome
-# profile with a space in its directory and check the private panel IPC.
-test_browser_launcher() {
-  local left url='https://example.test/a?x=1&b=2' log=$root/browser.log
-  mkdir -p "$XDG_CONFIG_HOME/google-chrome/"{Default,"Profile 2"}
-  printf '%s\n' '{"profile":{"last_used":"Profile 2","info_cache":{"Default":{"name":"Personal"},"Profile 2":{"name":"Work"}}}}' >"$XDG_CONFIG_HOME/google-chrome/Local State"
+# Exercise explicit activation without desktop settings or real browser access.
+stub_browser_panel() {
   printf '#!%s\necho google-chrome.desktop\n' "$BASH" >"$root/bin/xdg-settings"
   # Replace only the helper. Unexpected attempts to start a browser
   # directly still fail the test, as does passing a URL over argv.
@@ -14,14 +10,25 @@ set -eu
 read -r config
 while IFS= read -r line; do
   case $line in
+    new) printf '%s\n' "$config" >"$XDG_CONFIG_HOME/../new-tab.json"
+      exit 0 ;;
     "open "*) jq -cn --argjson launch "$config" --arg url "${line#open }" \
       '$launch + {url:$url}' >>"$XDG_CONFIG_HOME/../browser.log"
       exit 0 ;;
   esac
 done
 SH
+  chmod +x "$root/bin/"{xdg-settings,herdr-webkit-python}
+}
+
+# Use an existing synthetic Chrome profile with a space in its directory.
+test_browser_launcher() {
+  local left url='https://example.test/a?x=1&b=2' log=$root/browser.log
+  mkdir -p "$XDG_CONFIG_HOME/google-chrome/"{Default,"Profile 2"}
+  printf '%s\n' '{"profile":{"last_used":"Profile 2","info_cache":{"Default":{"name":"Personal"},"Profile 2":{"name":"Work"}}}}' >"$XDG_CONFIG_HOME/google-chrome/Local State"
+  stub_browser_panel
   printf '#!%s\nprintf "%%s\\n" "$@" >>%q\n' "$BASH" "$root/system.log" >"$root/bin/xdg-open"
-  chmod +x "$root/bin/"{xdg-settings,herdr-webkit-python,xdg-open}
+  chmod +x "$root/bin/xdg-open"
   action space.new --name Browser --folder "$HOME" --argv "$(argv left "$url")" >/dev/null
   await test -f "$HOME/left.input"
   left=$(app status | jq -er .focused_pane)
@@ -30,6 +37,9 @@ SH
   shot browser-terminal
   key shift+u b
   await shared_state '.whistle.field == "panel"'
+  await test -s "$root/new-tab.json"
+  jq -e '(.program | endswith("/google-chrome")) and .chromium and
+    .args == ["--profile-directory=Profile 2","--no-first-run","--no-default-browser-check","--ozone-platform=x11","--new-window"]' "$root/new-tab.json" >/dev/null
   shot browser-address
   key e
   await shared_state '.whistle.utilityInput == "browser"'

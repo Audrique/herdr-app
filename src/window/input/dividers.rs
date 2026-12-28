@@ -7,6 +7,9 @@ use gpui::*;
 use std::collections::HashSet;
 
 pub(in crate::window) struct Dividers {
+    // Narrow windows lay out the sheet vertically. Never write the
+    // temporary height back into the panel's saved horizontal width.
+    pub(in crate::window) stacked_share: f32,
     pub(in crate::window) drag: Option<Drag>,
     pub(in crate::window) hovered: HashSet<(String, usize)>,
     pub(in crate::window) hover_epoch: u64,
@@ -16,6 +19,7 @@ pub(in crate::window) struct Dividers {
 impl Default for Dividers {
     fn default() -> Self {
         Self {
+            stacked_share: 0.5,
             drag: None,
             hovered: HashSet::new(),
             hover_epoch: 0,
@@ -25,6 +29,49 @@ impl Default for Dividers {
 }
 
 const HANDLE: f32 = 6.0;
+
+struct PanelSplit {
+    axis: Axis,
+    total: f32,
+    current: f32,
+    min: f32,
+    max: f32,
+}
+
+impl PanelSplit {
+    fn measure(main: &Node, panel: &Node, axis: Axis, total: f32, share: f32) -> Option<Self> {
+        let (current, min, max) = match axis {
+            Axis::Column => {
+                // Leave room for the native surface and toolbar, and at
+                // least a few lines of terminal on a short display.
+                let max = (total - 96.).max(total * 0.5);
+                (share * total, 200_f32.min(max), max)
+            }
+            Axis::Row => {
+                let Span::Px { px } = panel.size? else {
+                    return None;
+                };
+                let max = (total - main.min?).min(panel.max.unwrap_or(total));
+                (px, panel.min?, max)
+            }
+        };
+        (total > 0. && max >= min).then(|| Self {
+            axis,
+            total,
+            current: current.clamp(min, max),
+            min,
+            max,
+        })
+    }
+
+    fn moved(&self, direction: &str, amount: f32) -> Option<f32> {
+        match (self.axis, direction) {
+            (Axis::Row, "left") | (Axis::Column, "up") => Some(self.current + amount),
+            (Axis::Row, "right") | (Axis::Column, "down") => Some(self.current - amount),
+            _ => None,
+        }
+    }
+}
 
 // The three native buttons plus their trailing breathing room (also used by the tabs mod).
 const TRAFFIC_LIGHT_WIDTH: f32 = 64.0;
@@ -98,8 +145,7 @@ impl AppWindow {
     ) -> AnyElement {
         let row = axis == Axis::Row;
         let zoom = settings::zoom();
-        // A temporary vertical split must not turn a height drag into a saved width.
-        let resizable = n.axis() == Some(axis) && self.resizable_divider(n, index).is_some();
+        let resizable = self.resizable_divider(n, index).is_some();
         let hover_key = (resizable && n.divider.as_ref().is_some_and(|d| d.hover.is_some()))
             .then(|| (n.id.clone(), index));
         let hovered = self.dividers.window_hovered
@@ -254,6 +300,62 @@ impl AppWindow {
         (!bound).then_some((a, b, resize))
     }
 
+    pub(in crate::window) fn move_panel_divider(&mut self, id: &str, direction: &str, amount: f32) {
+        let chrome = self.shown_chrome();
+        let Some(sheet) = chrome.find("sheet") else {
+            return;
+        };
+        let Some((main, panel, DividerResize::After)) = self.resizable_divider(sheet, 0) else {
+            return;
+        };
+        if self.layout_name != crate::workspace::MAIN
+            || main.id != "main"
+            || panel.id != "panel"
+            || panel
+                .find("panel-body")
+                .filter(|stack| !stack.hidden)
+                .and_then(Node::active_child)
+                .is_none_or(|child| child.id != id)
+        {
+            return;
+        }
+        let bounds = self.bounds.borrow();
+        let (Some(a), Some(b)) = (bounds.get(&main.id), bounds.get(&panel.id)) else {
+            return;
+        };
+        let (axis, length) = if b.top() >= a.bottom() {
+            (Axis::Column, a.size.height + b.size.height)
+        } else {
+            (Axis::Row, a.size.width + b.size.width)
+        };
+        drop(bounds);
+        if let Some(split) = PanelSplit::measure(
+            main,
+            panel,
+            axis,
+            f32::from(length) / settings::zoom(),
+            self.dividers.stacked_share,
+        ) && let Some(size) = split.moved(direction, amount)
+        {
+            self.size_panel(split, size);
+        }
+    }
+
+    fn size_panel(&mut self, split: PanelSplit, size: f32) {
+        let size = size.round().clamp(split.min, split.max);
+        if split.axis == Axis::Column {
+            self.dividers.stacked_share = size / split.total;
+            return;
+        }
+        for root in std::iter::once(&mut self.chrome)
+            .chain(self.option_projection.as_mut().map(|p| &mut p.tree))
+        {
+            if let Some(panel) = root.find_mut("panel") {
+                panel.size = Some(Span::Px { px: size });
+            }
+        }
+    }
+
     pub(in crate::window) fn drag_to(&mut self, pos: Point<Pixels>) {
         let Some(d) = &self.dividers.drag else { return };
         let (container, index, axis) = (d.container.clone(), d.index, d.axis);
@@ -282,6 +384,19 @@ impl AppWindow {
         let zoom = settings::zoom();
         let (la, lb, start, p) = (la / zoom, lb / zoom, start / zoom, p / zoom);
         let total = la + lb;
+        if self.layout_name == crate::workspace::MAIN
+            && container == "sheet"
+            && a.id == "main"
+            && b.id == "panel"
+        {
+            if (axis == Axis::Column) == (bb.top() >= ba.bottom())
+                && let Some(split) =
+                    PanelSplit::measure(a, b, axis, total, self.dividers.stacked_share)
+            {
+                self.size_panel(split, total - (p - start));
+            }
+            return;
+        }
         // Squeezed and zero-size siblings cannot both keep the drag minimum.
         if total <= 48.0 {
             return;

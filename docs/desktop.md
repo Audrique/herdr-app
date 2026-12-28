@@ -486,7 +486,7 @@ view and mode.
 - Context menus keep your choice as new commands arrive.
   If a selected agent disappears from **New**, move to another row before
   pressing **Enter**. Switching sessions closes **New**.
-- **r** has no Resize target in these dialogs. A pane or sidebar in Resize
+- **r** has no Resize target in these dialogs. A pane, utility or sidebar in Resize
   stays put behind the dialog, then resumes in Resize when it closes.
 
 On Linux, **Ctrl+Shift+V** and **Shift+Insert** paste in the terminal.
@@ -603,8 +603,10 @@ the utility moves below the terminal. Making the window wider restores the
 side-by-side layout. Dismissing the picker over a draft returns typing
 to that editor while it remains visible.
 
-Opening a utility in Normal outlines the whole utility. From the
-rightmost terminal press **l** to select it; **h** goes back and **k**
+Opening a utility in Normal outlines the whole utility. Browser also
+focuses its own address bar on first launch. Press **Ctrl+Space** to
+navigate again. From the rightmost terminal press **l** to select the
+utility. **h** goes back and **k**
 selects its toolbar button. When stacked, **j** enters the frame from the
 bottom terminal, **k** returns, and **h** goes to Spaces. A restored utility
 doesn't take selection just because you switched sessions.
@@ -944,8 +946,8 @@ and [review thread](images/prs/thread.png) in a sample session. Compare
 
 ### Browser
 
-In a local space, press **Shift+U b** or click **Browser**. Press **e**,
-type `example.com` or `localhost:3000` and press **Enter**. The page
+In a local space, press **Shift+U b** or click **Browser**.
+Type `example.com` or `localhost:3000` and press **Enter**. The page
 opens [in the utility panel](browser.md). On Linux X11, the panel hosts
 a new window of your configured browser using its current profile. Your
 existing windows stay where they are. Chrome needs no setup. Each local
@@ -955,7 +957,7 @@ space keeps its tabs when you switch to another utility or space.
 address bar or **Enter** inside the utility to resume browsing. **Done**
 closes the view.
 
-Use **⋯** beside the initial address on Linux to choose a browser and
+Use **Settings** below the page on Linux to choose a browser and
 profile or enable **Open links in Herdr**. With the switch on, web links
 in terminals and views open the panel even when it's closed. See
 [profiles and routing](browser.md#profiles-and-links) for details.
@@ -990,13 +992,19 @@ section header or outside Agents. The compact rail only navigates the cells it s
 expand it to navigate section headers and nested rows.
 
 From Normal, press **r** to enter **Resize**. Resize stays on the original
-pane or sidebar. If the pane changes, becomes zoomed or disappears, select
-the destination and press **r** again. In Panes, **h/j/k/l** move the
-nearest split divider left/down/up/right. From Spaces or Agents, **h/l** narrow
-or widen the sidebar. Repeat the keys to keep moving the divider. Press the
-same **Ctrl+Space** shortcut to return to Normal, or **i** to go straight to
-TYPE. **Esc** stays in Resize. In TYPE, **r** types normally; enter Normal
-first to resize. The default step is 24 px; an `r` mapping to
+pane, utility or sidebar. Changing or closing the target ends Resize.
+In Panes, **h/j/k/l** move the nearest split divider left/down/up/right.
+From Spaces or Agents, **h/l** narrow or widen the sidebar.
+
+Select any utility frame and press **r**. Its outline turns amber.
+Use **h** to widen the utility and **l** to narrow it. When it sits
+[below the terminal](images/browser/stacked-utility.png), **k** makes it taller and **j** makes it shorter.
+You can also drag the divider. The side-by-side width is saved separately
+from the temporary stacked height. Inside PRs, **r** opens Review, so
+return to the frame with **Esc** before resizing.
+
+Press **Ctrl+Space** to return to Normal. **Esc** stays in Resize. In TYPE,
+**r** types normally. The default step is 24 px. An `r` mapping to
 `whistle.resize:16` in `whistle.json` would use 16 px instead.
 
 The app supplies **Ctrl+Space** on `main` without rewriting `keys.json`.

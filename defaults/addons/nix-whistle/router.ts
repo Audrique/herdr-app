@@ -265,8 +265,11 @@ function command(model: Model, world: World, c: string, p = parseCommand(c)): St
       if (!target || model.visual) {
         return none;
       }
-      const { kind, id, tab } = target;
-      return { model: { ...sequenceEnd(model), visual: undefined, resize: { kind, id, tab, px: p.arg } }, effects: [] };
+      const { kind, id, tab, space } = target;
+      return {
+        model: { ...sequenceEnd(model), visual: undefined, resize: { kind, id, tab, space, px: p.arg } },
+        effects: [],
+      };
     }
     case "first":
     case "last":
@@ -286,7 +289,12 @@ function command(model: Model, world: World, c: string, p = parseCommand(c)): St
       return { model: { ...target, resize: null, utilityInput: p.arg }, effects: [] };
     }
     case "utility-blur":
-      return model.utilityInput === p.arg ? { model: { ...model, utilityInput: null }, effects: [] } : none;
+    case "utility-release": {
+      // The leave shortcut always returns to navigation, including when
+      // Browser was opened with the mouse from a typing terminal.
+      const mode = p.name === "utility-release" ? "whistle" : model.mode;
+      return model.utilityInput === p.arg ? { model: { ...model, mode, utilityInput: null }, effects: [] } : none;
+    }
     case "utilities-left":
       return world.sticky && inWhistle && !model.resize && model.field === "utilities"
         ? selectListItem(model, world, "tabs", openTabs(world).at(-1))
@@ -515,8 +523,8 @@ function running(model: Model, input: Input, world: World): Step {
     }
     if (model.resize) {
       const target = resizeTarget(model, world);
-      const { kind, id, tab } = model.resize;
-      if (target?.kind !== kind || target.id !== id || target.tab !== tab) {
+      const { kind, id, tab, space } = model.resize;
+      if (target?.kind !== kind || target.id !== id || target.tab !== tab || target.space !== space) {
         model = { ...model, resize: null };
         // Never reinterpret the stroke that discovered a lost target as
         // a Normal close, split or movement against its replacement.
