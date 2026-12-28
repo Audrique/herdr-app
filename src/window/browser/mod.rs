@@ -65,13 +65,16 @@ impl Session {
     }
 
     pub(super) fn render(&self, app: &AppWindow, cx: &mut Context<AppWindow>) -> AnyElement {
+        let covered = app.overlays.iter().any(|o| o.kind != OverlayKind::Toast);
+        if app.fullscreen.is_some() {
+            return self.host.surface(covered);
+        }
         #[cfg(target_os = "linux")]
         let footer = cx
             .try_global::<crate::keys::browser::BrowserKeys>()
             .map_or_else(|| "Browser".to_string(), |keys| keys.footer.clone());
         #[cfg(not(target_os = "linux"))]
         let footer = "Herdr profile · Ctrl+Space to leave";
-        let covered = app.overlays.iter().any(|o| o.kind != OverlayKind::Toast);
         let button = |label: &'static str| {
             div()
                 .id(label)
@@ -259,6 +262,16 @@ impl AppWindow {
         };
         if copy.is_some_and(|id| id != owner.copy.id) {
             return;
+        }
+        // A routed link can come from a fullscreen terminal. Select the
+        // revealed Browser in Whistle so the child gets a visible viewport
+        // even before its first native focus event.
+        if copy.is_none()
+            && self.fullscreen.as_ref().is_some_and(|p| !p.shows_browser())
+            && let Some(anchor) = self.copies.get("whistle-anchor").and_then(|c| c.shown())
+            && self.host.keyboard.owner() == Some(anchor.id)
+        {
+            anchor.send("field:browser");
         }
         if let Some(session) = self.browser.active() {
             session.host.navigate(&url);

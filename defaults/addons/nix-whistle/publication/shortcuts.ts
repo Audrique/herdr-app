@@ -78,6 +78,18 @@ export function guideKeys(model: Model, field: Field | null, world: World) {
   return config.bindings.actions.guide.filter((key) => available(key));
 }
 
+export function fullscreenKey(config: Config, field: Field, world: World) {
+  if (!recipe(managedTarget(field, world), "fullscreen", world)) {
+    return;
+  }
+  const { press } = fieldKeys(config, field, world.platform);
+  const key = config.bindings.actions.fullscreen.find((k) => {
+    const { action, review } = press(k, null);
+    return action === "fullscreen" && !(review && field.block === "prs");
+  });
+  return key && keyLabel(key);
+}
+
 function lastKey(config: Config) {
   const key = config.bindings.normal.last.find((key) => {
     const binding = config.map[key];

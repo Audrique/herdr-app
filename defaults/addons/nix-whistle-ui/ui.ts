@@ -108,9 +108,13 @@ function where(state: State, world: UiWorld, published: Published) {
     return hints(group?.keys ?? "", group?.exit ?? "") || state.sequence.group || "";
   }
   const { navigation: k, welcome, spaceHint } = state;
+  const fullscreen = hint(state.fullscreenKey, "fullscreen");
   if (state.onTerminal) {
     if (welcome) {
-      return hints(hint(welcome.type, "type"), hint(welcome.move, "move"), hint(welcome.picker, "go to")) || "Terminal";
+      return (
+        hints(hint(welcome.type, "type"), hint(welcome.move, "move"), fullscreen, hint(welcome.picker, "go to")) ||
+        "Terminal"
+      );
     }
     const p = (world.panes ?? []).find((x) => x.pane === state.pane);
     const name = (p?.title || p?.program?.name || "").slice(0, 40);
@@ -122,8 +126,9 @@ function where(state: State, world: UiWorld, published: Published) {
   if (state.field === "panel") {
     return (
       hints(
-        hint(k?.edit, "edit address"),
-        hint(k?.pick, "browse"),
+        hint(k?.edit, "address"),
+        hint(k?.pick, "open"),
+        fullscreen,
         hint(k?.resize, "resize"),
         hint(k?.close, "close"),
         hint(k?.panes, "return"),
@@ -134,8 +139,9 @@ function where(state: State, world: UiWorld, published: Published) {
     return (
       hints(
         hint(k?.edit, "address"),
-        hint(k?.pick, "open"),
+        fullscreen,
         hint(k?.resize, "resize"),
+        hint(k?.pick, "open"),
         hint(k?.cancel, "back"),
         hint(k?.close, "close"),
       ) || "Browser"
@@ -167,6 +173,7 @@ function where(state: State, world: UiWorld, published: Published) {
       hints(
         hint(k?.move, "move"),
         hint(k?.pick, "open"),
+        fullscreen,
         tool.id === "artifacts" ? hint(k?.left, "return") : hint(k?.type, "edit"),
         hint(k?.cancel, "back"),
         close,

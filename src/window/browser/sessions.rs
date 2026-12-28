@@ -58,6 +58,13 @@ impl AppWindow {
             return;
         }
         let visible = self.browser_owner();
+        // A native child can remain mapped even when its GPUI canvas is gone.
+        // Keep this space's session alive while a pane covers the Browser.
+        if self.fullscreen.as_ref().is_some_and(|p| !p.shows_browser())
+            && let Some(session) = self.browser.active()
+        {
+            session.host.hide();
+        }
         if self
             .browser
             .active()

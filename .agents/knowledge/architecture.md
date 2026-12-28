@@ -238,6 +238,11 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   tab follows its keyboard focus, including across undo. [Import checks](../../crates/herdr-lint/src/main.rs)
   keep the tree independent of workspace state and the model operations independent
   of document loading.
+- [Fullscreen](../../src/window/fullscreen.rs) temporarily draws one pane or
+  utility across the display. Only the [live Whistle anchor](../../src/mods/host/input.rs)
+  can request it. Recheck the selected block before paint, keep the mounted
+  workspace and skip temporary window placement changes. Run
+  `just test-ui --fullscreen --browser-tab` for focus and native child visibility.
 - [Activity](../../crates/herdr-model/src/activity/mod.rs) applies one Core report at
   a time. A shared seen turn takes precedence over this window's attention.
   [Desktop](../../src/window/views/snapshots/workspace.rs) builds mod rows and Core

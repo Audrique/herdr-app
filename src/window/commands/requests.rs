@@ -73,6 +73,9 @@ impl AppWindow {
             Request::WithdrawSystemNotification(tag) => {
                 cx.dismiss_system_notification(&tag).detach()
             }
+            Request::WhistleFullscreen { anchor, target } => {
+                self.sync_fullscreen(anchor, target, window, cx);
+            }
             Request::Changed => self.refresh_snapshot_mods(cx),
             Request::Control { cmd, reply } => {
                 let mut reply = Some(reply);

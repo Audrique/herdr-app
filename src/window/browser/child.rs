@@ -155,8 +155,10 @@ impl Host {
 
     #[cfg(target_os = "linux")]
     pub(super) fn hide(&self) {
-        self.blur();
-        self.place(None);
+        if self.last.borrow().is_some() {
+            self.blur();
+            self.place(None);
+        }
     }
 
     #[cfg(target_os = "linux")]

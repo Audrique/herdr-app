@@ -85,7 +85,7 @@ pub fn initial(cx: &App) -> (WindowBounds, Option<DisplayId>) {
 }
 
 /// Notes where the window is now; the place to write if it changed.
-fn note(window: &Window, cx: &App) -> Option<Place> {
+pub(super) fn note(window: &Window, cx: &App) -> Option<Place> {
     let (state, b): (State, Bounds<Pixels>) = match window.inner_window_bounds() {
         WindowBounds::Windowed(b) => (State::Windowed, b),
         WindowBounds::Maximized(b) => (State::Maximized, b),
@@ -134,10 +134,14 @@ pub fn changed(window: &Window, cx: &App) -> Option<Task<()>> {
     }))
 }
 
-/// Writes it now (the window is closing).
-pub fn save(window: &Window, cx: &App) {
-    note(window, cx);
-    if let Some(p) = NOW.with(|n| n.borrow().clone()) {
-        write(&p);
+impl super::AppWindow {
+    /// Quit from a fullscreen pane should reopen the ordinary workspace.
+    pub(crate) fn save_placement(&self, window: &Window, cx: &App) {
+        if self.screen.normal() {
+            note(window, cx);
+        }
+        if let Some(p) = NOW.with(|n| n.borrow().clone()) {
+            write(&p);
+        }
     }
 }

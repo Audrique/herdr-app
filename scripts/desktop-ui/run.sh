@@ -3,6 +3,7 @@
 set -eEuo pipefail
 source scripts/desktop/isolated.sh
 source scripts/desktop-ui/input/outline.sh
+source scripts/desktop-ui/input/fullscreen.sh
 source scripts/desktop-ui/input/overlays.sh
 source scripts/desktop-ui/input/dialogs.sh
 source scripts/desktop-ui/input/keyboard.sh
@@ -272,6 +273,7 @@ case $suite in
     split_fixture
     case $suite in
       outline) test_outline "$left" "$right" ;;
+      fullscreen) test_fullscreen "$left" "$right" ;;
       overlay-feedback) test_overlay_feedback "$left" "$keys" ;;
       dialogs) test_dialogs "$left" "$right" ;;
       keyboard-only) test_keyboard "$left" "$right" ;;

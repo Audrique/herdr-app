@@ -70,6 +70,7 @@ export const defaults = {
     close: ["x"],
     rename: [],
     edit: ["e", "E"],
+    fullscreen: ["f"],
     visual: ["v", "V"],
     skip: ["space"],
     fold: ["tab"],
@@ -114,7 +115,7 @@ function parse(text: string, platform: string | null): ClientFile {
   }
   const keys = { ...defaults };
   // Top-level strokes share a scope. Menu second strokes and Resize
-  // are independent. In PRs the Resize key is available for review.
+  // are independent. The PR view can claim Resize and Fullscreen.
   const main = new Map<string, string>();
   for (const [section, group] of Object.entries(defaults)) {
     const used = ["movement", "normal", "review", "actions"].includes(section) ? main : new Map<string, string>();
@@ -148,7 +149,8 @@ function parse(text: string, platform: string | null): ClientFile {
           throw new Error(`${path} contains an invalid key`);
         }
         const other = used.get(key);
-        if (other && !(section === "review" && other === "normal.resize")) {
+        const local = section === "review" && (other === "normal.resize" || other === "actions.fullscreen");
+        if (other && !local) {
           throw new Error(`${key} is assigned to both ${other} and ${path}`);
         }
         used.set(key, path);

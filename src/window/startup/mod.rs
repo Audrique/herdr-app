@@ -118,6 +118,8 @@ impl AppWindow {
             pointer: Point::default(),
             host: requests.host,
             whistle_pane_hover: None,
+            fullscreen: None,
+            screen: Default::default(),
             drag_from: None,
             titlebar_applied: None,
             // Windows open opaque: leave the platform alone until a layout asks for blur.
@@ -165,7 +167,9 @@ impl AppWindow {
         self._focus_lost =
             Some(cx.on_focus_lost(window, |this, window, cx| this.restore_focus(window, cx)));
         self._place = Some(cx.observe_window_bounds(window, |this, window, cx| {
-            if let Some(t) = crate::window::placement::changed(window, cx) {
+            if this.screen.normal()
+                && let Some(t) = crate::window::placement::changed(window, cx)
+            {
                 this.place_write = Some(t);
             }
         }));
@@ -191,8 +195,8 @@ impl AppWindow {
                     window,
                     cx,
                 );
+                this.save_placement(window, cx);
             });
-            crate::window::placement::save(window, cx);
             true
         });
     }

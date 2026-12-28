@@ -268,6 +268,46 @@ for (const node of body.children) {
     expect(fieldAt(w.layout, "panel", [], w.shared)).toBeNull();
   });
 
+  test(`${id}: fullscreen follows the open utility from frame to contents and through editing`, () => {
+    const w = world();
+    find(w.layout, "panel").hidden = false;
+    const stack = find(w.layout, "panel-body");
+    stack.active = id;
+    const frame = step(normal("panel"), { key: "f" }, w);
+    const pin = { kind: "utility", id, space: "s" } as const;
+    expect(actions(frame)).toEqual([]);
+    expect(state(frame.model, w).fullscreen).toEqual(pin);
+    expect(step(frame.model, { key: "f" }, w).model.fullscreen).toBeUndefined();
+    const inside = step(frame.model, { key: "enter" }, w);
+    expect(inside.model.field).toBe(id);
+    expect(inside.model.fullscreen).toEqual(pin);
+    const direct = step(normal(id), { key: "f" }, w);
+    if (id === "prs") {
+      expect(actions(direct)).toEqual(["prs.keynav-browse-files"]);
+      expect(direct.model.fullscreen).toBeUndefined();
+    } else {
+      expect(direct.model.fullscreen).toEqual(pin);
+    }
+    const editing = step(inside.model, { command: `utility-input:${id}` }, w);
+    expect(state(editing.model, w)).toMatchObject({ fullscreen: pin, mode: "type", utilityInput: id });
+    expect(step(editing.model, { key: "f" }, w).handled).toBe(false);
+    const back = step(editing.model, { command: `utility-release:${id}` }, w);
+    expect(back.model.fullscreen).toEqual(pin);
+    expect(step(back.model, { key: "p" }, w).model.fullscreen).toBeUndefined();
+    const escape = step(back.model, { key: "escape" }, w);
+    expect(actions(escape)).toEqual([]);
+    expect(escape.model.field).toBe(id);
+    expect(escape.model.fullscreen).toBeUndefined();
+    const other = { ...w, focused: { ...w.focused, space: "other" } };
+    expect(step(frame.model, { tick: true }, other).model.fullscreen).toBeUndefined();
+    stack.active = ids.find((other) => other !== id);
+    const stale = step(frame.model, { key: "x" }, w);
+    expect(actions(stale)).toEqual([]);
+    expect(stale.model.fullscreen).toBeUndefined();
+    find(w.layout, "panel").hidden = true;
+    expect(step(inside.model, { tick: true }, w).model.fullscreen).toBeUndefined();
+  });
+
   test(`${id}: Resize follows the visible utility and leaves the terminal alone`, () => {
     const w = world();
     const stack = find(w.layout, "panel-body");
@@ -355,6 +395,48 @@ function split() {
     focused: { ...w.focused, terminal: "one" },
   };
 }
+
+test("fullscreen follows the selected pane across typing, independent of hover and zoom", () => {
+  const w = split();
+  const pin = { kind: "pane", id: "p", tab: "t" } as const;
+  const full = step(normal("main"), { key: "f" }, { ...w, paneNavigation: { ...w.paneNavigation, hover: "q" } });
+  expect(state(full.model, w).fullscreen).toEqual(pin);
+  expect(actions(full)).toEqual([]);
+  expect(step(full.model, { key: "r" }, w).model.fullscreen).toBeUndefined();
+  expect(step(full.model, { key: "s" }, w).model.fullscreen).toBeUndefined();
+  const typing = step(full.model, { key: "i" }, w);
+  expect(typing.model).toMatchObject({ mode: "type", fullscreen: pin });
+  expect(step(typing.model, { key: "f" }, w).handled).toBe(false);
+  const back = step(typing.model, { command: "switch-mode" }, { ...w, paneNavigation: null });
+  expect(back.model).toMatchObject({ mode: "whistle", fullscreen: pin });
+  expect(step(back.model, { key: "f" }, w).model.fullscreen).toBeUndefined();
+  const moved = { ...w, paneNavigation: null, focused: { ...w.focused, pane: "q" } };
+  const stale = step(full.model, { key: "x" }, moved);
+  expect(actions(stale)).toEqual([]);
+  expect(stale.model.fullscreen).toBeUndefined();
+  expect(step(full.model, { tick: true }, { ...w, focused: null }).model.fullscreen).toBeUndefined();
+  w.panes[0].zoomed = true;
+  expect(step(normal("main"), { key: "f" }, w).model.fullscreen).toEqual(pin);
+});
+
+test("fullscreen is a remappable Normal action limited to panes and open utilities", () => {
+  const w = split();
+  for (const field of ["spaces", "agents", "tabs", "utilities", "panel", "tasks"]) {
+    expect(step(normal(field), { key: "f" }, w).model.fullscreen).toBeUndefined();
+  }
+  for (const key of ["r", "v", "U"]) {
+    const mode = step(normal("main"), { key }, w);
+    expect(step(mode.model, { key: "f" }, w).model.fullscreen).toBeUndefined();
+  }
+  const cfg = { ...w, configFiles: { ...w.configFiles, bindings: '{"actions":{"fullscreen":["F"]}}' } };
+  expect(step(normal("main"), { key: "f" }, cfg).model.fullscreen).toBeUndefined();
+  const changed = step(normal("main"), { key: "F" }, cfg);
+  expect(state(changed.model, cfg)).toMatchObject({ fullscreenKey: "F", fullscreen: { id: "p" } });
+  const unbound = { ...w, configFiles: { ...w.configFiles, user: '{"map":{"f":null}}' } };
+  const off = step(normal("main"), { key: "f" }, unbound);
+  expect(off.model.fullscreen).toBeUndefined();
+  expect(state(off.model, unbound).fullscreenKey).toBeUndefined();
+});
 
 test("explicit key bindings can use the current pane without synchronous geometry, never a replacement", () => {
   const w = { ...split(), paneNavigation: null };
@@ -559,7 +641,7 @@ test("the bar identifies a custom block from the same field snapshot as the driv
 
 test("the bar distinguishes panes, lists, utility frames and borrowed input", () => {
   expect(barLabel("main", {}, { mode: "type" })).toBe("Terminal");
-  expect(barLabel("main")).toBe("i type · h j k l move · : go to");
+  expect(barLabel("main")).toBe("i type · h j k l move · f fullscreen");
   expect(barLabel("agents")).toBe("j/k agents · n new");
   expect(barLabel("agents", { selectedAgentRow: "group" })).toBe("j/k agents · Enter open · n new");
   expect(barLabel("agents", { selectedAgentRow: "row", selectedAgent: "t1" })).toBe("j/k agents · Enter open · n new");
@@ -568,7 +650,7 @@ test("the bar distinguishes panes, lists, utility frames and borrowed input", ()
   expect(barLabel("spaces", { project: "/project" })).toContain("v G x review 2 sessions");
   expect(barLabel("spaces", { project: "/project", foldedProjects: ["/project"] })).toBe("Tab expand · n new session");
   expect(barLabel("utilities")).toBe("h/l tools · Enter toggle");
-  expect(barLabel("panel")).toBe("Enter browse · r resize · x close");
+  expect(barLabel("panel")).toBe("Enter open · f fullscreen · r resize");
   const desktop = { ...desktopDefaults, cancel: "F5", entry: "Ctrl+G" };
   expect(barLabel("prs", { desktop }, { utilityInput: "prs" })).toContain("F5 or Ctrl+G to navigate");
 });

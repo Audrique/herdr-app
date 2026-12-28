@@ -72,6 +72,31 @@ SH
   key ctrl+space
   await shared_state '.whistle.field == "browser" and .whistle.resize == null'
   await utility_frame browser-back whistle 536 722
+  # Fullscreen removes the footer as well as the surrounding workspace.
+  # Exercise real address focus even though the terminal has left the tree.
+  key f
+  await shared_state '.whistle.fullscreen.id == "browser"'
+  input browser-fullscreen
+  key e
+  await shared_state '.whistle.utilityInput == "browser" and .whistle.fullscreen.id == "browser"'
+  input native-ready
+  input native-key Escape
+  input native-key ctrl+space
+  await shared_state '.whistle.field == "browser" and .whistle.fullscreen.id == "browser"'
+  key f
+  await utility_frame browser-restored whistle 536 722
+  # X11 children can otherwise float above the fullscreen terminal.
+  key p
+  await whistle_pane "$left"
+  key f
+  await shared_state '.whistle.fullscreen.kind == "pane"'
+  input browser-slots 0 1
+  key Escape
+  await shared_state '.whistle.fullscreen == null'
+  input browser-slots 1 0
+  key l Return
+  await shared_state '.whistle.field == "browser"'
+  await utility_frame browser-uncovered whistle 536 722
   # A resize cannot steal focus. A click must pass through on the first try.
   click 1000 345
   input native-ready
@@ -101,7 +126,16 @@ SH
   input native-key ctrl+space
   await shared_state '.whistle.field == "browser"'
   closed
-  input ctrl-click 350 126
+  # A routed link from a fullscreen terminal must reveal the tab, even
+  # when Browser is already attached and the terminal is taking input.
+  key p
+  await whistle_pane "$left"
+  key f i
+  await shared_state '.whistle.fullscreen.kind == "pane" and .whistle.mode == "type"'
+  input browser-slots 0 1
+  await fullscreen_terminal link-pane
+  input ctrl-click 92 49
+  await shared_state '.whistle.fullscreen == null and .whistle.utilityInput == "browser"'
   input native-ready 2
   input native-pixel 5 400 d9d4f5
   input native-key ctrl+w

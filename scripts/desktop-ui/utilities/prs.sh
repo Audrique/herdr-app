@@ -70,8 +70,15 @@ PY
   key shift+u p
   field panel
   await outlined prs-frame 755 770 200
+  # The frame owns fullscreen. After entering the list, Escape restores
+  # the panel and f keeps its file browsing meaning inside the review.
+  key f
+  await shared_state '.whistle.fullscreen.id == "prs"'
   key Return
   field prs
+  await shared_state '.whistle.fullscreen.id == "prs"'
+  key Escape
+  await shared_state '.whistle.fullscreen == null and .whistle.field == "prs"'
   # The field can become active before the first GitHub page arrives.
   await outlined repository-heading 95 160 200
   key Return j
@@ -890,7 +897,8 @@ PY
   printf '%s\n' '{}' >"$HERDR_APP_HOME/whistle.json"
   await shared_state '.whistle.navigation | .move == "j/k" and .files == "f" and .next == "]" and .visual == "v"'
   key Escape
-  await outlined large-return 360 485 200
+  # File 102 (ranking.test.ts) is the middle row of the last batch.
+  await outlined large-return 300 358 200 905 1280 42
   [[ $(grep -cF 'pulls/99/files?per_page=100&page=1' "$HOME/requests") -eq 1 ]]
   [[ $(grep -cF 'pulls/99/files?per_page=100&page=2' "$HOME/requests") -eq 1 ]]
   key x

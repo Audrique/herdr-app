@@ -109,19 +109,24 @@ print("ok")
 for line in sys.stdin:
     command, _, value = line.rstrip("\n").partition(" ")
     args = value.split()
-    if command == "browser-slots":
+    if command in ("browser-slots", "browser-fullscreen"):
         # Inspect only the direct children of the authenticated app window.
         deadline = time.monotonic() + 10
         while True:
             try:
-                slots = [c.get_attributes().map_state == X.IsViewable
-                         for c in window.query_tree().children if c.get_wm_name() == "Herdr Browser"]
-                if [sum(slots), len(slots) - sum(slots)] == list(map(int, args)):
+                slots = [c for c in window.query_tree().children if c.get_wm_name() == "Herdr Browser"]
+                visible = [slot for slot in slots if slot.get_attributes().map_state == X.IsViewable]
+                if command == "browser-fullscreen" and len(visible) == 1:
+                    frame = window.get_geometry()
+                    bounds = visible[0].get_geometry()
+                    if (bounds.x, bounds.y, bounds.width, bounds.height) == (0, 0, frame.width, frame.height):
+                        break
+                elif command == "browser-slots" and [len(visible), len(slots) - len(visible)] == list(map(int, args)):
                     break
             except error.BadWindow:
                 pass  # A closed helper can disappear between X11 requests.
             if time.monotonic() >= deadline:
-                sys.exit(f"Expected visible and hidden browser counts {value}")
+                sys.exit(f"Unexpected browser geometry or visibility for {command} {value}")
             time.sleep(.1)
         print("ok")
         continue

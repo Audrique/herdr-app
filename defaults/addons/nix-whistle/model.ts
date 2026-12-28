@@ -169,6 +169,7 @@ interface Routing {
   mode: "type" | "whistle";
   field: string | null;
   utilityInput?: string | null;
+  fullscreen?: WhistleState["fullscreen"];
   recent: Array<string>;
   pane: string | null;
   holdUntil: number;

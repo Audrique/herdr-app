@@ -274,6 +274,11 @@ those files or the generated guide. The app rewrites them on start.
   restore a session. `x` reviews all selected sessions together. Scroll a
   batch with `j/k` or Page Up/Down. `h/l` moves between Cancel and Close
   sessions, Enter activates the selected button and Esc cancels.
+- On Linux, Whistle `f` fills the display with the selected pane or open
+  utility. It keeps the view interactive and preserves the split and zoom.
+  From TYPE press Ctrl+Space, then `f` or Esc in Whistle to restore.
+  In a PR review use the frame because `f` inside browses files.
+  The client binding is `actions.fullscreen`.
 - In `main`, Whistle can outline a utility without changing the terminal
   supplying its folder. Utilities are not model panes: don't use `pane.focus`
   with a utility ID. Enter navigates inside, Esc steps out, `p` returns to

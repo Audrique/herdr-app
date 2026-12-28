@@ -37,7 +37,7 @@ import { anchor, WHISTLE } from "./focus/anchors.js";
 import { offered } from "./publication/hints.js";
 import { raised } from "./model.js";
 import { filterOf } from "./publication/events.js";
-import { openTabs, managedTarget, actionTarget, targetKind, menuTarget } from "./focus/targets.js";
+import { openTabs, managedTarget, actionTarget, targetKind, menuTarget, stillFullscreen } from "./focus/targets.js";
 import { configured } from "./bindings/profile.js";
 import {
   subscribersOf,
@@ -332,6 +332,9 @@ function key(model: Model, world: World, name: string): Step {
   if (ready.resize) {
     return ready.config.own[name] === "type" ? requestInput(ready, world, field) : resizeKey(ready, world, name);
   }
+  if (ready.fullscreen && !ready.sequence && act?.own === "cancel") {
+    return held({ ...ready, fullscreen: undefined }, world, []);
+  }
   // Don't turn the first key after a utility disappears into a pane command.
   if (world.sticky && ready.field && !field) {
     return held(stillThere(ready, world), world, []);
@@ -354,7 +357,7 @@ function key(model: Model, world: World, name: string): Step {
     return toField(ready, world, field, review);
   }
   if (world.sticky && action && action !== "guide") {
-    const cursor = action === "visual" || action === "fold" || action === "expand";
+    const cursor = action === "visual" || action === "fold" || action === "expand" || action === "fullscreen";
     const target = cursor ? managedTarget(field, world) : actionTarget(field, world);
     if (target) {
       return perform(ready, world, field, recipe(target, action, world));
@@ -482,7 +485,11 @@ function stepped(model: Model, input: Input, world: World, inactive: boolean): S
       ? command(model, world, input.command, parsed)
       : standAside(model, input, world);
   }
-  return publishKeynav(running(model, input, world), world);
+  const out = running(model, input, world);
+  if (out.model.fullscreen && !stillFullscreen(out.model, world)) {
+    out.model = { ...out.model, fullscreen: undefined };
+  }
+  return publishKeynav(out, world);
 }
 
 // A step while whistle runs, then keynav told which field is selected.
@@ -490,6 +497,13 @@ function running(model: Model, input: Input, world: World): Step {
   const stroke = "key" in input || input.command?.startsWith("key-");
   const previous = model.files.bindings;
   model = configured(model, world);
+  if (model.fullscreen && !stillFullscreen(model, world)) {
+    // A stroke intended for the old fullscreen view cannot act on its replacement.
+    model = { ...sequenceEnd(model), fullscreen: undefined };
+    if (stroke) {
+      return held(model, world, []);
+    }
+  }
   // A second stroke from the old menu must never reach a new action.
   if (model.sequence && model.files.bindings !== previous) {
     model = sequenceEnd(model);

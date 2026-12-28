@@ -177,6 +177,7 @@ just test-ui --browser-launcher           # add-on upgrade, synthetic profiles, 
 just test-ui --browser-tab                # optional: real Chrome inside Herdr, a disposable X11 profile and form input
 just test-ui --native-browser             # optional: WebKitGTK, synthetic form, restart, clear and stub external browser
 just test-ui --first-session              # Welcome through the first split
+just test-ui --fullscreen                 # Whistle pane and utility focus, geometry and restoration
 just test-ui --automations                 # fixture agent, fake gh, restart and catch-up
 just test-ui --artifacts                   # per-task and global Briefs with keyboard and pointer input
 just test-ui --prs                        # private Git checkout and fake gh; no network

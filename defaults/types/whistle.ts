@@ -48,6 +48,8 @@ export interface WhistleState {
   field: string | null;
   fieldLabel?: string;
   utilityInput?: string | null;
+  fullscreen?: { kind: "pane"; id: string; tab: string } | { kind: "utility"; id: string; space: string | null };
+  fullscreenKey?: string;
   resize?: string | null;
   visual?: VisualSelection<"session" | "agent" | "tab" | "pane">;
   paneOutlines?: Record<string, Color>;

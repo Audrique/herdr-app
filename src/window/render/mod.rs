@@ -88,6 +88,7 @@ impl Render for AppWindow {
         self.tick_floats(window);
         self.apply_titlebar(window);
         self.apply_blur(window);
+        self.check_fullscreen(window, cx);
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         self.sync_browser();
         if self.host.snapshots.publish_window(self.window_json(window)) {
@@ -115,8 +116,16 @@ impl Render for AppWindow {
         }
         let background = settings::color_or_literal("background");
         let scope = corners::Scope::root(self.chrome.window_blur, background);
-        let tree = self.render_node(self.shown_chrome(), &focused, None, scope, &mut pass, cx);
-        let tree = self.window_frame(tree, window, cx);
+        // Leave the sheet mounted and its split measurements intact. Only
+        // the selected block paints, without pane headers or window grips.
+        let tree = if let Some(node) = self.fullscreen_node()
+            && let Some(content) = node.content()
+        {
+            self.render_block(node, content, &focused, scope, &mut pass, cx)
+        } else {
+            let tree = self.render_node(self.shown_chrome(), &focused, None, scope, &mut pass, cx);
+            self.window_frame(tree, window, cx)
+        };
         let overlays = self.render_overlays(viewport, &mut pass, cx);
         // GPUI drops a removed handle without sending its hover-leave callback.
         self.dividers

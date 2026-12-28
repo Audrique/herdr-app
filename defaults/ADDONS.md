@@ -55,6 +55,14 @@ selected pane against the focused tab. Closing a terminal must still go
 through native confirmation. Exercise direct keys, menus, invalidated rows
 and custom or unbound mappings in [the router tests](../tests/frontend/input/whistle/).
 
+Fullscreen follows the selected pane or open utility across input modes.
+Whistle publishes the pane and tab or the utility and space as `fullscreen`.
+Only the live anchor can change the window. [Desktop](../src/window/fullscreen.rs)
+rechecks the target and draws the same view without surrounding controls.
+Keep this temporary selection independent of saved layout and pane zoom.
+Run `just test-ui --fullscreen --browser-tab` to check physical focus,
+terminal size and native browser visibility.
+
 Use [Visual Line](shared/input/visual-lines.ts) to mark inclusive row ranges.
 Paint the cursor with `VISUAL_ACCENT` even if skipped. Other included items
 use `VISUAL_SECONDARY`. Whistle publishes `paneOutlines` with the selection

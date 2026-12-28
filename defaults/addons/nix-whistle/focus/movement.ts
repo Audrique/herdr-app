@@ -40,6 +40,9 @@ export function perform(model: Model, world: World, field: Field | null, action:
   if ("range" in action) {
     return startRange(model, world, action.range);
   }
+  if ("fullscreen" in action) {
+    return held({ ...model, fullscreen: model.fullscreen ? undefined : action.fullscreen }, world, []);
+  }
   if ("keynav" in action) {
     return field ? toField(model, world, field, action.keynav) : held(model, world, []);
   }

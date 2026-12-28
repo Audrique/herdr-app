@@ -35,6 +35,11 @@ pub enum Request {
     SystemNotify(gpui::SystemNotification),
     /// Takes down the notification with this system tag.
     WithdrawSystemNotification(String),
+    /// Only the managed anchor can change this window's presentation.
+    WhistleFullscreen {
+        anchor: u64,
+        target: Option<Value>,
+    },
     /// Copies whose reads changed re-render.
     Changed,
     /// From `herdr-app do` / `herdr-app status`; answer on `reply`.
