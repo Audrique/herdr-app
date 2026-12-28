@@ -43,8 +43,16 @@ These settings apply across local spaces and restarts. The browser
 manages cookies, logins and site storage according to your profile
 settings. This [local test](images/browser/restored-profile.png) shows
 a persistent cookie and local storage after restarting both applications.
-Closing the panel or switching spaces closes the embedded view. Herdr
-doesn't save an address or reopen tabs on startup.
+
+On Linux X11 each local space keeps its own browser window. Switching
+to another utility or [another space](images/browser/second-space.png)
+hides the window, including its tabs and unfinished forms. Return to
+Browser to continue. Pages can keep running in the background. Windows
+using the same profile share site data.
+
+Choose **Done** or close Browser to close that space's browser window.
+Closing the space closes its window too. Quitting Herdr closes all its
+browser windows. Herdr doesn't save addresses or reopen tabs on startup.
 
 If you still see the old launch controls after upgrading, check the
 installed Desktop revision and fully restart Desktop. On startup,
@@ -152,7 +160,8 @@ the same shortcut used in Spaces. In a form, ordinary letters type text.
 
 Click the page or press **i** or **Enter** in Browser navigation to focus
 it again. If the OS reserves Ctrl+Space, click outside the browser.
-Hiding the panel or switching spaces closes the page.
+The built-in WebKit and WebView2 views close when you leave the panel
+or switch spaces.
 On narrow panels, the WebKit toolbar moves under the address. Enlarge the
 panel if it is too small to display the browser.
 

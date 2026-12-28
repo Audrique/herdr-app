@@ -40,6 +40,8 @@ impl Rect {
 pub(super) struct Host {
     tx: async_channel::Sender<String>,
     #[cfg(target_os = "linux")]
+    pub(super) tabbed: bool,
+    #[cfg(target_os = "linux")]
     finished: Rc<mpsc::Receiver<()>>,
     last: Rc<RefCell<Option<Rect>>>,
 }
@@ -75,7 +77,8 @@ impl Host {
         window: &Window,
     ) -> Result<Self, &'static str> {
         let config = serde_json::to_string(launch).map_err(|_| "Invalid browser path.")?;
-        let host = Self::from_child(platform::panel(window)?, events);
+        let mut host = Self::from_child(platform::panel(window)?, events);
+        host.tabbed = true;
         let _ = host.tx.try_send(format!("{config}\n"));
         Ok(host)
     }
@@ -130,6 +133,8 @@ impl Host {
         Self {
             tx,
             #[cfg(target_os = "linux")]
+            tabbed: false,
+            #[cfg(target_os = "linux")]
             finished: Rc::new(finished),
             last: Rc::default(),
         }
@@ -141,13 +146,16 @@ impl Host {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) fn shutdown(&self) {
-        self.close();
-        // Let the browser close normally before GPUI destroys its X11
-        // parent. Only window teardown waits for the helper.
+    pub(super) fn wait_for_exit(&self, deadline: std::time::Instant) {
         let _ = self
             .finished
-            .recv_timeout(std::time::Duration::from_millis(1500));
+            .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()));
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn hide(&self) {
+        self.blur();
+        self.place(None);
     }
 
     #[cfg(target_os = "linux")]
@@ -234,6 +242,8 @@ mod tests {
         let (tx, rx) = async_channel::unbounded();
         let host = super::Host {
             tx,
+            #[cfg(target_os = "linux")]
+            tabbed: true,
             #[cfg(target_os = "linux")]
             finished: std::rc::Rc::new(std::sync::mpsc::channel().1),
             last: Default::default(),

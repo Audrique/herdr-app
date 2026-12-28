@@ -106,7 +106,11 @@ SH
   input native-key Return
   await test -f focused
   # Literal edit and navigation keys in a form belong to the page.
-  input native-text syntheticzebralemon
+  input native-text syntheticzebra
+  switch_browser_tabs
+  # A still-edited form, even its unsubmitted value, must survive the trip.
+  input native-key End
+  input native-text lemon
   input native-key Return
   await test -f submitted
   input native-key ctrl+w
@@ -123,6 +127,63 @@ SH
   restart_browser_tab "$chrome"
 }
 
+open_other_browser() {
+  # The tab strip restores the new space's panel after the space changes.
+  await whistle_pane "$(app status | jq -er .focused_pane)"
+  input browser-slots 0 1
+  key shift+u b
+  await shared_state '.whistle.field == "panel"'
+  key e
+  await shared_state '.whistle.utilityInput == "browser"'
+  text "$tab_origin/navigation"
+  key Return
+  input native-ready
+  input native-pixel 5 400 d9d4f5
+  input browser-slots 1 1
+}
+
+switch_browser_tabs() {
+  local first second
+  first=$(app status | jq -er .space)
+  input native-key ctrl+space
+  await shared_state '.whistle.field == "browser"'
+  key shift+u t
+  await shared_state '.whistle.field == "panel" and ."nix-whistle.selected-utility" == "tasks"'
+  input browser-slots 0 1
+  await utility_outline tasks-frame 700 730
+  key shift+u b
+  await shared_state '.whistle.field == "panel" and ."nix-whistle.selected-utility" == "browser"'
+  input browser-slots 1 0
+
+  second=$(action space.new --name Other --folder "$HOME" --argv "$(argv other 'Other terminal')" | jq -er .space)
+  await test -f "$HOME/other.input"
+  open_other_browser
+  input native-key ctrl+space
+  await shared_state '.whistle.field == "browser"'
+  action space.select --id "$first" >/dev/null
+  await status ".space == \"$first\""
+  click 1000 175
+  input native-ready
+  input native-pixel 5 400 bfdee9
+  input native-key ctrl+space
+  await shared_state '.whistle.field == "browser"'
+  action space.select --id "$second" >/dev/null
+  await status ".space == \"$second\""
+  click 1000 345
+  input native-ready
+  input native-pixel 5 400 d9d4f5
+  input native-key ctrl+space
+  await shared_state '.whistle.field == "browser"'
+  key x
+  input browser-slots 0 1
+  action space.select --id "$first" >/dev/null
+  input browser-slots 1 0
+  click 1000 175
+  input native-ready
+  input native-pixel 5 400 bfdee9
+  [[ ! -s $HOME/other.input ]]
+}
+
 restart_browser_tab() {
   # Start cold with a fresh disposable profile. Quit Desktop with the
   # browser still attached. Chrome should release the profile normally.
@@ -137,6 +198,12 @@ restart_browser_tab() {
   key Return
   await test -f ready
   input native-ready
+  # Both the hidden and visible windows must close on quit. If either
+  # survives, Chrome keeps the cold profile locked.
+  input native-key ctrl+space
+  await shared_state '.whistle.field == "browser"'
+  action space.next >/dev/null
+  open_other_browser
   exec {input_fd}>&-
   wait "$driver_pid"
   stop_desktop

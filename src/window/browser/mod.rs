@@ -4,6 +4,8 @@
 
 #[cfg(any(target_os = "linux", windows, test))]
 mod navigation;
+mod sessions;
+pub(super) use sessions::Sessions;
 #[cfg(windows)]
 pub(crate) mod webview2;
 
@@ -37,7 +39,7 @@ enum Event {
     Failed(&'static str),
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Owner {
     layout: String,
     space: String,
@@ -54,22 +56,10 @@ impl Drop for Session {
     fn drop(&mut self) {
         #[cfg(any(target_os = "linux", windows))]
         self.host.close();
-        // The same copy can be retained while hidden. Release its editor guard too.
-        self.owner.copy.send("native-closed");
     }
 }
 
 impl Session {
-    #[cfg(target_os = "linux")]
-    pub(super) fn shutdown(&self) {
-        self.host.shutdown();
-    }
-
-    #[cfg(target_os = "linux")]
-    pub(super) fn sync_keys(&self, cx: &App) {
-        self.host.set_keys(cx);
-    }
-
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn return_keyboard(&self) {
         self.host.blur();
@@ -149,22 +139,8 @@ impl AppWindow {
             })
     }
 
-    pub(super) fn sync_browser(&mut self) {
-        if let Some(session) = &self.browser
-            && self.browser_owner().as_ref() != Some(&session.owner)
-        {
-            self.browser = None;
-        }
-    }
-
-    fn close_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.browser = None;
-        self.restore_focus(window, cx);
-        cx.notify();
-    }
-
     pub(super) fn edit_browser(&self, copy: u64, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(session) = &self.browser
+        if let Some(session) = self.browser.active()
             && session.owner.copy.id == copy
             && window.is_visible()
             && !self.overlays.iter().any(|o| o.kind != OverlayKind::Toast)
@@ -227,14 +203,14 @@ impl AppWindow {
         if copy.is_some_and(|id| id != owner.copy.id) {
             return;
         }
-        if let Some(session) = &self.browser {
+        if let Some(session) = self.browser.active() {
             session.host.navigate(&url);
             return;
         }
         if choice["browser"] == "webkit" {
             if let Err(message) = self.open_webview(owner, window, cx) {
                 self.command_error("Browser", message, window, cx);
-            } else if let Some(session) = &self.browser {
+            } else if let Some(session) = self.browser.active() {
                 session.host.navigate(&url);
             }
             return;
@@ -258,7 +234,8 @@ impl AppWindow {
                 {
                     return;
                 }
-                if let Some(session) = &this.browser {
+                this.sync_browser();
+                if let Some(session) = this.browser.active() {
                     session.host.navigate(&url);
                     return;
                 }
@@ -287,7 +264,7 @@ impl AppWindow {
         if !window.is_visible() || self.overlays.iter().any(|o| o.kind != OverlayKind::Toast) {
             return Err("Return to the Browser panel first.");
         }
-        if let Some(session) = &self.browser {
+        if let Some(session) = self.browser.active() {
             session.host.focus(window, cx);
             return Ok(());
         }
@@ -314,58 +291,6 @@ impl AppWindow {
         let host = Host::new(&home, external, sender, window, cx)?;
         self.mount_browser(owner, host, events, window, cx);
         Ok(())
-    }
-
-    fn mount_browser(
-        &mut self,
-        owner: Owner,
-        host: Host,
-        events: async_channel::Receiver<Event>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        #[cfg(target_os = "linux")]
-        host.set_keys(cx);
-        owner.copy.send("native-shown");
-        let task = cx.spawn_in(window, async move |this, cx| {
-            while let Ok(event) = events.recv().await {
-                if this
-                    .update_in(cx, |this, window, cx| {
-                        let Some(session) = &this.browser else { return };
-                        match event {
-                            Event::Focus(focus) => {
-                                session.owner.copy.send(if focus {
-                                    "native-focus"
-                                } else {
-                                    "native-blur"
-                                });
-                            }
-                            Event::Close => this.close_browser(window, cx),
-                            #[cfg(target_os = "linux")]
-                            Event::LinkFailed => this.command_error(
-                                "Browser", "Couldn’t open the link in this panel. The previous page is still open.", window, cx,
-                            ),
-                            #[cfg(target_os = "macos")]
-                            Event::Release => this.restore_focus(window, cx),
-                            #[cfg(any(target_os = "linux", windows))]
-                            Event::Failed(reason) => {
-                                this.close_browser(window, cx);
-                                this.command_error("Browser", reason, window, cx);
-                            }
-                        }
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        });
-        self.browser = Some(Session {
-            owner,
-            host,
-            _events: task,
-        });
-        cx.notify();
     }
 }
 

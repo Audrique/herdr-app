@@ -188,7 +188,10 @@ identifies a newly created window with a one-use loopback page. Only release
 the destination after the child belongs to this panel. Never adopt an
 existing window or enable remote debugging. Return the keyboard to the
 parent before accepting Whistle input. Allow the helper to close its own
-windows before destroying the parent on exit.
+windows before destroying the parent on exit. The [window sessions](../src/window/browser/sessions.rs)
+keep tabbed windows attached but hidden when switching utilities or
+spaces. Only the visible space owns keyboard input. Drop hidden windows
+when their space or mod copy goes away.
 
 Keep `browser.open` argument-free and interactive. Native lifecycle events
 carry focus and visibility only. Keep page contents, active addresses,

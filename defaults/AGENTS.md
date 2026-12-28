@@ -429,7 +429,8 @@ In Browser, press `e` to edit the address, just as in Spaces. Enter
 `example.com` or `localhost:3000` and press Enter. On Linux X11 the page
 opens inside Herdr with the configured browser's current profile. No
 extension or debugging approval is needed. Ctrl+Space returns to Whistle.
-Press `e` again to select the browser's own address bar. Done closes the
+Press `e` again to select the browser's own address bar. Each local space
+keeps its tabs when you switch utilities or spaces. Done closes the
 view. The browser manages its site data across restarts.
 
 Use **⋯** by the initial address to choose an installed browser or profile.

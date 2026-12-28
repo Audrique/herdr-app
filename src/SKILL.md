@@ -283,7 +283,9 @@ those files or the generated guide. The app rewrites them on start.
   Ctrl+Space returns to navigation inside the tool. In Browser, `e` edits
   the address from the panel or the utility. Enter opens the page in
   Herdr. Linux X11 hosts a new window of the configured browser using
-  the person's existing profile. The **⋯** menu beside the initial address
+  the person's existing profile. Switching utilities or spaces preserves
+  the tabs for that space. Done closes the embedded window.
+  The **⋯** menu beside the initial address
   selects a browser and profile. **Open links in Herdr** optionally routes
   web links to the panel, even when closed. The selected browser handles
   its own keys. Check `desktop.whistle` for the way back to Whistle.

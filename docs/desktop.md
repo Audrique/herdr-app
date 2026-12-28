@@ -948,7 +948,8 @@ In a local space, press **Shift+U b** or click **Browser**. Press **e**,
 type `example.com` or `localhost:3000` and press **Enter**. The page
 opens [in the utility panel](browser.md). On Linux X11, the panel hosts
 a new window of your configured browser using its current profile. Your
-existing windows stay where they are. Chrome needs no setup.
+existing windows stay where they are. Chrome needs no setup. Each local
+space keeps its tabs when you switch to another utility or space.
 
 **Ctrl+Space** returns to Whistle. Press **e** to select the browser's
 address bar or **Enter** inside the utility to resume browsing. **Done**

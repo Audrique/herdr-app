@@ -204,8 +204,10 @@ For `--browser-tab` (also `--browser`), use Google Chrome and the
 [Linux X11 runtime](docs/browser.md#linux-x11). The driver starts Chrome
 on its authenticated private Xvfb with a disposable profile. A loopback
 page in the original window must see the embedded tab's storage event.
-The driver also verifies the native window's ancestry and profile before
-typing. Never redirect this scenario to a real browser or display.
+The driver verifies the native window's ancestry and profile before
+typing, switches utilities and local spaces with a form in progress,
+and verifies profile data after restart. Never redirect this scenario to
+a real browser or display.
 
 For `--native-browser`, follow the [WebKitGTK setup](docs/browser.md#linux-x11).
 Keep WebKit's sandbox on. The driver puts only this suite's runtime
