@@ -135,7 +135,12 @@ impl AppWindow {
             self.reset_divider_interaction();
             self.cancel_pane_drag(cx);
             self.whistle_pane_hover = None;
-            self.fullscreen = Some(Presentation { target, anchor });
+            let view = Presentation { target, anchor };
+            #[cfg(target_os = "linux")]
+            if !view.shows_browser() {
+                self.browser.cover();
+            }
+            self.fullscreen = Some(view);
             if self.fullscreen_utility() && self.terms.values().any(|t| t.focus.is_focused(window))
             {
                 self.focus.focus(window, cx);

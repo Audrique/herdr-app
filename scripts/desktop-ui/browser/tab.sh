@@ -112,6 +112,22 @@ SH
   key l Return
   await shared_state '.whistle.field == "browser"'
   await utility_frame browser-uncovered whistle 536 722
+  # Fullscreen is an explicit handoff, even if a resize has already
+  # clipped the focused child. It must not reclaim keys on restoration.
+  key e
+  input native-ready
+  input native-key Escape
+  input native-resize 420 150
+  input browser-slots 0 1
+  await shared_state '.whistle.field == "browser"'
+  key p f
+  await shared_state '.whistle.fullscreen.kind == "pane"'
+  resize 1280 800
+  await fullscreen_terminal clipped-pane
+  key Escape
+  input browser-slots 1 0
+  key l Return
+  await utility_frame browser-unclipped whistle 536 722
   # A resize cannot steal focus. A click must pass through on the first try.
   click 1000 345
   input native-ready
