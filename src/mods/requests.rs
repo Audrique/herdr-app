@@ -7,6 +7,13 @@ use std::{
 
 /// What mods ask of the window.
 pub enum Request {
+    #[cfg(target_os = "linux")]
+    LaunchBrowser {
+        /// An explicit launch must still belong to the visible Browser copy.
+        copy: Option<u64>,
+        choice: Value,
+        url: String,
+    },
     Run {
         name: String,
         args: Value,

@@ -87,6 +87,16 @@ impl AppWindow {
             .collect();
     }
 
+    fn open_default_link(&self, target: &crate::terminal::links::Target) {
+        #[cfg(target_os = "linux")]
+        if let crate::terminal::links::Target::Url(url) = target
+            && self.host.route_browser_url(url)
+        {
+            return;
+        }
+        crate::terminal::links::open(target);
+    }
+
     pub(in crate::window) fn handle_link(
         &mut self,
         block: &str,
@@ -95,6 +105,12 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if click.handlers.is_empty() {
+            if let Some(target) = &click.native {
+                self.open_default_link(target);
+            }
+            return;
+        }
         let pane = block.strip_suffix(SWAP).unwrap_or(block);
         let tab = self.model.tab_of(pane);
         let space = self
@@ -147,7 +163,7 @@ impl AppWindow {
                 match result {
                     Ok(false) => {
                         if let Some(target) = native {
-                            crate::terminal::links::open(&target);
+                            this.open_default_link(&target);
                         }
                     }
                     Ok(true) => {}

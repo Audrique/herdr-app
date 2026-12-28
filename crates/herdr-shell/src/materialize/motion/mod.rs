@@ -32,7 +32,7 @@ pub(super) fn motion_element_id(
 ) -> gpui::ElementId {
     match component {
         Component::Button(id)
-        | Component::Link(id)
+        | Component::Link(id, _)
         | Component::Checkbox(id)
         | Component::Switch(id)
         | Component::Tabs(id)

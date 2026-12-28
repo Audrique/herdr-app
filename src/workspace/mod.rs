@@ -1,4 +1,6 @@
 //! Installed Desktop assets and their locations. User data lives outside the checkout.
+#[cfg(target_os = "linux")]
+pub(crate) mod browser;
 pub(crate) mod programs;
 pub(crate) mod settings;
 pub(crate) mod text;

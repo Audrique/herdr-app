@@ -20,6 +20,7 @@ import {
 import { address, keyEvent, pointer, readPreviewState, sessionKey, shown, viewport } from "./panel.js";
 import { dialogOutline } from "./shared/input/dialog-keys.js";
 import { keyLabel, keyName } from "./shared/whistle/keys.js";
+import { Launcher } from "./launcher.js";
 import { Utility } from "./shared/desktop/utility.js";
 
 type Action = ((cx: Context) => void) | null | undefined | false | "" | 0;
@@ -138,11 +139,14 @@ export default class Browser extends View {
   declare warning?: string | null;
   declare pressed: boolean;
   declare native: boolean;
+  declare launcher: Launcher;
+  declare previewOwner?: string;
 
   init(_props: unknown, cx: AsyncContext) {
+    this.launcher = new Launcher(context);
     this.page = cx.focus_handle();
     this.selected = nativeOnly() || localStorage.getItem("launchMode") === "persistent" ? "persistent" : "address";
-    this.input = InputState.new({ placeholder: "Preview a site or localhost:3000" });
+    this.input = InputState.new({ placeholder: "Website or localhost:3000" });
     this.input.on("focus", (_e, cx) => {
       this.selected = "address";
       this.returningFocus = false;
@@ -163,6 +167,7 @@ export default class Browser extends View {
       (command, cx) => {
         if (command === "native-shown") {
           this.native = true;
+          this.previewOwner = undefined;
           this.close();
           this.warning = null;
           this.selected = "persistent";
@@ -190,9 +195,50 @@ export default class Browser extends View {
     }
   }
 
+  activate(id: string, cx: Context) {
+    const owner = context();
+    if (!owner || this.native || this.launcher.choosing || this.previewOwner || this.session) {
+      return;
+    }
+    this.nav.select();
+    this.selected = id;
+    if (id === "address") {
+      return this.edit();
+    }
+    if (id === "go") {
+      return this.open(cx);
+    }
+    if (this.editing) {
+      this.leave(cx);
+    }
+    this.launcher.warning = undefined;
+    if (id === "profile") {
+      this.launcher.choose(cx);
+    } else if (id === "links") {
+      this.launcher.toggle();
+    } else if (id === "persistent") {
+      this.persistent();
+    } else if (id === "preview") {
+      this.previewOwner = owner;
+      this.selected = "address";
+      this.warning = null;
+    }
+    cx.notify();
+  }
+
+  exitPreview(cx: Context) {
+    this.stop(cx);
+    this.previewOwner = undefined;
+    this.selected = "preview";
+    if (this.editing) {
+      this.leave(cx);
+    }
+    cx.notify();
+  }
+
   navigate(key: string, cx: Context) {
-    if (key === "cancel") {
-      return this.nav.back();
+    if (key === "cancel" && !this.launcher.choosing) {
+      return this.previewOwner && !this.session ? this.exitPreview(cx) : this.nav.back();
     }
     if (this.native || nativeOnly()) {
       if (key === "pick" || key === "type") {
@@ -203,6 +249,17 @@ export default class Browser extends View {
     const owner = context();
     // The old session can outlive its visible frame until the next poll.
     if (!owner || (this.session && this.session.owner !== owner)) {
+      return;
+    }
+    if (!this.previewOwner) {
+      if (!this.launcher.choosing && (key === "pick" || (key === "type" && this.selected === "address"))) {
+        return this.activate(this.selected, cx);
+      }
+      this.selected = this.launcher.move(this.selected, key, cx);
+      cx.notify();
+      return;
+    }
+    if (this.previewOwner !== owner) {
       return;
     }
     if (key === "page-up" || key === "page-down") {
@@ -231,20 +288,18 @@ export default class Browser extends View {
     }
     if (this.session) {
       toolbar.push("stop");
+    } else {
+      toolbar.unshift("exit");
     }
     const index = toolbar.indexOf(this.selected);
-    if (key === "first" || (key === "up" && (this.selected === "page" || this.selected === "persistent"))) {
+    if (key === "first" || (key === "up" && this.selected === "page")) {
       this.selected = "address";
-    } else if (!this.session && ((key === "down" && this.selected === "address") || key === "last")) {
-      this.selected = "persistent";
     } else if ((key === "down" || key === "last") && this.session?.frame) {
       this.selected = "page";
     } else if (index >= 0 && (key === "left" || key === "right")) {
       this.selected = toolbar[index + (key === "left" ? -1 : 1)] ?? this.selected;
     } else if (key === "pick" || key === "type") {
-      if (this.selected === "persistent") {
-        this.persistent();
-      } else if (this.selected === "page" && this.session?.frame) {
+      if (this.selected === "page" && this.session?.frame) {
         this.focusPage();
       } else if (this.selected === "address") {
         this.edit();
@@ -252,8 +307,8 @@ export default class Browser extends View {
         return;
       } else if (this.selected === "go") {
         this.open(cx);
-      } else if (this.selected === "stop") {
-        this.stop(cx);
+      } else if (this.selected === "stop" || this.selected === "exit") {
+        this.exitPreview(cx);
       } else if (index >= 0 && isHistoryAction(this.selected)) {
         this.queue({ action: this.selected });
       }
@@ -299,7 +354,17 @@ export default class Browser extends View {
       return;
     }
     const owner = context();
-    if (!owner || !this.size || (this.session && this.session.owner !== owner)) {
+    if (!owner || (this.session && this.session.owner !== owner)) {
+      return;
+    }
+    if (!this.previewOwner) {
+      if (this.launcher.open(this.input.value(), cx) && this.editing) {
+        this.leave(cx);
+      }
+      cx.notify();
+      return;
+    }
+    if (this.previewOwner !== owner || !this.size) {
       return;
     }
     const url = address(this.input.value());
@@ -529,7 +594,16 @@ export default class Browser extends View {
     const s = owner && owner === this.session?.owner ? this.session : null;
     const available = !!owner;
     const nativeAvailable = !!context(true);
-    const go = (cx: Context) => this.open(cx);
+    if (this.previewOwner && this.previewOwner !== owner) {
+      this.previewOwner = undefined;
+      this.selected = "address";
+    }
+    const preview = !!this.previewOwner;
+    const go = (cx: Context) => {
+      if (preview === !!this.previewOwner) {
+        this.open(cx);
+      }
+    };
     const normal = (_e: unknown, cx: Context) => this.leave(cx);
     const mark = (el: Element, id: string) => this.nav.mark(el, this.selected === id);
     const control = (id: string, label: string, title: string, action: Action) =>
@@ -541,9 +615,13 @@ export default class Browser extends View {
       .gap(2)
       .border_b(1)
       .border_color(t.border)
-      .child(control("back", "←", "Back", s?.url && (() => this.queue({ action: "back" }))))
-      .child(control("forward", "→", "Forward", s?.url && (() => this.queue({ action: "forward" }))))
-      .child(control("reload", "↻", "Reload", s?.frame && (() => this.queue({ action: "reload" }))))
+      .when(preview && !s, (el) => el.child(control("exit", "←", "Back to launcher", (cx) => this.exitPreview(cx))))
+      .when(!!s, (el) =>
+        el
+          .child(control("back", "←", "Back", s?.url && (() => this.queue({ action: "back" }))))
+          .child(control("forward", "→", "Forward", s?.url && (() => this.queue({ action: "forward" }))))
+          .child(control("reload", "↻", "Reload", s?.frame && (() => this.queue({ action: "reload" })))),
+      )
       .child(
         mark(
           div()
@@ -566,11 +644,24 @@ export default class Browser extends View {
           "address",
         ),
       )
-      .child(control("go", s ? "Go" : "Preview", "Open Chrome preview", available && go))
+      .child(
+        control(
+          "go",
+          preview ? (s ? "Go" : "Preview") : "Open",
+          preview ? "Open Chrome preview" : "Open in your browser",
+          available && go,
+        ).when(!preview, (el) =>
+          el
+            .bg(t.accent)
+            .text_color(t.accent_foreground)
+            .px(10)
+            .hover((style) => style.opacity(0.85)),
+        ),
+      )
       .when(!!s, (el) =>
         el.child(
           control("stop", "×", s?.live ? "Disconnect and close this Chrome tab" : "End disposable session", (cx) =>
-            this.stop(cx),
+            this.exitPreview(cx),
           ),
         ),
       );
@@ -617,6 +708,38 @@ export default class Browser extends View {
       );
     if (nativeOnly()) {
       return this.nav.frame(v_flex().size_full().text_size(12).text_color(t.foreground).child(persistent));
+    }
+    const notice = preview ? this.warning || s?.error : this.launcher.warning;
+    const root = v_flex()
+      .id("browser")
+      .size_full()
+      .min_h(0)
+      .overflow_hidden()
+      .bg(t.background)
+      .text_size(12)
+      .text_color(t.foreground)
+      .when(!!this.nav.enabled, (el) => this.nav.bindEditor(el, normal))
+      .on_key_down((e, cx) => {
+        const action = previewAction(e);
+        if (action === "leave" || action === "cancel") {
+          cx.stop_propagation();
+          this.leave(cx);
+        }
+      })
+      .when(!this.launcher.choosing, (el) => el.child(controls))
+      .when(!!notice, (el) =>
+        el.child(
+          div()
+            .px(10)
+            .py(6)
+            .text_color(t.ansi3)
+            .child(notice ?? ""),
+        ),
+      );
+    if (!preview && available) {
+      return this.nav.frame(
+        root.child(this.launcher.render(t, this.nav, this.selected, (id, cx) => this.activate(id, cx))),
+      );
     }
     const page = div()
       .id("browser-page")
@@ -685,34 +808,7 @@ export default class Browser extends View {
               ),
           ),
       );
-    const notice = this.warning || s?.error;
-    const root = v_flex()
-      .id("browser")
-      .size_full()
-      .min_h(0)
-      .overflow_hidden()
-      .bg(t.background)
-      .text_size(12)
-      .text_color(t.foreground)
-      .when(!!this.nav.enabled, (el) => this.nav.bindEditor(el, normal))
-      .on_key_down((e, cx) => {
-        const action = previewAction(e);
-        if (action === "leave" || action === "cancel") {
-          cx.stop_propagation();
-          this.leave(cx);
-        }
-      })
-      .child(controls)
-      .when(!!notice, (el) =>
-        el.child(
-          div()
-            .px(10)
-            .py(6)
-            .text_color(t.ansi3)
-            .child(notice ?? ""),
-        ),
-      )
-      .when(!s, (el) => el.child(persistent))
+    root
       .child(
         mark(
           page.when(!!this.nav.typing && this.selected === "page", (el) => dialogOutline(el, true)),

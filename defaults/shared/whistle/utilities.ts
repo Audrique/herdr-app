@@ -19,7 +19,7 @@ export const utilities = [
     width: 86,
     platforms: ["linux", "macos", "windows"],
     icon: "mods/workspace-chrome/browser.svg",
-    about: "Browse with a separate Herdr profile on X11 or macOS. Linux also offers temporary Chrome previews.",
+    about: "Launch your browser and choose where links open on Linux. Browse inside Herdr with a separate profile.",
   },
   {
     id: "tasks",

@@ -242,14 +242,7 @@ impl TerminalView {
 
     fn open_link(target: LinkTarget, cx: &mut Context<Self>) {
         match target {
-            LinkTarget::External(click) if !click.handlers.is_empty() => {
-                cx.emit(TerminalEvent::Link(click))
-            }
-            LinkTarget::External(click) => {
-                if let Some(target) = click.native {
-                    links::open(&target);
-                }
-            }
+            LinkTarget::External(click) => cx.emit(TerminalEvent::Link(click)),
             LinkTarget::Terminal(address) => cx.emit(TerminalEvent::Peek(address)),
         }
     }

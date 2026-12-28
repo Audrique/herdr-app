@@ -13,6 +13,7 @@ use super::{
     modules::{HostModule, HostModules},
 };
 
+type UrlOpener = Rc<dyn Fn(&str) -> bool>;
 type ExitHandler = Rc<dyn Fn(i32, &mut gpui::Window, &mut gpui::App)>;
 pub(crate) type ModCache = herdr_storage::store::Cache<Box<dyn FnOnce(Result<(), String>)>>;
 pub(crate) type SharedCache = Rc<RefCell<ModCache>>;
@@ -32,6 +33,7 @@ pub struct Policy {
     capabilities: Capabilities,
     modules: RefCell<Rc<HostModules>>,
     exit: RefCell<Option<ExitHandler>>,
+    opener: RefCell<Option<UrlOpener>>,
     store: Option<SharedCache>,
     session: SharedCache,
 }
@@ -50,6 +52,7 @@ impl Policy {
             capabilities: Capabilities::default(),
             modules: RefCell::default(),
             exit: RefCell::default(),
+            opener: RefCell::default(),
             store: None,
             session: Rc::new(RefCell::new(ModCache::in_memory())),
         }
@@ -101,6 +104,19 @@ impl Policy {
         Ok(self)
     }
 
+    /// Offer validated web links to the owning window before the platform opener.
+    pub fn with_url_opener(mut self, opener: impl Fn(&str) -> bool + 'static) -> Self {
+        *self.opener.get_mut() = Some(Rc::new(opener));
+        self
+    }
+
+    pub(crate) fn open_url(&self, url: &str, cx: &gpui::App) {
+        let opener = self.opener.borrow().clone();
+        if !opener.is_some_and(|open| open(url)) {
+            cx.open_url(url);
+        }
+    }
+
     /// Handle a granted `process.exit` request for this copy. The grant is separate.
     pub fn with_exit_handler(
         mut self,
@@ -116,6 +132,7 @@ impl Policy {
 
     pub(crate) fn revoke_host(&self) {
         self.exit.borrow_mut().take();
+        self.opener.borrow_mut().take();
         *self.modules.borrow_mut() = Rc::default();
     }
 

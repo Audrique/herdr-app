@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
-import { click, harness, key, modifiers } from "./fixtures";
+import { click, previewHarness, key, modifiers } from "./fixtures";
 
 test("a pending native focus transfer cannot capture Escape after leaving Browser TYPE", async () => {
-  const h = harness();
+  const h = previewHarness();
   h.view.open(h.cx);
   await Bun.sleep(0);
   expect(h.host).toMatchObject({ focus: "page", typing: true });
@@ -37,7 +37,7 @@ test("a pending native focus transfer cannot capture Escape after leaving Browse
 });
 
 test("explicit Go reuses web history but never the same session for localhost", async () => {
-  const h = harness();
+  const h = previewHarness();
   h.view.input.set_value("github.com");
   h.view.open(h.cx);
   await Bun.sleep(0);
@@ -56,7 +56,7 @@ test("explicit Go reuses web history but never the same session for localhost", 
 });
 
 test("ordinary Go uses the live session for web navigation but never for local previews", async () => {
-  const h = harness(true);
+  const h = previewHarness(true);
   h.move("right");
   h.move("right");
   expect(h.view.selected).toBe("go");
@@ -79,6 +79,9 @@ test("ordinary Go uses the live session for web navigation but never for local p
   expect(h.view.session).toBeNull();
   expect(h.view.input.value()).toBe("");
   expect(h.writes.at(-1)?.[0]).toEndWith("/stop");
+  h.view.render();
+  h.move("last");
+  h.move("pick");
   h.view.input.set_value("localhost:3000");
   h.view.open(h.cx);
   expect(h.calls[1][1].at(-1)).toBe("local");
@@ -86,7 +89,7 @@ test("ordinary Go uses the live session for web navigation but never for local p
 });
 
 test("successive frames keep the previous image underneath and never reuse a watched or cached path", async () => {
-  const h = harness();
+  const h = previewHarness();
   h.view.open(h.cx);
   await Bun.sleep(0);
   const mailbox = `.nix-browser-${h.view.session?.id}`;
@@ -105,7 +108,7 @@ test("successive frames keep the previous image underneath and never reuse a wat
 });
 
 test("switch and close retire only their mailbox; Ctrl+Space restores Browser Normal before the frame", async () => {
-  const h = harness();
+  const h = previewHarness();
   h.view.open(h.cx);
   await Bun.sleep(0);
   expect(h.calls).toHaveLength(1);
@@ -140,6 +143,8 @@ test("switch and close retire only their mailbox; Ctrl+Space restores Browser No
   await Bun.sleep(0);
   expect(h.view.session).toBeNull();
   expect(h.writes.at(-1)).toEqual([`${session.dir}/stop`, "1"]);
+  h.move("last");
+  h.move("pick");
   h.view.input.set_value("localhost:4000");
   h.view.open(h.cx);
   const second = h.view.session;

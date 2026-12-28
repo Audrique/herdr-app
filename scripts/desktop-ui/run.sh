@@ -10,6 +10,7 @@ source scripts/desktop-ui/utilities/focus.sh
 source scripts/desktop-ui/utilities/prs.sh
 source scripts/desktop-ui/utilities/automations.sh
 source scripts/desktop-ui/utilities/artifacts.sh
+source scripts/desktop-ui/browser/launcher.sh
 source scripts/desktop-ui/browser/preview.sh
 source scripts/desktop-ui/browser/native.sh
 source scripts/desktop-ui/workspaces/close.sh
@@ -43,7 +44,10 @@ if [[ $suite == spaces ]]; then
 fi
 mkdir "$root/bin"
 export PATH="$root/bin:$PATH"
-for cmd in gh curl claude codex pi herdr-recap xdg-open open; do
+# Only the explicit preview test may run the installed headless Chrome.
+browsers=(xdg-settings xdg-mime gio chromium chromium-browser brave brave-browser microsoft-edge vivaldi firefox google-chrome-stable)
+if [[ $suite != browser ]]; then browsers+=(google-chrome); fi
+for cmd in gh curl claude codex pi herdr-recap xdg-open open "${browsers[@]}"; do
   printf '#!%s\nprintf "%%s\\n" %q >> %q\nexit 97\n' "$BASH" "$cmd" "$root/unexpected-helper" >"$root/bin/$cmd"
 done
 chmod +x "$root"/bin/*
@@ -254,6 +258,7 @@ case $suite in
   prs) test_prs ;;
   automations) test_automations ;;
   artifacts) test_artifacts ;;
+  browser-launcher) test_browser_launcher ;;
   browser) test_browser ;;
   native-browser) test_native_browser ;;
   popup-fixes) test_popup_fixes ;;

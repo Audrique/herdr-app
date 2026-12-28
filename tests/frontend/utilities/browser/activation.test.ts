@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
-import { harness, modifiers } from "./fixtures";
+import { harness, modifiers, previewHarness } from "./fixtures";
 
 // Evaluate the actual View with in-memory host boundaries. No desktop, home,
 // command, timer or Core access in the default Bun suite.
@@ -8,7 +8,8 @@ test("native browsing launches only on activation and never hands the preview ad
   const storage = new Map<string, string>();
   const h = harness(true, "linux", storage);
   h.view.render();
-  h.move("down");
+  h.move("last");
+  h.move("up");
   expect(h.view.selected).toBe("persistent");
   expect(h.native).toEqual([]);
   h.move("pick");
@@ -31,11 +32,13 @@ test("native browsing launches only on activation and never hands the preview ad
   restored.view.render();
   expect(restored.view.selected).toBe("persistent");
   expect(restored.native).toEqual([]);
-  restored.move("up");
+  restored.move("first");
   restored.move("right");
   restored.move("pick");
+  await Bun.sleep(0);
   expect(storage.size).toBe(0);
-  expect(restored.calls).toHaveLength(1);
+  expect(restored.launches).toEqual(["http://localhost:3000"]);
+  expect(restored.calls).toBeEmpty();
 });
 
 for (const platform of ["macos", "windows"]) {
@@ -63,7 +66,7 @@ for (const platform of ["macos", "windows"]) {
 }
 
 test("Whistle selects controls without editing; checks, hidden copies and remote spaces never launch", () => {
-  const h = harness();
+  const h = previewHarness();
   h.view.render();
   expect(h.view.selected).toBe("address");
   h.move("right");
@@ -98,7 +101,7 @@ test("Whistle selects controls without editing; checks, hidden copies and remote
 });
 
 test("Browser Normal scrolls the loaded page and reserves TYPE for the page and address", async () => {
-  const h = harness();
+  const h = previewHarness();
   h.move("page-down");
   h.move("right");
   h.move("pick");
@@ -130,7 +133,7 @@ test("Browser Normal scrolls the loaded page and reserves TYPE for the page and 
 });
 
 test("Preview follows the live browser map without eating page keys or repeating actions", async () => {
-  const h = harness();
+  const h = previewHarness();
   h.view.open(h.cx);
   await Bun.sleep(0);
   const session = h.view.session;
@@ -164,7 +167,7 @@ test("Preview follows the live browser map without eating page keys or repeating
 });
 
 test("missing local runtime is actionable and does not retry", async () => {
-  const h = harness();
+  const h = previewHarness();
   h.view.open(h.cx);
   h.exit(127);
   await Bun.sleep(0);

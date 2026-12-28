@@ -172,7 +172,16 @@ decides when Enter can activate it.
 
 ## Browser isolation
 
-`addons/nix-browser` owns the mode picker and Linux Chrome previews.
+`addons/nix-browser` owns the Linux launcher, profile picker and previews.
+Only its live Linux view gets the private launcher functions. The window
+rechecks the visible copy on activation. The [launcher](../src/workspace/browser.rs)
+passes a validated web address as an argument and never starts a debugging
+session on an existing profile. The shared `browser` preference also applies
+while the panel is closed. Route terminal fallbacks after link handlers
+and shell URLs through the originating window. Exercise the
+[isolated launcher](../scripts/desktop-ui/browser/launcher.sh) with
+`just test-ui --browser-launcher`.
+
 Only the app window can place a native view, clip it against the layout
 and keep page input away from mod key handling. Keep `browser.open`
 argument-free and interactive. Its native lifecycle notifications carry

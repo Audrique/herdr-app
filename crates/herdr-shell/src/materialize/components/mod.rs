@@ -48,7 +48,7 @@ pub(super) fn materialize_component(
         Component::TextView(spec) => text::view(runtime, spec, parts, cx),
         Component::Text(value) => text::run(value, parts),
         Component::Button(id) => controls::button(runtime, id, parts, window),
-        Component::Link(id) => controls::link(runtime, id, parts),
+        Component::Link(id, policy) => controls::link(runtime, id, policy, parts),
         Component::Checkbox(id) => controls::checkbox(runtime, id, parts),
         Component::Switch(id) => controls::switch(runtime, id, parts),
         Component::Tabs(id) => layout::tabs::tab_list(runtime, id, parts),

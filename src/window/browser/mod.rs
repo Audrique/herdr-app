@@ -2,7 +2,7 @@
 //! window knows the real parent surface, clipping and overlay lifecycle. Keep
 //! the native address bar, page and profile entirely behind that boundary.
 
-#[cfg(any(windows, test))]
+#[cfg(any(target_os = "linux", windows, test))]
 mod navigation;
 #[cfg(windows)]
 pub(crate) mod webview2;
@@ -154,6 +154,54 @@ impl AppWindow {
         cx.notify();
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) fn launch_browser(
+        &self,
+        copy: Option<u64>,
+        choice: Value,
+        url: String,
+        window: &Window,
+    ) {
+        // A utility activation can arrive after switching spaces or layouts.
+        // Ordinary web links do not need a mounted copy.
+        if let Some(id) = copy
+            && (!window.is_visible()
+                || self.browser.is_some()
+                || self.overlays.iter().any(|o| o.kind != OverlayKind::Toast)
+                || self.browser_owner().is_none_or(|owner| owner.copy.id != id))
+        {
+            return;
+        }
+        let sender = self.host.sender();
+        let id = mods::new_overlay_id();
+        // Browser discovery, profile checks and reaping stay off the UI thread.
+        std::thread::spawn(move || {
+            let result = (|| {
+                if !(url.is_empty() && copy.is_some()) && navigation::address(&url, false).is_none()
+                {
+                    return Err("Enter an HTTP or HTTPS address without credentials.");
+                }
+                let fallback = if choice.get("browser").is_none() {
+                    configured_browser()?
+                } else {
+                    "system"
+                };
+                let mut child = crate::workspace::browser::start(choice, &url, fallback)?;
+                if child.wait().is_ok_and(|status| status.success()) {
+                    Ok(())
+                } else {
+                    Err("Browser exited with an error. Check the selected profile.")
+                }
+            })();
+            if let Err(message) = result {
+                let _ = sender.try_send(mods::Request::OpenOverlay {
+                    id,
+                    spec: serde_json::json!({"kind":"toast","notification":{"title":"Couldn’t open browser","body":message,"level":"error"}}),
+                });
+            }
+        });
+    }
+
     pub(super) fn open_browser(
         &mut self,
         window: &mut Window,
@@ -170,12 +218,7 @@ impl AppWindow {
             session.host.focus(window, cx);
             return Ok(());
         }
-        let settings = crate::workspace::text::read(&workspace_file("settings.json"))
-            .ok()
-            .flatten()
-            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-            .unwrap_or(Value::Null);
-        let external = external_browser(&settings)?;
+        let external = configured_browser()?;
         let (sender, events) = async_channel::unbounded();
         let home = crate::workspace::app_dir()
             .canonicalize()
@@ -221,6 +264,15 @@ impl AppWindow {
         cx.notify();
         Ok(())
     }
+}
+
+fn configured_browser() -> Result<&'static str, &'static str> {
+    let settings = crate::workspace::text::read(&workspace_file("settings.json"))
+        .ok()
+        .flatten()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .unwrap_or(Value::Null);
+    external_browser(&settings)
 }
 
 /// A selector, never a command template or arbitrary executable arguments.

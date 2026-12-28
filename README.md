@@ -125,12 +125,15 @@ Linux and Windows keep Ctrl+A for the shell. You can bind `terminal.select_all` 
 
 ### Browser
 
-Open **Browser** in a local space and choose **Open persistent browser**.
-Site sessions stay in a separate Herdr profile. Desktop uses WebKit on
-Linux X11 and macOS 14+ and WebView2 on Windows. The external button
-opens the current page in your chosen browser.
-Linux also retains disposable Chrome previews. See [setup, shortcuts and
-profile controls](docs/browser.md).
+Open **Browser** in a local space with **Shift+U b**. On Linux, **Open**
+launches your configured browser with your existing profile. **Change**
+pins a specific browser or profile. Turn on **Open Herdr links here** to
+send web links to it, even with the panel closed.
+
+**Open persistent browser** keeps a separate profile inside Herdr with
+WebKit on Linux X11 or macOS 14+ and WebView2 on Windows. Linux also
+offers disposable Chrome previews. See [setup, shortcuts and profile
+controls](docs/browser.md).
 
 ## Network access
 

@@ -36,7 +36,9 @@ const LABELED: &[(&str, TextConstructor)] = &[
     ("__pagination", Component::Pagination),
     ("__avatar_image", Component::AvatarImage),
     ("__button", Component::Button),
-    ("__link", Component::Link),
+    ("__link", |id| {
+        Component::Link(id, crate::runtime::scope::policy())
+    }),
     ("__checkbox", Component::Checkbox),
     ("__switch", Component::Switch),
     ("__scrollbar", Component::Scrollbar),
