@@ -1,9 +1,11 @@
-//! The Browser utility owns the mode picker and the legacy previews. Only the
-//! window knows the real parent surface, clipping and overlay lifecycle. Keep
-//! the native address bar, page and profile entirely behind that boundary.
+//! The Browser utility edits the initial address and preferences. Only the
+//! window knows the parent surface, clipping and overlay lifecycle. Keep all
+//! subsequent native input, browser navigation and site data behind it.
 
 #[cfg(any(target_os = "linux", windows, test))]
 mod navigation;
+mod sessions;
+pub(super) use sessions::Sessions;
 #[cfg(windows)]
 pub(crate) mod webview2;
 
@@ -29,13 +31,15 @@ use macos::Host;
 enum Event {
     Focus(bool),
     Close,
+    #[cfg(target_os = "linux")]
+    LinkFailed,
     #[cfg(target_os = "macos")]
     Release,
     #[cfg(any(target_os = "linux", windows))]
     Failed(&'static str),
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Owner {
     layout: String,
     space: String,
@@ -50,17 +54,12 @@ pub(super) struct Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        // The same copy can be retained while hidden. Release its editor guard too.
-        self.owner.copy.send("native-closed");
+        #[cfg(any(target_os = "linux", windows))]
+        self.host.close();
     }
 }
 
 impl Session {
-    #[cfg(target_os = "linux")]
-    pub(super) fn sync_keys(&self, cx: &App) {
-        self.host.set_keys(cx);
-    }
-
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn return_keyboard(&self) {
         self.host.blur();
@@ -70,7 +69,7 @@ impl Session {
         #[cfg(target_os = "linux")]
         let footer = cx
             .try_global::<crate::keys::browser::BrowserKeys>()
-            .map_or_else(|| "Herdr profile".to_string(), |keys| keys.footer.clone());
+            .map_or_else(|| "Browser".to_string(), |keys| keys.footer.clone());
         #[cfg(not(target_os = "linux"))]
         let footer = "Herdr profile · Ctrl+Space to leave";
         let covered = app.overlays.iter().any(|o| o.kind != OverlayKind::Toast);
@@ -140,66 +139,117 @@ impl AppWindow {
             })
     }
 
-    pub(super) fn sync_browser(&mut self) {
-        if let Some(session) = &self.browser
-            && self.browser_owner().as_ref() != Some(&session.owner)
+    pub(super) fn edit_browser(&self, copy: u64, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(session) = self.browser.active()
+            && session.owner.copy.id == copy
+            && window.is_visible()
+            && !self.overlays.iter().any(|o| o.kind != OverlayKind::Toast)
+            && self.browser_owner().as_ref() == Some(&session.owner)
         {
-            self.browser = None;
+            session.host.edit(window, cx);
         }
-    }
-
-    fn close_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.browser = None;
-        self.restore_focus(window, cx);
-        cx.notify();
     }
 
     #[cfg(target_os = "linux")]
     pub(super) fn launch_browser(
-        &self,
+        &mut self,
         copy: Option<u64>,
         choice: Value,
         url: String,
-        window: &Window,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) {
-        // A utility activation can arrive after switching spaces or layouts.
-        // Ordinary web links do not need a mounted copy.
-        if let Some(id) = copy
-            && (!window.is_visible()
-                || self.browser.is_some()
-                || self.overlays.iter().any(|o| o.kind != OverlayKind::Toast)
-                || self.browser_owner().is_none_or(|owner| owner.copy.id != id))
-        {
+        if !window.is_visible() || self.overlays.iter().any(|o| o.kind != OverlayKind::Toast) {
             return;
         }
-        let sender = self.host.sender();
-        let id = mods::new_overlay_id();
-        // Browser discovery, profile checks and reaping stay off the UI thread.
-        std::thread::spawn(move || {
-            let result = (|| {
-                if !(url.is_empty() && copy.is_some()) && navigation::address(&url, false).is_none()
-                {
-                    return Err("Enter an HTTP or HTTPS address without credentials.");
-                }
-                let fallback = if choice.get("browser").is_none() {
-                    configured_browser()?
-                } else {
-                    "system"
-                };
-                let mut child = crate::workspace::browser::start(choice, &url, fallback)?;
-                if child.wait().is_ok_and(|status| status.success()) {
-                    Ok(())
-                } else {
-                    Err("Browser exited with an error. Check the selected profile.")
-                }
-            })();
-            if let Err(message) = result {
-                let _ = sender.try_send(mods::Request::OpenOverlay {
-                    id,
-                    spec: serde_json::json!({"kind":"toast","notification":{"title":"Couldn’t open browser","body":message,"level":"error"}}),
-                });
+        let Some(url) = navigation::address(&url, false) else {
+            return self.command_error(
+                "Browser",
+                "Enter an HTTP or HTTPS address without credentials.",
+                window,
+                cx,
+            );
+        };
+
+        // A routed web link can reveal Browser, but never silently launch a
+        // desktop window or send the address to a mod or remote workspace.
+        if copy.is_none() && self.browser_owner().is_none() {
+            if self
+                .model
+                .active_space()
+                .is_none_or(|s| s.machine.is_some())
+                || !matches!(self.shown_chrome().find("browser").and_then(|n| n.content()),
+                     Some(Content::Mod { name, .. }) if name == "nix-browser")
+            {
+                return self.command_error(
+                    "Browser",
+                    "Open a local space with the Browser utility first.",
+                    window,
+                    cx,
+                );
             }
+            self.run(
+                "layout.select",
+                serde_json::json!({"stack":"panel-body","child":"browser"}),
+                window,
+                cx,
+            );
+            self.run("layout.show", serde_json::json!({"id":"panel"}), window, cx);
+        }
+        self.sync_browser();
+        let Some(owner) = self.browser_owner() else {
+            return;
+        };
+        if copy.is_some_and(|id| id != owner.copy.id) {
+            return;
+        }
+        if let Some(session) = self.browser.active() {
+            session.host.navigate(&url);
+            return;
+        }
+        if choice["browser"] == "webkit" {
+            if let Err(message) = self.open_webview(owner, window, cx) {
+                self.command_error("Browser", message, window, cx);
+            } else if let Some(session) = self.browser.active() {
+                session.host.navigate(&url);
+            }
+            return;
+        }
+        // Discovery can invoke XDG tools. Do not block paint, and check
+        // the owner again before creating a window for the result.
+        let job = cx.background_executor().spawn(async move {
+            let fallback = if choice.get("browser").is_none() {
+                configured_browser()?
+            } else {
+                "system"
+            };
+            crate::workspace::browser::resolve(choice, fallback)
         });
+        cx.spawn_in(window, async move |this, cx| {
+            let launch = job.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if !window.is_visible()
+                    || this.browser_owner().as_ref() != Some(&owner)
+                    || this.overlays.iter().any(|o| o.kind != OverlayKind::Toast)
+                {
+                    return;
+                }
+                this.sync_browser();
+                if let Some(session) = this.browser.active() {
+                    session.host.navigate(&url);
+                    return;
+                }
+                let (sender, events) = async_channel::unbounded();
+                match launch.and_then(|launch| Host::attach(&launch, sender, window)) {
+                    Ok(host) => {
+                        host.navigate(&url);
+                        this.mount_browser(owner, host, events, window, cx);
+                    }
+                    Err(message) => this.command_error("Browser", message, window, cx),
+                }
+            });
+        })
+        .detach();
     }
 
     pub(super) fn open_browser(
@@ -214,54 +264,32 @@ impl AppWindow {
         if !window.is_visible() || self.overlays.iter().any(|o| o.kind != OverlayKind::Toast) {
             return Err("Return to the Browser panel first.");
         }
-        if let Some(session) = &self.browser {
+        if let Some(session) = self.browser.active() {
             session.host.focus(window, cx);
             return Ok(());
         }
+        #[cfg(target_os = "linux")]
+        {
+            owner.copy.send("focus-address");
+            Ok(())
+        }
+        #[cfg(not(target_os = "linux"))]
+        self.open_webview(owner, window, cx)
+    }
+
+    fn open_webview(
+        &mut self,
+        owner: Owner,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), &'static str> {
         let external = configured_browser()?;
         let (sender, events) = async_channel::unbounded();
         let home = crate::workspace::app_dir()
             .canonicalize()
             .map_err(|_| "Cannot resolve the app home.")?;
         let host = Host::new(&home, external, sender, window, cx)?;
-        #[cfg(target_os = "linux")]
-        host.set_keys(cx);
-        owner.copy.send("native-shown");
-        let task = cx.spawn_in(window, async move |this, cx| {
-            while let Ok(event) = events.recv().await {
-                if this
-                    .update_in(cx, |this, window, cx| {
-                        let Some(session) = &this.browser else { return };
-                        match event {
-                            Event::Focus(focus) => {
-                                session.owner.copy.send(if focus {
-                                    "native-focus"
-                                } else {
-                                    "native-blur"
-                                });
-                            }
-                            Event::Close => this.close_browser(window, cx),
-                            #[cfg(target_os = "macos")]
-                            Event::Release => this.restore_focus(window, cx),
-                            #[cfg(any(target_os = "linux", windows))]
-                            Event::Failed(reason) => {
-                                this.close_browser(window, cx);
-                                this.command_error("Browser", reason, window, cx);
-                            }
-                        }
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        });
-        self.browser = Some(Session {
-            owner,
-            host,
-            _events: task,
-        });
-        cx.notify();
+        self.mount_browser(owner, host, events, window, cx);
         Ok(())
     }
 }

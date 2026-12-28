@@ -386,12 +386,11 @@ Use distinct shortcuts in the same context. A menu can reuse a key from
 Normal because it waits for the second stroke. In PRs, **r** opens
 Review. On a divider the same default starts Resize.
 
-The Linux [browser toolbar](browser.md#controls) reads `browser` keys
-live. It also follows `desktop.whistle`, `dialog.cancel` and the submit
-keys for `widgets.input`. Use a function key or a modified shortcut to keep
-ordinary typing available to the page. In a Linux Preview, use the same
-shortcuts for address, reload, back, forward and returning to Whistle.
-Find and close apply to the persistent browser.
+In Browser, the same `actions.edit` key as Spaces selects the address.
+Your chosen Linux browser handles its own shortcuts. Herdr listens for
+`desktop.whistle` to return to navigation. The optional Linux
+[WebKit toolbar](browser.md#controls) reads `browser` keys live and also
+follows `dialog.cancel` and the submit keys for `widgets.input`.
 
 The [complete Linux JSON file](keybindings.json) is a copyable
 reference. It includes the native controls under `widgets`. To select all
@@ -945,58 +944,21 @@ and [review thread](images/prs/thread.png) in a sample session. Compare
 
 ### Browser
 
-In a local session, press **Shift+U b** or click **Browser**. On Linux,
-click **Open** to launch your regular browser with its existing profile,
-or enter a web address and press **Enter**. No Chrome setup is required.
-Use **Change** to pin a browser and profile. **Open Herdr links here**
-is off by default. Turn it on to route web links from terminals and views
-to that profile, even after a restart with Browser closed.
+In a local space, press **Shift+U b** or click **Browser**. Press **e**,
+type `example.com` or `localhost:3000` and press **Enter**. The page
+opens [in the utility panel](browser.md). On Linux X11, the panel hosts
+a new window of your configured browser using its current profile. Your
+existing windows stay where they are. Chrome needs no setup. Each local
+space keeps its tabs when you switch to another utility or space.
 
-**Open persistent browser** uses a separate profile inside Herdr. Desktop
-uses WebKit on X11 or macOS 14+ and WebView2 on Windows. See
-[setup and profile controls](browser.md). In Whistle, **Enter** from the
-frame selects a control. Use **j/k** to move between options and **Enter**
-to activate one. **Ctrl+Space** hands the keyboard back to Whistle.
+**Ctrl+Space** returns to Whistle. Press **e** to select the browser's
+address bar or **Enter** inside the utility to resume browsing. **Done**
+closes the view.
 
-**Chrome preview (Linux).** Choose **Chrome preview**, then **i** or
-**Enter** to type. Enter `github.com` and press **Enter** or click
-**Preview** to open `https://github.com`. Use **×** to return to the launcher.
-This needs `node` (22 or later) and `google-chrome` on PATH.
-
-**Esc** or **Ctrl+Space** leaves TYPE without leaving Browser. In Whistle,
-**h/l** moves between controls, **j** selects the loaded page and **k**
-returns to the address. Press **Enter** to activate a button. Use **Enter**
-or **i** on the address or page to enter TYPE. Clicking either also enters
-TYPE. In Normal, **Ctrl+U/D** scrolls the loaded page by half a screen.
-While interacting with the page, **Ctrl+L** edits the address and **Ctrl+R** reloads.
-
-**Temporary profile (default).** Public sites share history in a temporary
-profile. Use HTTP or HTTPS on
-ports 80 or 443 with a public IPv4 DNS name. For local work, use a trusted
-address like `localhost:3000` with an explicit port. Switching between web
-and local, or changing local origin, starts fresh. A local page can only
-load its own origin. Closing, hiding, switching sessions or reaching nine
-minutes discards the profile. Don't sign in or enter secrets. Downloads,
-pop-ups and some embedded content won't work.
-
-**Optional signed-in preview (Linux, Chrome 144+).** These steps apply only to previews inside Herdr.
-
-1. Set `"browser_use_chrome": true` in your existing `settings.json` in the
-   [app home](security.md#what-stays-on-disk).
-2. In running Chrome, enable remote debugging at `chrome://inspect/#remote-debugging`.
-   Chrome controls the [approval prompt](https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session).
-   This grants [browser-wide access](security.md#connecting-your-own-chrome).
-3. Type `mail.google.com` in the preview address, press **Enter** and approve
-   in Chrome. The **Live Chrome** footer means you're using your real profile.
-
-HTTPS websites and redirects share a new tab in a separate Chrome window.
-Keep that window open. Chrome chooses the profile. Local previews always
-stay disposable. A denied connection won't fall back to another profile.
-Use **×** to disconnect; hiding Browser, switching sessions or reaching nine
-minutes also ends the connection.
-
-Remove `browser_use_chrome` or set it to `false` to return to disposable
-profiles. Changes apply to the next preview session.
+Use **⋯** beside the initial address on Linux to choose a browser and
+profile or enable **Open links in Herdr**. With the switch on, web links
+in terminals and views open the panel even when it's closed. See
+[profiles and routing](browser.md#profiles-and-links) for details.
 
 ### Movement, agents and resizing
 

@@ -11,7 +11,7 @@ source scripts/desktop-ui/utilities/prs.sh
 source scripts/desktop-ui/utilities/automations.sh
 source scripts/desktop-ui/utilities/artifacts.sh
 source scripts/desktop-ui/browser/launcher.sh
-source scripts/desktop-ui/browser/preview.sh
+source scripts/desktop-ui/browser/tab.sh
 source scripts/desktop-ui/browser/native.sh
 source scripts/desktop-ui/workspaces/close.sh
 source scripts/desktop-ui/workspaces/reopen.sh
@@ -44,9 +44,9 @@ if [[ $suite == spaces ]]; then
 fi
 mkdir "$root/bin"
 export PATH="$root/bin:$PATH"
-# Only the explicit preview test may run the installed headless Chrome.
-browsers=(xdg-settings xdg-mime gio chromium chromium-browser brave brave-browser microsoft-edge vivaldi firefox google-chrome-stable)
-if [[ $suite != browser ]]; then browsers+=(google-chrome); fi
+# Only the explicit Chrome tests may run the installed browser.
+browsers=(xdg-settings xdg-mime gio chromium chromium-browser brave brave-browser microsoft-edge vivaldi firefox)
+if [[ $suite != browser-tab ]]; then browsers+=(google-chrome-stable google-chrome); fi
 for cmd in gh curl claude codex pi herdr-recap xdg-open open "${browsers[@]}"; do
   printf '#!%s\nprintf "%%s\\n" %q >> %q\nexit 97\n' "$BASH" "$cmd" "$root/unexpected-helper" >"$root/bin/$cmd"
 done
@@ -75,7 +75,7 @@ ended() { core get --json "$1" | jq -e '.state == "finished"' >/dev/null; }
 await() {
   local deadline=$((SECONDS + 30))
   until "$@"; do
-    if ! kill -0 "$weston_pid" "$app_pid" 2>/dev/null || (( SECONDS >= deadline )); then
+    if ! kill -0 "$weston_pid" ${app_pid:+"$app_pid"} 2>/dev/null || (( SECONDS >= deadline )); then
       echo "Not ready: $*" >&2
       return 1
     fi
@@ -176,6 +176,7 @@ case $suite in
     browser_runtime=$(mktemp -d /tmp/herdr-browser-XXXXXXXXXX)
     export XDG_RUNTIME_DIR=$browser_runtime
     printf '%s\n' '{"zoom":1,"browser_external":"firefox"}' >"$HERDR_APP_HOME/settings.json"
+    printf '%s\n' '{"frame.welcomed":"skipped","browser":{"browser":"webkit","title":"WebKit","detail":"Herdr profile"}}' >"$HERDR_APP_HOME/shared.json"
     printf '#!%s\nprintf "%%s\\n" "$@" > %q\n' "$BASH" "$root/external" >"$root/bin/firefox"
     chmod +x "$root/bin/firefox" ;;
   spaces) prepare_spaces ;;
@@ -234,7 +235,8 @@ stop_desktop() {
 start_core
 trap 'failed "$BASH_COMMAND"' ERR
 # Browser tests must never resolve an inherited Chrome data directory.
-if [[ $suite == browser ]]; then unset CHROME_USER_DATA_DIR CHROME_CONFIG_HOME; fi
+unset CHROME_USER_DATA_DIR CHROME_CONFIG_HOME
+if [[ $suite == browser-tab ]]; then prepare_browser_tab; fi
 start_desktop
 if [[ $suite == upgrade ]]; then prepare_upgrade "$3"; fi
 if [[ ! -f $root/original-keys.json ]]; then cp "$keys" "$root/original-keys.json"; fi
@@ -259,7 +261,7 @@ case $suite in
   automations) test_automations ;;
   artifacts) test_artifacts ;;
   browser-launcher) test_browser_launcher ;;
-  browser) test_browser ;;
+  browser-tab) test_browser_tab ;;
   native-browser) test_native_browser ;;
   popup-fixes) test_popup_fixes ;;
   first-session) test_first_session ;;

@@ -1,6 +1,5 @@
-//! GTK owns its own event loop, display connection, X child and browser UI.
-//! The app sends layout, focus and shortcuts for a fixed set of browser
-//! actions. EOF tears the child down even if destructors did not run.
+//! A private X11 helper hosts the selected browser or the WebKit view.
+//! Both get the same clipped rectangle and teardown on EOF.
 
 use gpui::*;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -11,11 +10,11 @@ pub(super) const DEPENDENCIES: &str =
 pub(super) const FAILED: &str =
     "WebKit stopped. Check the GTK runtime, session bus and sandbox support, then try again.";
 
-fn helper(runtime: &str, parent: u32, home: &std::path::Path, external: &str) -> Command {
+fn helper(runtime: &str, parent: u32, source: &str) -> Command {
     let mut cmd = Command::new(runtime);
     cmd.env_clear();
     // In particular, never inherit an inspector endpoint, sandbox overrides,
-    // agent credentials, injected Python modules or a Chromium profile.
+    // agent credentials or injected Python modules.
     for key in [
         "PATH",
         "HOME",
@@ -49,20 +48,18 @@ fn helper(runtime: &str, parent: u32, home: &std::path::Path, external: &str) ->
         .env("GDK_SCALE", "1")
         // A Nix python.withPackages wrapper supplies its own module path.
         // No inherited PYTHONPATH, user site or writable working directory.
-        .args(["-s", "-B", "-u", "-c", include_str!("linux.py")])
+        .args(["-s", "-B", "-u", "-c", source])
         .arg(parent.to_string())
-        .arg(home)
-        .arg(external)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     cmd
 }
 
-pub(super) fn spawn(
+fn start(
     window: &Window,
-    home: &std::path::Path,
-    external: &str,
+    source: &str,
+    configure: impl Fn(&mut Command),
 ) -> Result<std::process::Child, &'static str> {
     let xid = match HasWindowHandle::window_handle(window)
         .ok()
@@ -70,15 +67,38 @@ pub(super) fn spawn(
     {
         Some(RawWindowHandle::Xcb(h)) => h.window.get(),
         Some(RawWindowHandle::Xlib(h)) => h.window as u32,
-        _ => {
-            return Err("Persistent browsing requires X11. Start Herdr under X11 or XWayland.");
-        }
+        _ => return Err("Browser needs X11. Start Herdr under X11 or XWayland."),
     };
-    match helper("herdr-webkit-python", xid, home, external).spawn() {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            helper("python3", xid, home, external).spawn()
-        }
+    let spawn = |runtime| {
+        let mut cmd = helper(runtime, xid, source);
+        configure(&mut cmd);
+        cmd.spawn()
+    };
+    match spawn("herdr-webkit-python") {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => spawn("python3"),
         result => result,
     }
     .map_err(|_| DEPENDENCIES)
+}
+
+pub(super) fn panel(window: &Window) -> Result<std::process::Child, &'static str> {
+    start(window, include_str!("panel.py"), |cmd| {
+        // Respect the same configuration roots used to enumerate profiles.
+        for key in ["CHROME_USER_DATA_DIR", "CHROME_CONFIG_HOME"] {
+            if let Some(value) = std::env::var_os(key) {
+                cmd.env(key, value);
+            }
+        }
+        cmd.env("MOZ_ENABLE_WAYLAND", "0");
+    })
+}
+
+pub(super) fn spawn(
+    window: &Window,
+    home: &std::path::Path,
+    external: &str,
+) -> Result<std::process::Child, &'static str> {
+    start(window, include_str!("linux.py"), |cmd| {
+        cmd.arg(home).arg(external);
+    })
 }

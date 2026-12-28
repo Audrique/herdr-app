@@ -211,7 +211,7 @@ pub const COMMANDS: &[Command] = &[
     cmd(
         "browser.open",
         &[],
-        "Open or focus the persistent browser in the visible local Browser utility (Linux X11, macOS 14+ or Windows). For interactive use only. Enter addresses in the native browser.",
+        "Focus the browser inside the visible local Browser utility (Linux X11, macOS 14+ or Windows). For interactive use only. Use Edit in the panel to enter an address.",
     ),
     cmd(
         "space.select",

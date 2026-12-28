@@ -176,7 +176,7 @@ export function navigationKeys(config: Config, field: Field, world: World, visua
     skip: button("skip"),
     close: visual || recipe(target, "close", world) ? button("close") : "",
     create: button("create"),
-    edit: button("edit"),
+    edit: target?.kind !== "frame" || target.id === "browser" ? button("edit") : "",
     ...reviewKeys(pr),
   };
 }

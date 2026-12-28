@@ -56,9 +56,11 @@ impl AppWindow {
         cx: &mut Context<Self>,
     ) {
         match req {
+            #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+            Request::EditBrowser(copy) => self.edit_browser(copy, window, cx),
             #[cfg(target_os = "linux")]
             Request::LaunchBrowser { copy, choice, url } => {
-                self.launch_browser(copy, choice, url, window)
+                self.launch_browser(copy, choice, url, window, cx)
             }
             Request::Run { name, args } => self.run(&name, args, window, cx),
             Request::OpenOverlay { id, spec } => self.open_overlay(id, spec, window, cx),

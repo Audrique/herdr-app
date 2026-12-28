@@ -2,7 +2,7 @@
   "files": [],
   "references": [
     { "path": "./tsconfig.views.json" },
-    { "path": "./tsconfig.browser.json" },
+    { "path": "./tsconfig.node.json" },
     { "path": "./tsconfig.tools.json" }
   ]
 }

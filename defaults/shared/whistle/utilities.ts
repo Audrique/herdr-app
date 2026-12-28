@@ -19,7 +19,7 @@ export const utilities = [
     width: 86,
     platforms: ["linux", "macos", "windows"],
     icon: "mods/workspace-chrome/browser.svg",
-    about: "Launch your browser and choose where links open on Linux. Browse inside Herdr with a separate profile.",
+    about: "Browse inside Herdr. Edit the address or choose a profile and where web links open on Linux.",
   },
   {
     id: "tasks",

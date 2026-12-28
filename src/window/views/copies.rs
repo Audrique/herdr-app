@@ -162,6 +162,8 @@ impl AppWindow {
                 runtime.close_now(root, deadline, window, cx);
             }
         });
+        #[cfg(target_os = "linux")]
+        self.browser.shutdown();
     }
 
     pub(in crate::window) fn load_mod_copy(

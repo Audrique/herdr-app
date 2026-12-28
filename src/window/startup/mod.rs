@@ -72,7 +72,7 @@ impl AppWindow {
             terms: HashMap::new(),
             copies: HashMap::new(),
             #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-            browser: None,
+            browser: Default::default(),
             overlays: Vec::new(),
             inline_focus: None,
             toast_scroll: ScrollHandle::new(),

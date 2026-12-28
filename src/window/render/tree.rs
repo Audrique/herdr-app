@@ -457,7 +457,7 @@ impl AppWindow {
     pub(in crate::window) fn render_slot(&self, slot: &str, cx: &mut Context<Self>) -> AnyElement {
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         if slot == "browser"
-            && let Some(browser) = &self.browser
+            && let Some(browser) = self.browser.active()
         {
             return browser.render(self, cx);
         }

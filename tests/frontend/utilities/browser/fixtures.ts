@@ -2,24 +2,7 @@ import { expect } from "bun:test";
 import type Browser from "../../../../defaults/addons/nix-browser/main.ts";
 import { mountInstalled } from "../../fixtures/mount";
 
-export const size = { width: 400, height: 500 };
-
-export const origin = { x: 0, y: 0 };
-
-export const modifiers = { control: false, alt: false, platform: false, function: false, shift: false };
-
-export const click = {
-  position: origin,
-  local_position: { x: 30, y: 25 },
-  bounds: { ...size, ...origin },
-  modifiers,
-  click_count: 1,
-  button: "left" as const,
-};
-
-export const key = { key: "j", key_char: "j", keystroke: "j", modifiers };
-
-export function harness(chrome = false, platform = "linux", storage = new Map<string, string>()) {
+export function harness(platform = "linux", storage = new Map<string, string>()) {
   const browser = { id: "browser", type: "block", content: { mod: "nix-browser" } };
   const stack = { type: "stack", active: "browser", children: [{ id: "files", type: "block" }, browser] };
   const root = { hidden: false, children: [stack] };
@@ -29,6 +12,7 @@ export function harness(chrome = false, platform = "linux", storage = new Map<st
     visible: true,
     platform,
     focus: "",
+    field: "browser",
     back: 0,
     typing: false,
     browser: undefined as Record<string, Array<string>> | undefined,
@@ -37,29 +21,13 @@ export function harness(chrome = false, platform = "linux", storage = new Map<st
   const handoffs: Array<unknown> = [];
   const native: Array<Array<unknown>> = [];
   const listeners = new Map<string, (event: object, cx: unknown) => void>();
-  const calls: Array<[string, Array<string>, object?]> = [];
-  const writes: Array<[string, string]> = [];
-  const state = { live: chrome, seq: 0, frame: 1, size, error: "", url: "http://localhost:3000/" };
   let value = "localhost:3000",
-    wake: () => void,
-    command: (name: string) => void,
-    exit: (result: { code: number }) => void;
+    command: (name: string) => void;
   const cx = {
-    focus_handle: () => ({
-      focus: () => {
-        host.focus = "page";
-      },
-      is_focused: () => host.focus === "page",
-    }),
     spawn: (fn: (context: unknown) => Promise<void>) => fn(cx),
     notify() {},
     stop_propagation() {},
-    sleep: () =>
-      new Promise<void>((resolve) => {
-        wake = resolve;
-      }),
   };
-  const images: Array<string> = [];
   const el: object = new Proxy(
     {},
     {
@@ -76,6 +44,7 @@ export function harness(chrome = false, platform = "linux", storage = new Map<st
     { browser: "chrome", profile: "Profile 3", title: "Google Chrome", detail: "Work · Profile 3" },
   ];
   const globals = {
+    editBrowserAddress: () => native.push(["edit"]),
     openBrowser: (url: string) => launches.push(url),
     browserChoices: async () => choices,
     setShared(key: string, value: unknown) {
@@ -94,10 +63,6 @@ export function harness(chrome = false, platform = "linux", storage = new Map<st
     div: () => el,
     Input: { new: () => el },
     theme: () => ({}),
-    image: (path: string) => {
-      images.push(path);
-      return el;
-    },
     View: class {},
     props: () => ({ selectionField: "browser" }),
     nextCommand: () =>
@@ -151,23 +116,11 @@ export function harness(chrome = false, platform = "linux", storage = new Map<st
           : {
               enabled: true,
               sticky: true,
-              field: "browser",
+              field: host.field,
               mode: "whistle",
               desktop: { browser: host.browser },
               utilityInput: host.typing ? "browser" : null,
             },
-    appHome: () => "/synthetic",
-    exec: (...args: [string, Array<string>, object?]) => {
-      calls.push(args);
-      return new Promise((resolve) => {
-        exit = resolve;
-      });
-    },
-    readTextFile: async () => JSON.stringify(state),
-    writeTextFile: async (path: string, text: string, expected: string) => {
-      expect(expected).toBe("");
-      writes.push([path, text]);
-    },
   };
   const view = mountInstalled<Browser, typeof cx>("addons/nix-browser/main.js", globals, {
     methods: ["init", "open", "navigate", "render"],
@@ -181,7 +134,6 @@ export function harness(chrome = false, platform = "linux", storage = new Map<st
     },
   });
   view.init({}, cx);
-  view.size = size;
   return {
     view,
     cx,
@@ -199,23 +151,10 @@ export function harness(chrome = false, platform = "linux", storage = new Map<st
     stack,
     root,
     space,
-    calls,
-    writes,
-    state,
-    images,
     move: (key: string) => view.navigate(key, cx),
     command: async (name: string) => {
-      command(`keynav-${name}`);
+      command(name);
       await Bun.sleep(0);
     },
-    wake: () => wake(),
-    exit: (code: number) => exit({ code }),
   };
-}
-
-export function previewHarness(chrome = false) {
-  const h = harness(chrome);
-  h.move("last");
-  h.move("pick");
-  return h;
 }

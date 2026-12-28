@@ -446,6 +446,14 @@ void *herdr_browser_create(const char *home, const char *external, const void *t
     return NULL;
 }
 
+void herdr_browser_edit(void *raw) {
+    if (@available(macOS 14.0, *)) {
+        HerdrBrowserView *view = (__bridge HerdrBrowserView *)raw;
+        if (view.notifyHost && view.window.isKeyWindow && !view.clearing)
+            [view.address selectText:nil];
+    }
+}
+
 void herdr_browser_release(void *raw) {
     if (@available(macOS 14.0, *)) {
         HerdrBrowserView *view = (__bridge_transfer HerdrBrowserView *)raw;

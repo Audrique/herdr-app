@@ -1,64 +1,73 @@
 # Browser
 
-In a **local** space, open **Browser** from the utility strip or press
-**Shift+U b** in Whistle. Restoring the panel never opens a browser.
+In a local space, press **Shift+U b** in Whistle or click **Browser**.
+Press **e**, enter `example.com` or `localhost:3000` and press **Enter**.
+The [address field](images/browser/address.png) opens the page
+[inside Herdr](images/browser/inside-herdr.png). Opening the utility
+alone never starts a browser.
 
-## Use your regular browser on Linux
+On Linux X11 Herdr hosts a new window of your configured browser. The
+browser renders the page, runs extensions and handles its own tabs.
+For example, **Ctrl+T** opens [another Chrome tab](images/browser/two-tabs.png)
+in the same panel.
+Existing windows stay separate. There is no Chrome setup, screen stream
+or remote debugging connection. **Ctrl+Space** returns to Whistle. Press
+**e** to [select the browser's address bar](images/browser/edit-address.png)
+or use the browser's normal shortcuts while the page has focus.
 
-Click **Open** with a blank address to launch your configured browser.
-To visit a page, enter `example.com` or `localhost:3000` and press **Enter**.
-Herdr uses your existing profile. Chrome needs no extensions, debugging
-access or approval. Closing the panel or Desktop leaves the browser open.
+## Profiles and links
 
-**Change** lists installed browsers and profiles. Choose **Configured
-browser** to follow [`browser_external`](#open-in-another-browser), which
-defaults to your system choice. Herdr checks a recognized `BROWSER` program
-and then the desktop default. For other desktop entries, URLs go to
-`xdg-open` and a blank address uses `gio launch` when available.
+On Linux click **⋯** by the initial address. From the panel frame, use
+**Enter**, **l**, **Enter**. Use **j/k** and **Enter** to choose an option.
+**Esc** backs out. If a browser is already running in the panel, **Done**
+closes the view and returns to the initial address.
 
-Herdr recognizes Chrome, Chromium, Brave, Edge, Vivaldi and Firefox on PATH.
-For Chromium browsers **Current profile** follows the last-used profile.
-Pick a named profile to keep opening it when you switch profiles in Chrome.
-If a pinned profile disappears, choose another in Herdr. Firefox handles
-its own profile selection. **Separate Herdr profile** creates a persistent
-profile for that external browser under `data/browser/` in the app home.
-The browser manages sign-ins and site data. Herdr asks Chromium browsers
-to restore the previous session on startup.
+- **Configured browser** follows [`browser_external`](#open-in-another-browser).
+  With the default `system`, Herdr checks `BROWSER` and the XDG default.
+  If that application is unrecognized, choose an installed browser.
+- **Change** lists Chrome, Chromium, Brave, Edge, Vivaldi and [Firefox](images/browser/firefox.png)
+  when available on PATH. **Current profile** follows the last-used
+  Chromium profile or Firefox's default. Pin a named Chromium profile
+  to keep using it when you switch profiles elsewhere.
+- **Separate Herdr profile** keeps browser data under `data/browser/`
+  in the app home. **WebKit** offers the built-in Linux web view with
+  its own storage. macOS and Windows use their built-in web views.
+- [**Open links in Herdr**](images/browser/link-routing.png) defaults to
+  off. Enable it to open HTTP and HTTPS links from local terminals and
+  views in the panel, even when closed. Custom terminal handlers go
+  first. Other schemes keep their normal behavior. Opening a routed
+  link over a running browser keeps the earlier view underneath.
+  Close the new view with **Ctrl+W** to return to the earlier one.
 
-**Open Herdr links here** is off by default. Turn it on to send HTTP and
-HTTPS links from terminals and Herdr views to this browser and profile.
-Custom terminal handlers still go first. File links and other schemes keep
-their existing behavior. All local sessions share your selection and the
-switch. They continue to work after restarting Desktop with the panel closed.
+These settings apply across local spaces and restarts. The browser
+manages cookies, logins and site storage according to your profile
+settings. This [local test](images/browser/restored-profile.png) shows
+a persistent cookie and local storage after restarting both applications.
 
-In Whistle, **Enter** from the frame selects a control. Use **i** on the
-address to type, **h/l** to move between the address and **Open**, and
-**j/k** to move between options. Press **Enter** to activate your selection.
-**Esc** leaves editing or dismisses the profile list.
+On Linux X11 each local space keeps its own browser window. Switching
+to another utility or [another space](images/browser/second-space.png)
+hides the window, including its tabs and unfinished forms. Return to
+Browser to continue. Pages can keep running in the background. Windows
+using the same profile share site data.
 
-## Browse inside Herdr
+Choose **Done** or close Browser to close that space's browser window.
+Closing the space closes its window too. Quitting Herdr closes all its
+browser windows. Herdr doesn't save addresses or reopen tabs on startup.
 
-Choose **Open persistent browser**, then enter an address in the native
-toolbar. This uses a separate Herdr profile. Websites can keep you signed
-in across closing the panel, restarting Desktop and rebooting. A site can
-expire a session, issue only a session cookie or require a new sign-in.
-The embedded browser doesn't import external profiles, save passwords
-for autofill or restore the last page.
-
-On Linux, choose [**Chrome preview**](desktop.md#browser) to start the
-separate preview workflow. Leave passwords out of previews. Use **×**
-to end an active preview and return to the launcher.
+If you still see the old launch controls after upgrading, check the
+installed Desktop revision and fully restart Desktop. On startup,
+Desktop updates unmodified installed add-ons and preserves local edits.
 
 ## Setup
 
 ### Linux X11
 
-The native page is an X11 child of Desktop. No window manager rules,
-Chrome connection, Node installation or browser extension are needed.
-Use a normal graphical session with a session bus, a private
-`XDG_RUNTIME_DIR` and WebKit's sandbox working. With XWayland available,
-start Desktop with `env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET herdr-app`
-to select X11. A native Wayland parent cannot host the X11 child.
+Desktop and the selected browser must share an X11 display. The panel
+uses Python 3 and python-xlib. For the optional WebKit view, also use
+a graphical session with a session bus, private `XDG_RUNTIME_DIR` and
+the WebKitGTK runtime. A native Wayland parent cannot host an X11 child.
+With XWayland available, start Desktop with
+`env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET herdr-app` to select X11.
 
 On **NixOS**, build the optional runtime from this checkout and make
 `herdr-webkit-python` visible on the PATH that launches Desktop. With
@@ -128,7 +137,7 @@ The native Windows UI still needs verification on a Windows desktop.
 | Return to Whistle | Ctrl+Space | Ctrl+Space |
 | Close the page | Ctrl+W or **Done** | ⌘W or **Done** |
 
-On Linux, edit the [client shortcuts](desktop.md#change-client-shortcuts)
+For Linux WebKit, edit the [client shortcuts](desktop.md#change-client-shortcuts)
 to change the toolbar even while the browser is open. For example, use
 **F6** for the address and **F7** for Find with
 
@@ -145,14 +154,15 @@ and Find fields. Those inherited keys take priority over browser actions.
 Page forms keep their own submit behavior. Press **?** in Whistle to see
 active shortcuts.
 
-In a Linux Preview, the page also follows `address`, `reload`, `back`
-and `forward`. Use the Whistle entry or cancel shortcut to leave page
-input. Use **×** to end a Preview.
+In a regular Linux browser, the browser handles its own shortcuts. Herdr
+reserves `desktop.whistle` for leaving it. **e** follows `actions.edit`,
+the same shortcut used in Spaces. In a form, ordinary letters type text.
 
 Click the page or press **i** or **Enter** in Browser navigation to focus
 it again. If the OS reserves Ctrl+Space, click outside the browser.
-Hiding the panel or switching spaces closes the page.
-On narrow panels, the toolbar moves under the address. Enlarge the
+The built-in WebKit and WebView2 views close when you leave the panel
+or switch spaces.
+On narrow panels, the WebKit toolbar moves under the address. Enlarge the
 panel if it is too small to display the browser.
 
 On Windows press **Ctrl+F** with the page focused to use WebView2 Find.
@@ -164,9 +174,11 @@ profiles and external browsers are unaffected.
 
 ## Open in another browser
 
-Use the external button beside the address to send the current page to
-your default browser. To select a specific installed browser, add a
-setting to `settings.json` and reopen the persistent browser.
+In WebKit and WebView2 the external button sends the current page to
+your default browser. To choose another application, add a setting to
+`settings.json` and reopen the view. This also sets **Configured browser**
+for the Linux X11 panel, where `system` resolves the default browser
+before embedding it. The table shows programs used by the external button.
 
 ```json
 { "browser_external": "firefox" }
@@ -188,13 +200,12 @@ Program Files (x86) or Local AppData. Choose `system` for custom locations.
 
 The other application opens with its own sign-ins, settings and extensions.
 This shares the full address, including any query or fragment. No Herdr
-cookies are transferred. The Linux `browser_use_chrome` preview setting
-doesn't affect either native browsing or this action.
+cookies are transferred.
 
 ## Privacy and limits
 
-The persistent browser accepts HTTP and HTTPS. Check the address before
-signing in. HTTP is unencrypted. Some sites reject embedded browsers or
+The initial address accepts HTTP and HTTPS. Check the address before
+signing in. HTTP is unencrypted. Some sites reject WebKit or WebView2 or
 need features such as popup windows, downloads, file pickers, media
 permissions or HTTP authentication. Use an external browser for those.
 
@@ -204,7 +215,7 @@ desktop screenshot can still show the page. A site can store sensitive
 data and trusted local programs can read files as you. Review the
 [security boundary](security.md#persistent-browser).
 
-On Linux the private profile is under
+On Linux the WebKit profile is under
 `$XDG_DATA_HOME/herdr-app/browser/<id>/` (normally
 `~/.local/share/herdr-app/browser/<id>/`). On macOS WebKit manages its
 named store. On Windows WebView2 stores its profile under

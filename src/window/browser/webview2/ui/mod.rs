@@ -288,6 +288,11 @@ impl Browser {
         for line in self.input.try_iter() {
             match line.as_str() {
                 "focus" => self.focus(),
+                "edit" => {
+                    if self.foreground() {
+                        self.toolbar.edit();
+                    }
+                }
                 "blur" => self.release(),
                 "hide" => {
                     self.release();

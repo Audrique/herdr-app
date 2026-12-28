@@ -97,7 +97,7 @@ function guide(
     typing(d.start, "Start of line");
     typing(d.end, "End of line");
     typing(d.deleteToStart, "Delete to the start of the line");
-    const browser = group("Browser · Linux profile", field?.block === "browser");
+    const browser = group("Browser · WebKit", field?.block === "browser");
     for (const [action, label] of Object.entries({
       address: "Focus the address bar",
       submit: "Open the address or find next",
@@ -108,7 +108,7 @@ function guide(
       forward: "Next page",
       reload: "Reload or stop loading",
       leave: "Return the keyboard to Whistle",
-      close: "Close the browser profile window",
+      close: "Close the browser view",
     })) {
       browser((d.browser?.[action] ?? []).map(keyLabel).join(" / "), label);
     }
@@ -247,6 +247,7 @@ function guide(
 
   const tool = group("Utilities · Strip, frame and contents", here("frame", "utilities") || (here("utility") && !inPR));
   tool(pick, "Toggle from strip · enter frame · activate row");
+  tool(action("edit"), "Edit the Browser address");
   tool(own("type"), "Edit the selected input inside a utility");
   tool(cancel, "Back one level");
   tool(action("close"), "Close the selected open utility");

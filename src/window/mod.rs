@@ -246,7 +246,7 @@ pub struct AppWindow {
     /// Mod copies by slot (block id, `<stack>#header`, or `overlay:<id>`).
     copies: HashMap<String, MountedMod>,
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-    browser: Option<browser::Session>,
+    browser: browser::Sessions,
     overlays: Vec<Overlay>,
     /// A mod editor underneath the modal stack, not a second owner of its input.
     inline_focus: Option<gpui::WeakFocusHandle>,

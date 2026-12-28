@@ -18,7 +18,7 @@ pub mod view;
 pub use application::identity::{app_data_dir, path_identity as bundle_id_for_path};
 #[cfg(feature = "render-test-support")]
 pub use application::mount::DescriptionSession;
-pub use application::watch::application_file_counts;
+pub use application::watch::{application_file_counts, is_editor_file};
 pub use application::{ApplicationSource, manifest};
 pub use host::modules as host_modules;
 pub use host::policy::Policy;

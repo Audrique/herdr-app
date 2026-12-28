@@ -210,7 +210,7 @@ impl Render for AppWindow {
             .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, _, _| {
                 this.pointer = ev.position;
                 #[cfg(any(target_os = "linux", windows))]
-                if let Some(browser) = &this.browser {
+                if let Some(browser) = this.browser.active() {
                     browser.return_keyboard();
                 }
             }))

@@ -172,50 +172,37 @@ decides when Enter can activate it.
 
 ## Browser isolation
 
-`addons/nix-browser` owns the Linux launcher, profile picker and previews.
-Only its live Linux view gets the private launcher functions. The window
-rechecks the visible copy on activation. The [launcher](../src/workspace/browser.rs)
-passes a validated web address as an argument and never starts a debugging
-session on an existing profile. The shared `browser` preference also applies
+`addons/nix-browser` owns the initial Linux address field and the collapsed
+profile and link settings. Both the frame and the utility use the same
+Whistle Edit action as Spaces. Keep ordinary text keys in the active
+editor or native browser. The shared `browser` preference also applies
 while the panel is closed. Route terminal fallbacks after link handlers
-and shell URLs through the originating window. Exercise the
-[isolated launcher](../scripts/desktop-ui/browser/launcher.sh) with
-`just test-ui --browser-launcher`.
+and shell URLs through their originating window.
 
-Only the app window can place a native view, clip it against the layout
-and keep page input away from mod key handling. Keep `browser.open`
-argument-free and interactive. Its native lifecycle notifications carry
-focus and visibility only. No address, input, page data or profile paths
-belong in mod state. On Linux and Windows, keep the native helper's
-[placement pipe](../src/window/browser/child.rs) limited to geometry,
-focus and teardown. An in-process Windows view on the GPUI thread would
-pass page key events through its
+Only a live Browser copy receives the private address-edit binding. Linux
+also supplies profile selection and navigation. The [window](../src/window/browser/mod.rs) validates web addresses,
+rechecks the visible local owner after discovery and controls the native
+surface. The [resolver](../src/workspace/browser.rs) builds arguments from
+known browser and profile IDs. The [X11 helper](../src/window/browser/panel.py)
+identifies a newly created window with a one-use loopback page. Only release
+the destination after the child belongs to this panel. Never adopt an
+existing window or enable remote debugging. Return the keyboard to the
+parent before accepting Whistle input. Allow the helper to close its own
+windows before destroying the parent on exit. The [window sessions](../src/window/browser/sessions.rs)
+keep tabbed windows attached but hidden when switching utilities or
+spaces. Only the visible space owns keyboard input. Drop hidden windows
+when their space or mod copy goes away.
+
+Keep `browser.open` argument-free and interactive. Native lifecycle events
+carry focus and visibility only. Keep page contents, active addresses,
+form input and profile paths out of shared state. Windows uses a separate
+native process so page keys bypass GPUI's
 [dead-key handling](../vendor/gpui-pre-windows/src/platform.rs).
-Exercise the shared lifecycle with the Linux
-[private browser scenario](../scripts/desktop-ui/browser/native.sh).
 
-The Linux **Preview** action uses a per-session mailbox. Give each JPEG a unique
-path there and retain only the last six. GPUI caches images by path; reusing
-filenames under `mods/` can briefly show an older frame before Desktop
-processes file changes. Only the Node helper owns Chrome's debugging pipes.
-Keep the watchdog and default disposable profile. Each helper handles
-public web **or** one explicit loopback origin.
-Web traffic uses an ephemeral loopback SOCKS listener, not a control port.
-Only approved names and ports can connect; resolve at connection time and
-check every IPv4 answer before dialing a numeric address. Other local clients
-could reach the same approved destinations. This isn't OS network isolation.
-Never inherit a personal profile or credentials in Go.
-
-On explicit Go the helper reads `browser_use_chrome` from `settings.json`
-once per web session. Local previews bypass this opt-in. The live transport
-uses Chrome's Linux data root and interactive approval, not a site list.
-Never run discovery or browser-wide cleanup on that transport: the disposable
-helper closes unexpected tabs, which would destroy unrelated user work. Use
-only the new target ID, private tmpfs for live frames and input, and fail
-closed if unavailable. See [the trust boundary](../docs/security.md#connecting-your-own-chrome).
-Test with synthetic pages:
-`HERDR_BROWSER_SMOKE=1 bun test tests/frontend/utilities/browser/` and
-[the private Desktop scenario](../scripts/desktop-ui/browser/preview.sh).
+Run `just test-ui --browser-launcher` for profile choice, upgrades and links.
+On a private display use `--browser-tab` to verify an existing Chrome
+profile and real page input, or `--native-browser` for WebKit. See
+[the setup and verification guide](../DEVELOPMENT.md#desktop-interaction-tests).
 
 `shared/` holds the single sources of project startup, worktree approvals,
 field outlines and dialog input. The four `nix-space-*` manifests select

@@ -7,7 +7,7 @@ import { isObject, isArray, parseJson } from "../../defaults/shared/json";
 const root = resolve(import.meta.dir, "../..");
 const examples = [
   "defaults/mods/example/main.ts",
-  "defaults/addons/nix-browser/example.mts",
+  "defaults/mods/automation-runner/example.mts",
   "scripts/tool.ts",
   "tests/frontend/input/example.test.ts",
 ];
@@ -36,7 +36,7 @@ test("the pinned lint command checks views, Node helpers, tools and tests with t
       "oxlint.config.ts",
       "tsconfig.json",
       "tsconfig.views.json",
-      "tsconfig.browser.json",
+      "tsconfig.node.json",
       "tsconfig.tools.json",
     ]) {
       copyFileSync(join(root, file), join(cwd, file));

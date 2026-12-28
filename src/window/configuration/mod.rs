@@ -114,9 +114,7 @@ impl AppWindow {
             match self.host.shortcuts.reload(cx, client.as_ref()) {
                 Ok(()) => {
                     #[cfg(target_os = "linux")]
-                    if let Some(session) = &self.browser {
-                        session.sync_keys(cx);
-                    }
+                    self.browser.sync_keys(cx);
                     let _ = std::fs::remove_file(workspace_file("keys.error"));
                 }
                 Err(error) => self.report_config_error("keys", &error),

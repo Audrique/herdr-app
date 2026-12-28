@@ -322,7 +322,7 @@ fn shipped_layouts_and_keys(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
-fn browser_opens_on_persistent_profile_controls_without_a_preview(cx: &mut TestAppContext) {
+fn browser_starts_with_an_address_and_collapsed_settings(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
     let mut values = fixture(true, json!({"selectionField":"browser"}));
@@ -332,14 +332,15 @@ fn browser_opens_on_persistent_profile_controls_without_a_preview(cx: &mut TestA
     );
     values.insert("spaces".into(), json!([{"id":"s","active":true}]));
     let tree = describe_with_values(cx, &staged, "mods/nix-browser", values, None).unwrap();
+    for id in ["browser-address", "browser-settings"] {
+        assert!(tree.contains(id), "{tree}");
+    }
     for label in [
         "Current profile",
-        "Open Herdr links here",
-        "Off",
-        "Chrome preview",
+        "Open links in Herdr",
+        "Preview",
         "Open persistent browser",
     ] {
-        assert!(tree.contains(label), "{tree}");
+        assert!(!tree.contains(label), "{tree}");
     }
-    assert!(!tree.contains("browser-page"), "{tree}");
 }
