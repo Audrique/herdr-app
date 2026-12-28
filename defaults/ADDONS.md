@@ -35,7 +35,8 @@ to check the protocol and the installed module graph.
 
 Declare a [block](addons/nix-whistle/modes/blocks.ts) with `whistle(motion, actions)`.
 Add `.insert("terminal")` to return to a pane or `.insert("owner")` to edit
-inside the view. Add `.resize("sidebar")` or `.resize("pane")` only for a
+inside the view. Add `.resize("sidebar")`, `.resize("pane")` or
+`.resize("panel")` only for a
 [divider](addons/nix-whistle/modes/resize.ts) the block can move. Finish with
 `.visualLine(...)` for a [pinned range](addons/nix-whistle/modes/range.ts).
 Resolve keys and aliases in [one place](addons/nix-whistle/bindings/sequences.ts)
@@ -172,8 +173,10 @@ decides when Enter can activate it.
 
 ## Browser isolation
 
-`addons/nix-browser` owns the initial Linux address field and the collapsed
-profile and link settings. Both the frame and the utility use the same
+Explicit activation in the [utility strip](mods/sheet-tabs/panels/strip.ts)
+opens the browser. Restoring a saved panel never launches a browser.
+`addons/nix-browser` owns the fallback address field and the profile and
+link settings. Both the frame and the utility use the same
 Whistle Edit action as Spaces. Keep ordinary text keys in the active
 editor or native browser. The shared `browser` preference also applies
 while the panel is closed. Route terminal fallbacks after link handlers
@@ -184,7 +187,8 @@ also supplies profile selection and navigation. The [window](../src/window/brows
 rechecks the visible local owner after discovery and controls the native
 surface. The [resolver](../src/workspace/browser.rs) builds arguments from
 known browser and profile IDs. The [X11 helper](../src/window/browser/panel.py)
-identifies a newly created window with a one-use loopback page. Only release
+matches a new Chromium tab by a unique window name. Firefox and launches
+with a destination use a one-use loopback page. Only release
 the destination after the child belongs to this panel. Never adopt an
 existing window or enable remote debugging. Return the keyboard to the
 parent before accepting Whistle input. Allow the helper to close its own

@@ -92,7 +92,9 @@ function where(state: State, world: UiWorld, published: Published) {
   if (state.utilityInput) {
     return hints(
       hint(
-        [state.desktop?.cancel ?? "Esc", state.desktop?.entry ?? "Ctrl+Space"].filter(Boolean).join(" or "),
+        [state.utilityInput === "browser" ? "" : (state.desktop?.cancel ?? "Esc"), state.desktop?.entry ?? "Ctrl+Space"]
+          .filter(Boolean)
+          .join(" or "),
         "to navigate",
       ),
       utilityFor(state.utilityInput)?.title ?? "Utility",
@@ -122,6 +124,7 @@ function where(state: State, world: UiWorld, published: Published) {
       hints(
         hint(k?.edit, "edit address"),
         hint(k?.pick, "browse"),
+        hint(k?.resize, "resize"),
         hint(k?.close, "close"),
         hint(k?.panes, "return"),
       ) || "Utility pane"
@@ -129,8 +132,13 @@ function where(state: State, world: UiWorld, published: Published) {
   }
   if (state.field === "browser") {
     return (
-      hints(hint(k?.edit, "edit address"), hint(k?.pick, "open"), hint(k?.cancel, "back"), hint(k?.close, "close")) ||
-      "Browser"
+      hints(
+        hint(k?.edit, "address"),
+        hint(k?.pick, "open"),
+        hint(k?.resize, "resize"),
+        hint(k?.cancel, "back"),
+        hint(k?.close, "close"),
+      ) || "Browser"
     );
   }
   const select = hint(k?.visual, "select");
@@ -189,8 +197,10 @@ function bar(
   }
   const mode = state.mode === "whistle" ? "whistle" : "type";
   if (mode === "whistle" && resize) {
-    const direction = resize === "sidebar" ? hint(k?.resizeSidebar, "sidebar") : hint(k?.resizePane, "dividers");
-    const label = hints(direction, hint(k?.type, "type")) || (resize === "sidebar" ? "Sidebar" : "Pane dividers");
+    const target = resize === "sidebar" ? "sidebar" : resize === "panel" ? "utility" : "dividers";
+    const direction = hint(resize === "sidebar" ? k?.resizeSidebar : k?.resizePane, target);
+    const label =
+      hints(direction, resize === "panel" ? hint(state.desktop?.entry, "done") : hint(k?.type, "type")) || target;
     return { badge: "RESIZE", color: outline?.resize ?? outline?.whistle, label, marker };
   }
   const lines = world.shared["nix-whistle.pr-view"]?.lines;

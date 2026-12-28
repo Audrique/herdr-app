@@ -14,6 +14,8 @@ set -eu
 read -r config
 while IFS= read -r line; do
   case $line in
+    new) printf '%s\n' "$config" >"$XDG_CONFIG_HOME/../new-tab.json"
+      exit 0 ;;
     "open "*) jq -cn --argjson launch "$config" --arg url "${line#open }" \
       '$launch + {url:$url}' >>"$XDG_CONFIG_HOME/../browser.log"
       exit 0 ;;
@@ -30,6 +32,9 @@ SH
   shot browser-terminal
   key shift+u b
   await shared_state '.whistle.field == "panel"'
+  await test -s "$root/new-tab.json"
+  jq -e '(.program | endswith("/google-chrome")) and .chromium and
+    .args == ["--profile-directory=Profile 2","--no-first-run","--no-default-browser-check","--ozone-platform=x11","--new-window"]' "$root/new-tab.json" >/dev/null
   shot browser-address
   key e
   await shared_state '.whistle.utilityInput == "browser"'

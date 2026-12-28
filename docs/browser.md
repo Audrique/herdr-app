@@ -1,26 +1,28 @@
 # Browser
 
 In a local space, press **Shift+U b** in Whistle or click **Browser**.
-Press **e**, enter `example.com` or `localhost:3000` and press **Enter**.
-The [address field](images/browser/address.png) opens the page
-[inside Herdr](images/browser/inside-herdr.png). Opening the utility
-alone never starts a browser.
+The browser opens [inside Herdr](images/browser/new-tab.png) with
+its address bar ready. Type `example.com` or `localhost:3000` and press
+**Enter**. Returning to a running Browser brings back that space's tabs.
 
 On Linux X11 Herdr hosts a new window of your configured browser. The
 browser renders the page, runs extensions and handles its own tabs.
 For example, **Ctrl+T** opens [another Chrome tab](images/browser/two-tabs.png)
 in the same panel.
 Existing windows stay separate. There is no Chrome setup, screen stream
-or remote debugging connection. **Ctrl+Space** returns to Whistle. Press
+or remote debugging connection. **Ctrl+Space** returns to
+[Whistle navigation](images/browser/inside-herdr.png). Press
 **e** to [select the browser's address bar](images/browser/edit-address.png)
 or use the browser's normal shortcuts while the page has focus.
 
 ## Profiles and links
 
-On Linux click **⋯** by the initial address. From the panel frame, use
-**Enter**, **l**, **Enter**. Use **j/k** and **Enter** to choose an option.
-**Esc** backs out. If a browser is already running in the panel, **Done**
-closes the view and returns to the initial address.
+On Linux click [**Settings** below the browser](images/browser/settings.png).
+Use **j/k** and **Enter** to choose an option. **Esc** closes the dialog
+and leaves your tabs open. Profile changes apply on the next launch.
+If the browser is closed or failed to start, use **⋯** by the
+[address field](images/browser/address.png). From the panel frame, use
+**Enter**, **l**, **Enter**.
 
 - **Configured browser** follows [`browser_external`](#open-in-another-browser).
   With the default `system`, Herdr checks `BROWSER` and the XDG default.
@@ -165,6 +167,12 @@ or switch spaces.
 On narrow panels, the WebKit toolbar moves under the address. Enlarge the
 panel if it is too small to display the browser.
 
+To [resize the utility](images/browser/resize.png), press **Ctrl+Space**
+from the page, then **r**. **h/l** move the divider left and right.
+When Browser sits below your terminal, use **k/j** to move the divider
+up and down. Press **Ctrl+Space** again to finish. You can also drag
+the divider.
+
 On Windows press **Ctrl+F** with the page focused to use WebView2 Find.
 Use **Clear** on Windows or **⋯** then **Clear** on Linux and macOS.
 Confirm to remove site data from this Herdr profile,
@@ -204,7 +212,9 @@ cookies are transferred.
 
 ## Privacy and limits
 
-The initial address accepts HTTP and HTTPS. Check the address before
+The Herdr address field and routed links accept HTTP and HTTPS.
+The browser's own address bar also supports its normal search and
+navigation features. Check the address before
 signing in. HTTP is unencrypted. Some sites reject WebKit or WebView2 or
 need features such as popup windows, downloads, file pickers, media
 permissions or HTTP authentication. Use an external browser for those.

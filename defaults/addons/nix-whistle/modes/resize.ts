@@ -6,7 +6,11 @@ import { blockFor, resizeDirections } from "./blocks.js";
 
 export function resizeTarget(model: Model, world: World) {
   const field = fieldAt(world.layout, model.field, model.recent, world.shared);
-  const kind = blockFor(targetKind(field))?.modes.divider;
+  const target = targetKind(field);
+  const kind = blockFor(target)?.modes.divider;
+  if (kind === "panel" && target?.id && within(world.layout, "panel", target.id)) {
+    return { kind, id: target.id, space: world.focused?.space ?? undefined } as const;
+  }
   if (kind === "pane") {
     const pane = selectedPane(world);
     return pane && !pane.zoomed ? ({ kind, id: pane.pane, tab: pane.tab } as const) : null;
@@ -29,6 +33,9 @@ export function resizeKey(model: Model & { config: Config }, world: World, key: 
     return done;
   }
   const target = resizeTarget(model, world);
+  if (target?.kind === "panel") {
+    return { ...done, effects: [{ run: "layout.resize-panel", args: { id: target.id, direction, px: resize.px } }] };
+  }
   if (target?.kind === "pane") {
     return { ...done, effects: [{ run: "pane.resize", args: { pane: target.id, direction, px: resize.px } }] };
   }

@@ -74,7 +74,7 @@ export function fieldOutline(field: string | undefined, selected: string | boole
     state.enabled !== true ||
     state.inert ||
     state.onTerminal !== false ||
-    state.field !== field
+    (state.resize === "panel" ? field !== "panel" : state.field !== field)
   ) {
     return unchanged;
   }
@@ -92,7 +92,9 @@ export function fieldOutline(field: string | undefined, selected: string | boole
     return unchanged;
   }
 
-  const color = accent ?? (state.resize === "sidebar" ? (style.resize ?? style.whistle) : style.whistle);
+  const color =
+    accent ??
+    (state.resize === "sidebar" || state.resize === "panel" ? (style.resize ?? style.whistle) : style.whistle);
   // Paint inside the resting bounds; a border on the item would change its layout.
   return (el: Element, item: string | boolean | null, radius: number, secondary?: Color) => {
     const stroke = item === selected ? color : secondary;

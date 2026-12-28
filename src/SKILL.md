@@ -278,15 +278,15 @@ those files or the generated guide. The app rewrites them on start.
   supplying its folder. Utilities are not model panes: don't use `pane.focus`
   with a utility ID. Enter navigates inside, Esc steps out, `p` returns to
   the terminal and `x` closes the utility in Normal. Use `p i`, not `i` on
-  the utility frame, to type in the terminal. Resize doesn't follow a change
-  of selected pane. TYPE sends text to the focused editor or page.
-  Ctrl+Space returns to navigation inside the tool. In Browser, `e` edits
-  the address from the panel or the utility. Enter opens the page in
-  Herdr. Linux X11 hosts a new window of the configured browser using
+  the utility frame, to type in the terminal. Use `r` on any utility frame
+  and move the divider with `h/l` or, when stacked, `k/j`. Ctrl+Space
+  finishes resizing. A different target ends Resize.
+  TYPE sends text to the focused editor or page. Ctrl+Space returns to
+  navigation inside the tool. Browser opens its own address bar directly.
+  Use `e` to edit it again. Linux X11 hosts the configured browser using
   the person's existing profile. Switching utilities or spaces preserves
   the tabs for that space. Done closes the embedded window.
-  The **⋯** menu beside the initial address
-  selects a browser and profile. **Open links in Herdr** optionally routes
+  **Settings** below the page selects a browser and profile. **Open links in Herdr** optionally routes
   web links to the panel, even when closed. The selected browser handles
   its own keys. Check `desktop.whistle` for the way back to Whistle.
   Linux WebKit, macOS 14+ and Windows WebView2 use a separate Herdr profile.

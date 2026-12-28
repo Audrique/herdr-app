@@ -163,7 +163,7 @@ export interface Target {
   index?: number;
 }
 
-type Resize = { kind: "pane" | "sidebar"; id: string; px: number; tab?: string };
+type Resize = { kind: "pane" | "sidebar" | "panel"; id: string; px: number; tab?: string; space?: string };
 export type Model = Routing & ({ resize: Resize; visual?: never } | { resize: null; visual?: WhistleState["visual"] });
 interface Routing {
   mode: "type" | "whistle";

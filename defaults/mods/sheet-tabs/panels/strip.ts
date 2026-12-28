@@ -103,6 +103,11 @@ export class UtilityStrip {
     ) {
       run(opening ? "nix-whistle.field:panel" : "nix-whistle.field:main");
     }
+    // Restoring a saved panel, moving across icons and merely checking a
+    // layout must never start a desktop browser or take the keyboard.
+    if (opening && id === "browser" && space && !space.machine && !checking()) {
+      run("browser.open");
+    }
   }
 
   navigate(command: string, cx: Context) {

@@ -52,6 +52,7 @@ const grammar = [
   flag("utilities-left"),
   argument("utility-input"),
   argument("utility-blur"),
+  argument("utility-release"),
   flag("shortcuts"),
   flag("first"),
   flag("last"),

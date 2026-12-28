@@ -17,7 +17,7 @@ test("an upgrade retires the mode picker and submits example.com to the panel", 
   expect(storage.has("launchMode")).toBeFalse();
 });
 
-test("opening the panel never starts a browser and only web addresses cross into the native host", async () => {
+test("rendering the fallback never starts a browser and only web addresses cross into the native host", async () => {
   const h = harness();
   h.view.render();
   h.move("pick");

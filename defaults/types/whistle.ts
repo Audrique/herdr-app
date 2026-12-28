@@ -43,7 +43,7 @@ export interface WhistleState {
   welcome?: Record<"move" | "pan" | "pick" | "type" | "picker" | "fold" | "expand", string>;
   spaceHint?: string;
   navigation?: ReviewKeys &
-    Record<"resizePane" | "resizeSidebar" | "panes" | "left" | "right" | "end" | "create" | "edit", string>;
+    Record<"resize" | "resizePane" | "resizeSidebar" | "panes" | "left" | "right" | "end" | "create" | "edit", string>;
   enabled: boolean;
   field: string | null;
   fieldLabel?: string;

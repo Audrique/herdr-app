@@ -113,7 +113,9 @@ active utility from its icon, frame or contents. In TYPE, `x` is text.
 Moving to a different icon before a close arrives leaves the open panel alone.
 `i` on a utility icon or frame does not type into the terminal behind it.
 Enter the utility first, or use `p i` for terminal input. Resize (`r`)
-belongs to the selected pane or sidebar; losing its target ends Resize.
+belongs to the selected pane, utility or sidebar. Losing its target ends
+Resize. On the utility frame use `r` then `h/l` or, when stacked, `k/j`.
+Ctrl+Space finishes resizing. Inside PRs, `r` keeps its Review action.
 Ctrl+U/D scroll the selected terminal or utility, never the terminal behind
 a list. Unbinding `r` disables Resize without enabling a rename fallback.
 From the terminal's right edge use `l` to reach the open utility, or `j` when the main layout stacks
@@ -425,15 +427,16 @@ The comment popup keeps the selected lines marked behind the draft.
 Press `r` or click **Review** to edit all local comments or send them together.
 Choose an installed agent in a new tab, the visible idle agent beside the
 utility, or a confirmed GitHub review. Agent handoffs keep the drafts.
-In Browser, press `e` to edit the address, just as in Spaces. Enter
+Opening Browser starts its own address bar immediately. Enter
 `example.com` or `localhost:3000` and press Enter. On Linux X11 the page
 opens inside Herdr with the configured browser's current profile. No
 extension or debugging approval is needed. Ctrl+Space returns to Whistle.
-Press `e` again to select the browser's own address bar. Each local space
+Press `e` to select the browser's own address bar. Each local space
 keeps its tabs when you switch utilities or spaces. Done closes the
 view. The browser manages its site data across restarts.
 
-Use **⋯** by the initial address to choose an installed browser or profile.
+Use **Settings** below the page to choose an installed browser or profile
+without closing any tabs. When closed, use **⋯** by the address field.
 **Open links in Herdr** routes HTTP(S) links from views and terminals to
 this panel after custom handlers pass. It defaults to off. Both choices
 persist in `shared("browser")` across local spaces and restarts.
@@ -925,7 +928,10 @@ The main ones:
 - Agents: `agent.next`, `agent.prev`, `agent.select {index}`, `agent.focus {terminal}`, `agent.rename {terminal, name?}`.
 - Use `layout.toggle {id}`, `layout.show {id}`, `layout.hide {id}`,
   `layout.resize {id, px | weight}` and `layout.select {stack, child}`
-  to change the current workspace. `layout.set {layout}` applies supported
+  to change the current workspace. `layout.resize-panel {id, direction, px?}`
+  moves the visible utility's divider, for example
+  `run("layout.resize-panel", { id: "tasks", direction: "left", px: 24 })`.
+  Use up or down for a stacked utility. `layout.set {layout}` applies supported
   click state. `layout.reset` restores the main layout and clears its clicks.
 - App: `app.history` (recent management actions), `app.undo {entry?, confirmed?}` (latest available by default, interactive only; never restores a killed process).
   `app.recently_closed` opens Recently Closed (also Tab in Recent actions).
@@ -936,7 +942,7 @@ The main ones:
   conversation picker. The person chooses the conversation; never guess an ID.
 - `mod.clone {name, as?}` creates a personal copy. `mod.open {name}` opens or closes
   an overlay. `overlay.close {id?}` dismisses it.
-- `browser.open` focuses the browser in a visible local
+- `browser.open` starts or focuses the browser in a visible local
   Browser utility. Interactive only. It accepts no address or other arguments.
 - `app.help` toggles the keys dialog. `app.settings {section?}` opens Settings.
   The sections are `alerts` and `machines`. `app.welcome` replays the introduction.

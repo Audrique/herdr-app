@@ -255,16 +255,23 @@ function guide(
   const resize = group(
     model.resize?.kind === "sidebar"
       ? "Resize · Sidebar"
-      : model.resize
-        ? "Resize · Panes"
-        : "Resize · Panes and sidebar",
+      : model.resize?.kind === "panel"
+        ? "Resize · Utility"
+        : model.resize
+          ? "Resize · Panes"
+          : "Resize · Panes, utilities and sidebar",
     resizing,
   );
-  resize(resizeKeys(config, "left", "right").join(" / "), "Move a vertical divider or resize the sidebar");
+  resize(resizeKeys(config, "left", "right").join(" / "), "Move a vertical divider (pane, utility or sidebar)");
   if (!model.resize || resizeDirections[model.resize.kind].includes("down")) {
-    resize(resizeKeys(config, "down", "up").join(" / "), "Move a horizontal pane divider");
+    resize(resizeKeys(config, "down", "up").join(" / "), "Move a horizontal divider (pane or stacked utility)");
   }
-  resize(own("type"), "Resume typing in the terminal");
+  if (world.desktop) {
+    resize(world.desktop.entry, "Finish resizing");
+  }
+  if (model.resize?.kind !== "panel") {
+    resize(own("type"), "Resume typing in the terminal");
+  }
 
   const dialog = group("Dialogs · Whistle");
   const aliases = world.desktop?.dialog;
@@ -319,7 +326,7 @@ function guide(
           Number(binding.args.pages) < 0 ? "Page up in a terminal or utility" : "Page down in a terminal or utility",
         );
       } else if (binding.run.startsWith("whistle.resize")) {
-        resize(shortcut, "Enter Resize on a pane or sidebar");
+        resize(shortcut, "Enter Resize on a pane, utility or sidebar");
       } else if (binding.run === "terminal.search") {
         pane(shortcut, binding.label);
       } else if (binding.run === "terminal.scroll") {

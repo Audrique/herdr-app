@@ -154,6 +154,13 @@ export function navigationKeys(config: Config, field: Field, world: World, visua
   const left = primary("left"),
     right = primary("right");
   return {
+    resize:
+      config.bindings.normal.resize
+        .filter((key) => {
+          const binding = config.map[key];
+          return binding && !isGroup(binding) && binding.run.startsWith("whistle.resize");
+        })
+        .map(keyLabel)[0] ?? "",
     resizePane: resize(...resizeDirections.pane),
     resizeSidebar: resize(...resizeDirections.sidebar),
     panes:

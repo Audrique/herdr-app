@@ -501,7 +501,13 @@ impl Browser {
             match action {
                 CLOSE => PostQuitMessage(0),
                 FAILED => PostQuitMessage(1),
-                RELEASE => self.release(),
+                RELEASE if self.owns_focus() => {
+                    let mut out = std::io::stdout().lock();
+                    let _ = out.write_all(b"~");
+                    let _ = out.flush();
+                    drop(out);
+                    self.release();
+                }
                 ADDRESS if self.foreground() => self.toolbar.edit(),
                 BACK => {
                     let _ = web.GoBack();

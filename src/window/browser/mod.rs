@@ -1,4 +1,4 @@
-//! The Browser utility edits the initial address and preferences. Only the
+//! The Browser utility owns preferences and explicit activation. Only the
 //! window knows the parent surface, clipping and overlay lifecycle. Keep all
 //! subsequent native input, browser navigation and site data behind it.
 
@@ -33,7 +33,6 @@ enum Event {
     Close,
     #[cfg(target_os = "linux")]
     LinkFailed,
-    #[cfg(target_os = "macos")]
     Release,
     #[cfg(any(target_os = "linux", windows))]
     Failed(&'static str),
@@ -73,7 +72,66 @@ impl Session {
         #[cfg(not(target_os = "linux"))]
         let footer = "Herdr profile · Ctrl+Space to leave";
         let covered = app.overlays.iter().any(|o| o.kind != OverlayKind::Toast);
-        div()
+        let button = |label: &'static str| {
+            div()
+                .id(label)
+                .flex_none()
+                .cursor_pointer()
+                .px(settings::z(8.))
+                .py(settings::z(3.))
+                .rounded(settings::z(5.))
+                .text_color(settings::color_or_literal("foreground"))
+                .hover(|style| style.bg(settings::color_or_literal("hover")))
+                .child(label)
+        };
+        let buttons = div().flex().flex_none();
+        #[cfg(target_os = "linux")]
+        let buttons = buttons.child(button("Settings").on_click(cx.listener(
+            |app, _, window, cx| {
+                // The dialog temporarily covers the native child. It never has
+                // to close the user's tabs to change a link preference.
+                app.open_overlay(
+                    mods::new_overlay_id(),
+                    serde_json::json!({
+                        "mod": "nix-browser", "kind": "dialog", "width": 440, "height": 320,
+                        "props": { "part": "settings" }
+                    }),
+                    window,
+                    cx,
+                );
+            },
+        )));
+        let buttons = buttons.child(button("Done").on_click(cx.listener(|app, _, window, cx| {
+            app.close_browser(window, cx);
+        })));
+        // A native child sits above GPUI. Reserve the same inset in every
+        // mode so focus changes don't move or resize the browser viewport.
+        let mut frame = div();
+        if let Some(style) = app.pane_style()
+            && let Some(border) = &style.border
+            && let Some(outline) = &style.selection_outline
+        {
+            let state = app.whistle_selection(outline).unwrap_or_default();
+            let color = if state["utilityInput"] == "browser" {
+                &outline.type_color
+            } else if state["field"] == "panel" || state["field"] == "browser" {
+                if state["resize"] == "panel" {
+                    outline
+                        .resize_color
+                        .as_ref()
+                        .unwrap_or(&outline.whistle_color)
+                } else {
+                    &outline.whistle_color
+                }
+            } else {
+                &border.color
+            };
+            frame = frame
+                .border(settings::z(border.width))
+                .border_color(settings::color_or_literal(color))
+                .rounded(settings::z(6.));
+        }
+        frame
             .size_full()
             .flex()
             .flex_col()
@@ -99,27 +157,27 @@ impl Session {
                     .border_t_1()
                     .border_color(settings::color_or_literal("border"))
                     .child(div().min_w_0().truncate().child(footer))
-                    .child(
-                        div()
-                            .id("browser-done")
-                            .flex_none()
-                            .cursor_pointer()
-                            .px(settings::z(8.))
-                            .py(settings::z(3.))
-                            .rounded(settings::z(5.))
-                            .text_color(settings::color_or_literal("foreground"))
-                            .hover(|style| style.bg(settings::color_or_literal("hover")))
-                            .on_click(cx.listener(|app, _, window, cx| {
-                                app.close_browser(window, cx);
-                            }))
-                            .child("Done"),
-                    ),
+                    .child(buttons),
             )
             .into_any_element()
     }
 }
 
 impl AppWindow {
+    // Whistle dismisses its non-interactive shortcut hints on the next
+    // paint. They can still be present when the final key opens Browser.
+    // The native surface itself stays hidden beneath every overlay.
+    fn browser_blocked(&self, window: &Window) -> bool {
+        !window.is_visible()
+            || self.overlays.iter().any(|o| {
+                o.kind != OverlayKind::Toast
+                    && !(o.kind == OverlayKind::Window
+                        && self.copies.get(&o.slot).is_some_and(|c| {
+                            c.inst.name == "nix-whistle-ui" && c.inst.props["part"] == "hints"
+                        }))
+            })
+    }
+
     fn browser_owner(&self) -> Option<Owner> {
         let space = self.model.active_space()?;
         let copy = self.copies.get("browser")?;
@@ -142,8 +200,7 @@ impl AppWindow {
     pub(super) fn edit_browser(&self, copy: u64, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(session) = self.browser.active()
             && session.owner.copy.id == copy
-            && window.is_visible()
-            && !self.overlays.iter().any(|o| o.kind != OverlayKind::Toast)
+            && !self.browser_blocked(window)
             && self.browser_owner().as_ref() == Some(&session.owner)
         {
             session.host.edit(window, cx);
@@ -159,7 +216,7 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !window.is_visible() || self.overlays.iter().any(|o| o.kind != OverlayKind::Toast) {
+        if self.browser_blocked(window) {
             return;
         }
         let Some(url) = navigation::address(&url, false) else {
@@ -207,10 +264,22 @@ impl AppWindow {
             session.host.navigate(&url);
             return;
         }
+        self.start_browser(owner, choice, Some(url), window, cx);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn start_browser(
+        &mut self,
+        owner: Owner,
+        choice: Value,
+        url: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if choice["browser"] == "webkit" {
             if let Err(message) = self.open_webview(owner, window, cx) {
                 self.command_error("Browser", message, window, cx);
-            } else if let Some(session) = self.browser.active() {
+            } else if let (Some(session), Some(url)) = (self.browser.active(), url) {
                 session.host.navigate(&url);
             }
             return;
@@ -228,21 +297,24 @@ impl AppWindow {
         cx.spawn_in(window, async move |this, cx| {
             let launch = job.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if !window.is_visible()
-                    || this.browser_owner().as_ref() != Some(&owner)
-                    || this.overlays.iter().any(|o| o.kind != OverlayKind::Toast)
-                {
+                if this.browser_blocked(window) || this.browser_owner().as_ref() != Some(&owner) {
                     return;
                 }
                 this.sync_browser();
                 if let Some(session) = this.browser.active() {
-                    session.host.navigate(&url);
+                    if let Some(url) = url {
+                        session.host.navigate(&url);
+                    }
                     return;
                 }
                 let (sender, events) = async_channel::unbounded();
                 match launch.and_then(|launch| Host::attach(&launch, sender, window)) {
                     Ok(host) => {
-                        host.navigate(&url);
+                        if let Some(url) = url {
+                            host.navigate(&url);
+                        } else {
+                            host.new_tab();
+                        }
                         this.mount_browser(owner, host, events, window, cx);
                     }
                     Err(message) => this.command_error("Browser", message, window, cx),
@@ -261,7 +333,7 @@ impl AppWindow {
         let owner = self
             .browser_owner()
             .ok_or("Open Browser in a local space first.")?;
-        if !window.is_visible() || self.overlays.iter().any(|o| o.kind != OverlayKind::Toast) {
+        if self.browser_blocked(window) {
             return Err("Return to the Browser panel first.");
         }
         if let Some(session) = self.browser.active() {
@@ -270,7 +342,8 @@ impl AppWindow {
         }
         #[cfg(target_os = "linux")]
         {
-            owner.copy.send("focus-address");
+            let choice = mods::shared("browser").unwrap_or_else(|| serde_json::json!({}));
+            self.start_browser(owner, choice, None, window, cx);
             Ok(())
         }
         #[cfg(not(target_os = "linux"))]

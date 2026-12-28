@@ -34,32 +34,26 @@ SH
   action space.new --name Browser --folder "$HOME" --argv "$(argv left "http://$tab_origin/navigation")" >/dev/null
   await test -f "$HOME/left.input"
   left=$(app status | jq -er .focused_pane)
-  key ctrl+space
-  await whistle_pane "$left"
-  key shift+u b
-  await shared_state '.whistle.field == "panel"'
-  shot address
-  key Return l Return j Return
-  await shared_state '.browser.links == true'
-  key Escape Escape
-  await shared_state '.whistle.field == "panel"'
-  key e
-  await shared_state '.whistle.utilityInput == "browser"'
-  text "$tab_origin/tab"
-  shot editing
-  key Return
+  # Start in terminal TYPE to exercise mouse activation and the explicit
+  # native handoff back to Whistle. Other spaces use the keyboard shortcut.
+  click 885 28
+  # Explicit activation itself must launch the configured profile.
   # A tiling window manager can briefly shrink the panel below its
   # minimum during launch. The new page should still receive focus.
   await test -f "$root/launching"
   resize 420 150
   resize 1280 800
   touch "$root/proceed"
-  # Only the still-open original tab can acknowledge the storage event.
-  await test -f shared-tab
   # Authenticate the focused Chrome window as a child of Herdr. The
   # ordinary Desktop capture intentionally cannot see this surface.
   await shared_state '.whistle.utilityInput == "browser"'
   input native-ready
+  # Type into the browser's own address bar without a prior Herdr edit.
+  input native-text "$tab_origin/tab"
+  input native-key Return
+  # Only the still-open original tab can acknowledge the storage event.
+  await test -f shared-tab
+  await utility_frame browser-typing type 368 722
   # Chrome's own tab strip and keyboard work within a single child.
   input native-key ctrl+t
   input native-text "$tab_origin/navigation"
@@ -71,12 +65,31 @@ SH
   input native-move 200 300
   input native-key ctrl+space
   await shared_state '.whistle.field == "browser"'
-  action layout.resize --id panel --px 540 >/dev/null
+  key r
+  await shared_state '.whistle.resize == "panel"'
+  key h h h h h h h
+  await utility_frame browser-wide resize 536 722
+  key ctrl+space
+  await shared_state '.whistle.field == "browser" and .whistle.resize == null'
+  await utility_frame browser-back whistle 536 722
   # A resize cannot steal focus. A click must pass through on the first try.
   click 1000 345
   input native-ready
   input native-key ctrl+space
   await shared_state '.whistle.field == "browser"'
+  # Changing routing with the browser open must leave its tabs alive.
+  click 1185 751
+  opened nix-browser
+  key Return
+  shot browser-choices
+  click 467 260 # Browser & profile back arrow
+  opened nix-browser
+  key j Return
+  await shared_state '.browser.links == true'
+  shot browser-link-settings
+  key Escape
+  closed
+  input browser-slots 1 0
   # A failed second launch must preserve the attached page and allow retry.
   touch "$root/reject"
   input ctrl-click 350 126
@@ -132,12 +145,10 @@ open_other_browser() {
   await whistle_pane "$(app status | jq -er .focused_pane)"
   input browser-slots 0 1
   key shift+u b
-  await shared_state '.whistle.field == "panel"'
-  key e
   await shared_state '.whistle.utilityInput == "browser"'
-  text "$tab_origin/navigation"
-  key Return
   input native-ready
+  input native-text "$tab_origin/navigation"
+  input native-key Return
   input native-pixel 5 400 d9d4f5
   input browser-slots 1 1
 }

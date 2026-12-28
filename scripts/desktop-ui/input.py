@@ -158,7 +158,15 @@ for line in sys.stdin:
             args[:2] = [point.x, point.y]
     elif d.get_input_focus().focus != window:
         sys.exit("Lost debug window focus")
-    if command in ("move", "click", "ctrl-click"):
+    if command == "drag":
+        move(*args[:2])
+        xtest.fake_input(d, X.ButtonPress, 1)
+        d.sync()
+        time.sleep(0.08)
+        move(*args[2:])
+        time.sleep(0.08)
+        xtest.fake_input(d, X.ButtonRelease, 1)
+    elif command in ("move", "click", "ctrl-click"):
         move(*args[:2])
         time.sleep(0.08)
         if command in ("click", "ctrl-click"):

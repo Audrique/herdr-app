@@ -256,7 +256,9 @@
               ],
               "divider": {
                 "width": 1,
-                "color": "border"
+                "color": "border",
+                "hover": "accent",
+                "active": "accent"
               }
             },
             {

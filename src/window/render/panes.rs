@@ -39,6 +39,22 @@ impl AppWindow {
         out
     }
 
+    pub(in crate::window) fn whistle_selection(
+        &self,
+        outline: &crate::layout::SelectionOutline,
+    ) -> Option<serde_json::Value> {
+        let anchor = outline.whistle_anchor.as_deref()?;
+        if !self.mod_block_shown(anchor) || self.copies.get(anchor)?.mount.is_err() {
+            return None;
+        }
+        mods::shared("whistle").filter(|state| {
+            state["v"] == 1
+                && state["enabled"] == true
+                && state["inert"].is_null()
+                && (state["mode"] == "whistle" || state["utilityInput"].is_string())
+        })
+    }
+
     pub(in crate::window) fn selection_outline<'a>(
         &self,
         block: &str,
@@ -50,16 +66,7 @@ impl AppWindow {
         // TYPE in a utility belongs to its editor, not to the underlying pane.
         // A saved publication can outlive its mod. Only use it when the layout
         // has a live anchor. A visual range must belong to the active tab.
-        let has_anchor = outline.whistle_anchor.as_deref().is_some_and(|id| {
-            self.mod_block_shown(id) && self.copies.get(id).is_some_and(|copy| copy.mount.is_ok())
-        });
-        if has_anchor
-            && let Some(mut state) = mods::shared("whistle")
-            && state["v"].as_u64() == Some(1)
-            && (state["mode"].as_str() == Some("whistle") || state["utilityInput"].is_string())
-            && state["enabled"].as_bool() == Some(true)
-            && state["inert"].is_null()
-        {
+        if let Some(mut state) = self.whistle_selection(outline) {
             if state["onTerminal"].as_bool() != Some(true) || state["field"].as_str() != Some(block)
             {
                 return None;

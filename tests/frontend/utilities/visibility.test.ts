@@ -268,6 +268,38 @@ for (const node of body.children) {
     expect(fieldAt(w.layout, "panel", [], w.shared)).toBeNull();
   });
 
+  test(`${id}: Resize follows the visible utility and leaves the terminal alone`, () => {
+    const w = world();
+    const stack = find(w.layout, "panel-body");
+    stack.active = id;
+    find(w.layout, "panel").hidden = false;
+    for (const field of ["panel", id]) {
+      const resize = step(normal(field), { key: "r" }, w);
+      if (field === "prs") {
+        expect(actions(resize)).toEqual(["prs.keynav-review"]);
+        continue;
+      }
+      expect(state(resize.model, w)).toMatchObject({ field, resize: "panel", onTerminal: false });
+      const tick = step(resize.model, { tick: true }, { ...w, paneNavigation: null });
+      expect(step(tick.model, { key: "h" }, w).effects).toContainEqual({
+        run: "layout.resize-panel",
+        args: { id, direction: "left", px: 24 },
+      });
+      const stacked = { ...w, paneNavigation: { pane: "p", panel: { adjacent: true, direction: "down" as const } } };
+      expect(actions(step(tick.model, { key: "k" }, stacked))).toEqual(["layout.resize-panel"]);
+      const done = step(tick.model, { command: "switch-mode" }, w);
+      expect(done.model.resize).toBeNull();
+      expect(done.model.field).toBe(field);
+      expect(actions(done)).toEqual([]);
+      expect(actions(step(tick.model, { key: "x" }, { ...w, focused: { ...w.focused, space: "other" } }))).toEqual([]);
+      stack.active = ids.find((other) => other !== id);
+      const lost = step(tick.model, { key: "h" }, w);
+      expect(lost.model.resize).toBeNull();
+      expect(actions(lost)).toEqual([]);
+      stack.active = id;
+    }
+  });
+
   test(`${id}: Enter selects in Normal; only subsequent keys drive the active view`, () => {
     const w = world();
     const panel = find(w.layout, "panel");
@@ -403,8 +435,8 @@ test("TYPE requires a real destination, never resets a displayed swap or escapes
   for (const field of ["utilities", "panel"]) {
     expect(type(field).model.mode).toBe("whistle");
     expect(actions(type(field))).toEqual([]);
-    expect(step(normal(field), { key: "r" }, w).model.resize).toBeNull();
   }
+  expect(step(normal("utilities"), { key: "r" }, w).model.resize).toBeNull();
 });
 
 test("the Spaces edit action edits the Browser address from the frame and inside the utility", () => {
@@ -429,6 +461,17 @@ test("the Spaces edit action edits the Browser address from the frame and inside
 
 // Native focus belongs in the private desktop suite. Feed Utility's focus commands here,
 // checking the public mode separately from the terminal gate.
+test("a mouse launch returns to Browser in Whistle only on explicit release", () => {
+  const w = world();
+  find(w.layout, "panel").hidden = false;
+  find(w.layout, "panel-body").active = "browser";
+  const typing = step(start(), { command: "utility-input:browser" }, w).model;
+  const leave = (command: string) => step(typing, { command }, w);
+  expect(state(leave("utility-blur:browser").model, w)).toMatchObject({ mode: "type", field: null });
+  expect(state(leave("utility-release:tasks").model, w).utilityInput).toBe("browser");
+  expect(state(leave("utility-release:browser").model, w)).toMatchObject({ mode: "whistle", field: "browser" });
+});
+
 test("Browser TYPE suspends navigation without arming terminal input; blur restores the body", () => {
   const w = world();
   const panel = find(w.layout, "panel");
@@ -525,7 +568,7 @@ test("the bar distinguishes panes, lists, utility frames and borrowed input", ()
   expect(barLabel("spaces", { project: "/project" })).toContain("v G x review 2 sessions");
   expect(barLabel("spaces", { project: "/project", foldedProjects: ["/project"] })).toBe("Tab expand · n new session");
   expect(barLabel("utilities")).toBe("h/l tools · Enter toggle");
-  expect(barLabel("panel")).toBe("Enter browse · x close · p return");
+  expect(barLabel("panel")).toBe("Enter browse · r resize · x close");
   const desktop = { ...desktopDefaults, cancel: "F5", entry: "Ctrl+G" };
   expect(barLabel("prs", { desktop }, { utilityInput: "prs" })).toContain("F5 or Ctrl+G to navigate");
 });

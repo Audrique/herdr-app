@@ -102,6 +102,7 @@ impl Host {
                 let event = match byte {
                     b'+' => Event::Focus(true),
                     b'-' => Event::Focus(false),
+                    b'~' => Event::Release,
                     #[cfg(target_os = "linux")]
                     b'!' => Event::LinkFailed,
                     _ => continue,
@@ -163,6 +164,11 @@ impl Host {
         if let Some(keys) = cx.try_global::<crate::keys::browser::BrowserKeys>() {
             let _ = self.tx.try_send(keys.message.clone());
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn new_tab(&self) {
+        let _ = self.tx.try_send("new\n".into());
     }
 
     #[cfg(target_os = "linux")]

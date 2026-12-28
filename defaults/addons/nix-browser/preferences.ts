@@ -1,6 +1,8 @@
 import type { Context, Element } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
-import type { Utility } from "./shared/desktop/utility.js";
+import type { DialogKeys } from "./shared/input/dialog-keys.js";
+import { dialogOutline } from "./shared/input/dialog-keys.js";
+import { dismiss } from "./shared/desktop/host-options.js";
 import { Scrollbar, ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { div } from "gpui-kit";
 import { shared, setShared } from "herdr";
@@ -37,6 +39,8 @@ function choice(item: unknown): item is Choice {
     (item.profile === undefined || typeof item.profile === "string")
   );
 }
+
+const mark = (el: Element, selected: boolean) => (selected ? dialogOutline(el.relative()) : el);
 
 function preference() {
   const saved = shared("browser");
@@ -169,7 +173,63 @@ export class Preferences {
     cx.notify();
   }
 
-  render(t: Theme, nav: Utility, selected: string, activate: (id: string, cx: Context) => void) {
+  dialog(t: Theme, keys: DialogKeys) {
+    const activate = (id: string, cx: Context) => {
+      keys.move(id, cx);
+      if (id === "profile") {
+        this.choose(cx);
+      } else {
+        this.toggle();
+      }
+    };
+    const root = v_flex().size_full().text_size(12).text_color(t.foreground);
+    const picker = this.picker;
+    if (!picker) {
+      root.child(
+        v_flex()
+          .px(16)
+          .pt(14)
+          .pb(6)
+          .gap(4)
+          .child(div().text_size(15).font_semibold().child("Browser settings"))
+          .child(div().text_color(t.muted).child("Your profile choice applies the next time you start Browser.")),
+      );
+    }
+    if (this.warning) {
+      root.child(div().px(16).py(7).text_color(t.ansi3).child(this.warning));
+    }
+    root.child(this.render(t, { mark }, keys.field, activate));
+    const body = picker
+      ? keys.popup(root, {
+          list: {
+            count: picker.items?.length ?? 0,
+            index: () => picker.at,
+            page: 5,
+            select: (at) => {
+              picker.at = at;
+              this.scroll.scroll_to_item(at);
+            },
+          },
+          activate: (at: number, cx: Context) => this.finish(picker, picker.items?.[at], cx),
+          cancel: (cx) => this.finish(picker, undefined, cx),
+        })
+      : keys.popup(root, { rows: [["profile"], ["links"]], activate, cancel: () => dismiss() });
+    return keys.frame(body, {
+      fill: true,
+      label: [
+        ["vertical", "Move"],
+        ["pick", "Select"],
+        ["cancel", "Close"],
+      ],
+    });
+  }
+
+  render(
+    t: Theme,
+    nav: { mark(el: Element, selected: boolean): Element },
+    selected: string,
+    activate: (id: string, cx: Context) => void,
+  ) {
     const saved = preference();
     const picker = this.picker;
     const row = (
