@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from Xlib import X, XK, display
+from Xlib import X, XK, display, error
 from Xlib.ext import xtest
 
 server_pid, app_pid = map(int, sys.argv[1:])
@@ -71,14 +71,33 @@ def stroke(chord):
         xtest.fake_input(d, X.KeyRelease, c)
 
 
-def browser_child():
-    # Only the app's directly owned child on this authenticated Xvfb.
+def browser_child(count=None):
+    # Only the app's own native view on this authenticated Xvfb.
     focused = d.get_input_focus().focus
     if focused in window.query_tree().children and focused.get_wm_name() == "Herdr Browser":
         pid = focused.get_full_property(pid_atom, X.AnyPropertyType)
         if pid:
             stat = Path(f"/proc/{pid.value[0]}/stat").read_text()
             if int(stat.rsplit(") ", 1)[1].split()[1]) == app_pid:
+                return focused
+    for slot in window.query_tree().children:
+        if slot.get_wm_name() != "Herdr Browser" or focused not in slot.query_tree().children:
+            continue
+        if count is not None:
+            try:
+                children = sum(1 for c in slot.query_tree().children if c.get_full_property(pid_atom, X.AnyPropertyType))
+            except error.BadWindow:
+                return
+            if children != count:
+                return
+        pid = focused.get_full_property(pid_atom, X.AnyPropertyType)
+        if pid:
+            config = os.environ["XDG_CONFIG_HOME"]
+            if not config.startswith("/var/tmp/herdr-app-"):
+                return
+            args = Path(f"/proc/{pid.value[0]}/cmdline").read_bytes().split(b"\0")
+            if any(os.fsencode("--user-data-dir=" + config + "/" + profile) in args
+                   for profile in ("google-chrome", "cold-profile")):
                 return focused
 
 
@@ -93,7 +112,8 @@ for line in sys.stdin:
     if command.startswith("native-"):
         command = command.removeprefix("native-")
         deadline = time.monotonic() + 15
-        while not (child := browser_child()):
+        count = int(value) if command == "ready" and value else None
+        while not (child := browser_child(count)):
             if command != "ready" or time.monotonic() >= deadline:
                 sys.exit("Expected focused native browser child")
             time.sleep(0.1)

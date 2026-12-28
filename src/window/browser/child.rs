@@ -1,5 +1,6 @@
 //! Both child processes own their native event loop and keyboard input.
-//! IPC carries placement, focus, Linux toolbar shortcuts and exit status.
+//! IPC carries placement, focus, fixed Linux actions and exit status. Only
+//! a validated user navigation may supply an initial or routed URL.
 //! EOF closes the view.
 
 use super::Event;
@@ -13,6 +14,7 @@ use gpui::*;
 use std::cell::RefCell;
 use std::io::{BufReader, Read, Write};
 use std::rc::Rc;
+#[cfg(target_os = "linux")]
 use std::sync::mpsc;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -36,7 +38,9 @@ impl Rect {
 
 #[derive(Clone)]
 pub(super) struct Host {
-    tx: mpsc::Sender<String>,
+    tx: async_channel::Sender<String>,
+    #[cfg(target_os = "linux")]
+    finished: Rc<mpsc::Receiver<()>>,
     last: Rc<RefCell<Option<Rect>>>,
 }
 
@@ -49,9 +53,9 @@ impl Host {
         _: &mut Context<AppWindow>,
     ) -> Result<Self, &'static str> {
         #[cfg(target_os = "linux")]
-        let mut child = platform::spawn(window, home, external)?;
+        let child = platform::spawn(window, home, external)?;
         #[cfg(windows)]
-        let mut child = {
+        let child = {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
             let Some(RawWindowHandle::Win32(handle)) = HasWindowHandle::window_handle(window)
                 .ok()
@@ -61,12 +65,30 @@ impl Host {
             };
             platform::spawn(handle.hwnd.get(), home, external)?
         };
+        Ok(Self::from_child(child, events))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn attach(
+        launch: &crate::workspace::browser::Launch,
+        events: async_channel::Sender<Event>,
+        window: &Window,
+    ) -> Result<Self, &'static str> {
+        let config = serde_json::to_string(launch).map_err(|_| "Invalid browser path.")?;
+        let host = Self::from_child(platform::panel(window)?, events);
+        let _ = host.tx.try_send(format!("{config}\n"));
+        Ok(host)
+    }
+
+    fn from_child(mut child: std::process::Child, events: async_channel::Sender<Event>) -> Self {
         let mut input = child.stdin.take().unwrap();
         let output = child.stdout.take().unwrap();
         // Keep a stalled browser off the render thread.
-        let (tx, rx) = mpsc::channel::<String>();
+        let (tx, rx) = async_channel::unbounded::<String>();
+        #[cfg(target_os = "linux")]
+        let (done, finished) = mpsc::channel();
         std::thread::spawn(move || {
-            for message in rx {
+            while let Ok(message) = rx.recv_blocking() {
                 if input.write_all(message.as_bytes()).is_err() {
                     break;
                 }
@@ -74,12 +96,14 @@ impl Host {
         });
         std::thread::spawn(move || {
             for byte in BufReader::new(output).bytes().map_while(Result::ok) {
-                let focus = match byte {
-                    b'+' => true,
-                    b'-' => false,
+                let event = match byte {
+                    b'+' => Event::Focus(true),
+                    b'-' => Event::Focus(false),
+                    #[cfg(target_os = "linux")]
+                    b'!' => Event::LinkFailed,
                     _ => continue,
                 };
-                if events.try_send(Event::Focus(focus)).is_err() {
+                if events.try_send(event).is_err() {
                     break;
                 }
             }
@@ -89,29 +113,65 @@ impl Host {
                 Some(3) => Event::Failed("The dedicated browser profile is busy or unavailable."),
                 #[cfg(target_os = "linux")]
                 Some(4) => Event::Failed("WebKit sandbox unavailable. Keep sandboxing enabled."),
+                #[cfg(target_os = "linux")]
+                Some(5) => Event::Failed(
+                    "Cannot embed this browser. Check that it runs on the same X11 display or choose another profile.",
+                ),
+                #[cfg(target_os = "linux")]
+                Some(6) => Event::Failed(
+                    "Install python-xlib for the X11 browser panel. See Browser setup.",
+                ),
                 _ => Event::Failed(platform::FAILED),
             };
+            #[cfg(target_os = "linux")]
+            let _ = done.send(());
             let _ = events.try_send(event);
         });
-        Ok(Self {
+        Self {
             tx,
+            #[cfg(target_os = "linux")]
+            finished: Rc::new(finished),
             last: Rc::default(),
-        })
+        }
+    }
+
+    pub(super) fn close(&self) {
+        // A canvas from the last rendered frame may still own a sender.
+        self.tx.close();
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn shutdown(&self) {
+        self.close();
+        // Let the browser close normally before GPUI destroys its X11
+        // parent. Only window teardown waits for the helper.
+        let _ = self
+            .finished
+            .recv_timeout(std::time::Duration::from_millis(1500));
     }
 
     #[cfg(target_os = "linux")]
     pub(super) fn set_keys(&self, cx: &App) {
         if let Some(keys) = cx.try_global::<crate::keys::browser::BrowserKeys>() {
-            let _ = self.tx.send(keys.message.clone());
+            let _ = self.tx.try_send(keys.message.clone());
         }
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) fn navigate(&self, url: &str) {
+        let _ = self.tx.try_send(format!("open {url}\n"));
+    }
+
+    pub(super) fn edit(&self, _: &mut Window, _: &mut Context<AppWindow>) {
+        let _ = self.tx.try_send("edit\n".into());
+    }
+
     pub(super) fn focus(&self, _: &mut Window, _: &mut Context<AppWindow>) {
-        let _ = self.tx.send("focus\n".into());
+        let _ = self.tx.try_send("focus\n".into());
     }
 
     pub(super) fn blur(&self) {
-        let _ = self.tx.send("blur\n".into());
+        let _ = self.tx.try_send("blur\n".into());
     }
 
     fn place(&self, rect: Option<Rect>) {
@@ -122,7 +182,7 @@ impl Host {
             Some(Rect(x, y, w, h)) => format!("{x} {y} {w} {h}\n"),
             None => "hide\n".into(),
         };
-        let _ = self.tx.send(message);
+        let _ = self.tx.try_send(message);
     }
 
     pub(super) fn surface(&self, covered: bool) -> AnyElement {
@@ -171,9 +231,11 @@ mod tests {
     use gpui::{Bounds, point, px, size};
     #[test]
     fn helper_receives_only_changed_geometry_and_focus_until_teardown() {
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = async_channel::unbounded();
         let host = super::Host {
             tx,
+            #[cfg(target_os = "linux")]
+            finished: std::rc::Rc::new(std::sync::mpsc::channel().1),
             last: Default::default(),
         };
         let rect = Some(Rect(8, 24, 360, 480));
@@ -182,9 +244,12 @@ mod tests {
         host.blur();
         host.place(None);
         host.place(None);
-        drop(host);
+        let painter = host.clone();
+        host.close();
+        painter.blur();
+        assert!(rx.is_closed());
         assert_eq!(
-            rx.into_iter().collect::<Vec<_>>(),
+            std::iter::from_fn(|| rx.try_recv().ok()).collect::<Vec<_>>(),
             ["8 24 360 480\n", "blur\n", "hide\n"]
         );
     }

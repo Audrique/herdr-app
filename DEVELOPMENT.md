@@ -113,8 +113,8 @@ investigate a reported import path.
   declarations without DOM or Node globals. It skips checking declaration
   internals. The [API lock tests](scripts/api/compatibility.test.ts) separately check
   public compatibility against the released declarations.
-- Browser and automation helpers use `.mts` and a [Node project](tsconfig.browser.json).
-  Desktop launches the emitted `preview.mjs` and `artifacts.mjs` with Node 22+.
+- The automation helper uses `.mts` and a [Node project](tsconfig.node.json).
+  Desktop launches the emitted `artifacts.mjs` with Node 22+.
   Keep Bun-only APIs in the [tools project](tsconfig.tools.json).
 
 ### JavaScript at runtime
@@ -174,10 +174,8 @@ In `nix develop .#ui`, run the suites that cover the change.
 ```sh
 just test-ui                              # rebuild and run the default suites
 just test-ui --browser-launcher           # add-on upgrade, synthetic profiles, terminal links and restart
-just test-ui --browser-tab                # optional: two real Chrome tabs sharing a disposable profile
-just test-ui --browser                    # optional: Bun, Node 22+, sandboxed google-chrome, fake approval peer
+just test-ui --browser-tab                # optional: real Chrome inside Herdr, a disposable X11 profile and form input
 just test-ui --native-browser             # optional: WebKitGTK, synthetic form, restart, clear and stub external browser
-HERDR_BROWSER_SMOKE=1 bun test tests/frontend/utilities/browser/  # optional: openssl + headless scratch profiles only
 just test-ui --first-session              # Welcome through the first split
 just test-ui --automations                 # fixture agent, fake gh, restart and catch-up
 just test-ui --artifacts                   # per-task and global Briefs with keyboard and pointer input
@@ -201,6 +199,13 @@ hooks in a temporary Git repository.
 The [session setup checks](scripts/desktop-ui/workspaces/session-setup.sh) use real
 `/bin/sh`; the [worktree check](scripts/desktop-ui/workspaces/spaces.sh) uses a private
 stand-in for `direnv`, never a real `.envrc` approval.
+
+For `--browser-tab` (also `--browser`), use Google Chrome and the
+[Linux X11 runtime](docs/browser.md#linux-x11). The driver starts Chrome
+on its authenticated private Xvfb with a disposable profile. A loopback
+page in the original window must see the embedded tab's storage event.
+The driver also verifies the native window's ancestry and profile before
+typing. Never redirect this scenario to a real browser or display.
 
 For `--native-browser`, follow the [WebKitGTK setup](docs/browser.md#linux-x11).
 Keep WebKit's sandbox on. The driver puts only this suite's runtime

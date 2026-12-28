@@ -1,4 +1,4 @@
-"""Synthetic site for the WebKit panel and regular Chrome tab tests on loopback."""
+"""Synthetic site for the WebKit and embedded browser tests on loopback."""
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -15,7 +15,7 @@ class Fixture(BaseHTTPRequestHandler):
 
     def do_GET(self):
         session = "fixture=alive" in self.headers.get("Cookie", "")
-        if self.path == "/":
+        if self.path in ("/", "/form"):
             self.page("""<body>
                 <form method=post><input type=password name=field autofocus style="width:90%;height:100px"></form>
                 <script>
@@ -25,6 +25,7 @@ class Fixture(BaseHTTPRequestHandler):
                   function markFocus() {
                     const ready = document.hasFocus() && document.activeElement === field
                     document.body.style.background = !ready ? '#dbd8ee' : clicked ? '#bfdee9' : '#bddaff'
+                    if (ready && location.pathname === '/form') fetch('/focused')
                   }
                   field.addEventListener('click', () => { clicked = true; markFocus() })
                   for (const event of ['focus', 'blur', 'focusin', 'focusout'])
@@ -42,9 +43,9 @@ class Fixture(BaseHTTPRequestHandler):
         elif self.path == "/tab" and session:
             self.page("""<title>Profile check</title>
                 <style>
-                  body { font: 18px system-ui; margin: 12vh auto; max-width: 32em; color: #172e43 }
-                  p { border-bottom: 1px solid #dfe5eb; padding: 1em 0 }
-                  strong { float: right; color: #0a7650 }
+                  body { font: 16px system-ui; padding: 0 20px; margin: 12vh auto; max-width: 30em; color: #172e43 }
+                  p { display: flex; justify-content: space-between; gap: .75em; border-bottom: 1px solid #dfe5eb; padding: 1em 0 }
+                  strong { color: #0a7650 }
                 </style>
                 <small>Herdr browser test on localhost</small>
                 <h1>Profile check</h1>
@@ -66,7 +67,7 @@ class Fixture(BaseHTTPRequestHandler):
             self.page("""<script>if(localStorage.getItem('test')===null) fetch('/cleared')</script>""")
         else:
             self.page("Done")
-            if self.path in ("/ready", "/shared-tab") and session:
+            if self.path in ("/ready", "/shared-tab", "/focused") and session:
                 Path(self.path[1:]).touch()
             if self.path == "/restored" and session:
                 Path("restored").touch()

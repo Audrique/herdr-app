@@ -16,10 +16,11 @@ test_native_browser() {
   await whistle_pane "$left"
   key shift+u b
   await shared_state '.whistle.field == "panel"'
-  key l Return
-  await shared_state '.whistle.field == "browser"'
   if action browser.open >/dev/null 2>&1; then fail 'Control commands must not open the profile.'; fi
-  key shift+g k Return
+  key e
+  await shared_state '.whistle.utilityInput == "browser"'
+  text "$url/"
+  key Return
   input native-ready
   # The WebKit process is already open. Change its toolbar and native
   # entry keys without closing the browser or raising a new window.
@@ -78,11 +79,11 @@ TOML
   start_input
   key ctrl+space
   await whistle_pane "$left"
-  click 1090 343
+  click 1090 67
+  await shared_state '.whistle.utilityInput == "browser"'
+  text "$url/next"
+  key Return
   input native-ready
-  input native-key ctrl+l
-  input native-text "$url/next"
-  input native-key Return
   await test -f restored
   input native-pixel 180 360 bddac0
   input native-key ctrl+l

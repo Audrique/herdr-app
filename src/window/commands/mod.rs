@@ -126,7 +126,7 @@ impl AppWindow {
         }
         if name == "browser.open" {
             if !person {
-                return json!({"error":"Open the persistent browser from the Browser panel."});
+                return json!({"error":"Use the Browser panel to open a page."});
             }
             #[cfg(any(target_os = "linux", target_os = "macos", windows))]
             return match self.open_browser(window, cx) {
@@ -134,7 +134,7 @@ impl AppWindow {
                 Err(error) => json!({"error":error}),
             };
             #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-            return json!({"error":"The persistent browser needs Linux X11, macOS or Windows."});
+            return json!({"error":"Browser needs Linux X11, macOS or Windows."});
         }
         if person && name.ends_with(".rename") && args.get("name").is_none_or(Value::is_null) {
             self.ask_name(name, args, window, cx);

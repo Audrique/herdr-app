@@ -102,6 +102,8 @@ const agentRow =
     row && { keynav: `${action}:${encodeURIComponent(row)}` };
 const closeTool = ({ id, space }: Target) =>
   id && run(`sheet-tabs.close-utility:${id}:${encodeURIComponent(space ?? "")}`);
+const editAddress = ({ id, space }: Target) =>
+  id === "browser" && space && run(`nix-browser.edit:${encodeURIComponent(space)}`);
 
 function fold(expand: boolean): Handler {
   return ({ kind, id }, world) => {
@@ -175,12 +177,14 @@ const strip = whistle("horizontal", {
 });
 
 const frame = whistle("spatial", {
+  edit: editAddress,
   pick: ({ id }) => ({ focus: id }),
   cancel: () => ({ terminal: true }),
   close: closeTool,
 });
 
 const contents = whistle("vertical", {
+  edit: editAddress,
   pick: () => ({ keynav: "pick" }),
   cancel: () => ({ keynav: "cancel" }),
   close: closeTool,

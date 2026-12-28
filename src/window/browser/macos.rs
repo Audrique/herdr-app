@@ -16,6 +16,7 @@ unsafe extern "C" {
         token: *const c_void,
         notify: extern "C" fn(*const c_void, u8),
     ) -> *mut c_void;
+    fn herdr_browser_edit(view: *mut c_void);
     fn herdr_browser_release(view: *mut c_void);
 }
 
@@ -97,6 +98,12 @@ impl Host {
 
     pub(super) fn focus(&self, window: &mut Window, cx: &mut Context<AppWindow>) {
         self.view.focus_handle(cx).focus(window, cx);
+    }
+
+    pub(super) fn edit(&self, window: &mut Window, cx: &mut Context<AppWindow>) {
+        self.focus(window, cx);
+        // SAFETY: Host retains the native view and runs on the AppKit thread.
+        unsafe { herdr_browser_edit(self.native.as_ptr()) };
     }
 
     pub(super) fn surface(&self, _: bool) -> AnyElement {

@@ -1,4 +1,4 @@
-"""Embedded Linux browser host. The only IPC is stdin (geometry/focus/shortcuts)
+"""WebKit browser host. The only IPC is stdin (geometry/focus/shortcuts/navigation)
 and a one-byte focus notification. No debugger, DOM bridge or input relay.
 """
 
@@ -376,6 +376,14 @@ class Browser:
                 self.blur()
             elif line.startswith(b"keys "):
                 self.set_shortcuts(json.loads(line[5:]))
+            elif line == b"edit":
+                self.select_address()
+                self.take_keyboard()
+            elif line.startswith(b"open ") and not self.clearing:
+                target = web_url(line[5:].decode())
+                if target:
+                    self.address.set_text(target)
+                    self.navigate(None)
             elif line == b"focus":
                 if self.display.get_input_focus().focus == self.parent:
                     self.take_keyboard()
@@ -398,7 +406,8 @@ class Browser:
                 self.display.sync()
                 if self.first:
                     self.first = False
-                    self.select_address()
+                    if not self.address.get_text():
+                        self.select_address()
                     if self.display.get_input_focus().focus == self.parent:
                         self.take_keyboard()
         return True

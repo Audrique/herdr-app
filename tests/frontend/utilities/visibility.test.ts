@@ -407,6 +407,26 @@ test("TYPE requires a real destination, never resets a displayed swap or escapes
   }
 });
 
+test("the Spaces edit action edits the Browser address from the frame and inside the utility", () => {
+  const w = world();
+  find(w.layout, "panel").hidden = false;
+  find(w.layout, "panel-body").active = "browser";
+  const frame = step(normal("panel"), { tick: true }, w).model;
+  const content = step(frame, { key: "enter" }, w).model;
+  for (const model of [frame, content]) {
+    expect(actions(step(model, { key: "e" }, w))).toEqual(["nix-browser.edit:s"]);
+    expect(state(model, w).navigation?.edit).toBe("e");
+  }
+  const bindings = JSON.stringify({ actions: { edit: ["E"] } });
+  const changed = { ...w, configFiles: { defaults: mappings, user: null, bindings } };
+  const remapped = step(frame, { tick: true }, changed).model;
+  expect(actions(step(remapped, { key: "E" }, changed))).toEqual(["nix-browser.edit:s"]);
+  expect(actions(step(remapped, { key: "e" }, changed))).toEqual([]);
+  find(w.layout, "panel-body").active = "tasks";
+  expect(actions(step(frame, { key: "e" }, w))).toEqual([]);
+  expect(state(frame, w).navigation?.edit).toBe("");
+});
+
 // Native focus belongs in the private desktop suite. Feed Utility's focus commands here,
 // checking the public mode separately from the terminal gate.
 test("Browser TYPE suspends navigation without arming terminal input; blur restores the body", () => {

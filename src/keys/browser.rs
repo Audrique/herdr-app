@@ -1,4 +1,4 @@
-//! The Linux WebKit child owns its own keyboard. Pass only the shortcuts
+//! The Linux browser child owns its own keyboard. Pass only the shortcuts
 //! for its fixed toolbar actions, never personal commands or editor content.
 use super::Listing;
 use super::client::{Client, stroke};
@@ -138,10 +138,9 @@ impl BrowserKeys {
                 listing.push(("browser".into(), key, format!("browser.{name}")));
             }
         }
-        let footer = labels.first().map_or_else(
-            || "Herdr profile".into(),
-            |key| format!("Herdr profile · {key} to leave"),
-        );
+        let footer = labels
+            .first()
+            .map_or_else(|| "Browser".into(), |key| format!("{key} to leave"));
         Ok(Self {
             message: format!("keys {}\n", serde_json::to_string(&payload).unwrap()),
             footer,
@@ -169,7 +168,7 @@ mod tests {
             ("global".into(), "ctrl-1".into(), "send:personal".into()),
         ];
         let keys = compile(text, &mut listing).unwrap();
-        assert_eq!(keys.footer, "Herdr profile · Ctrl+G to leave");
+        assert_eq!(keys.footer, "Ctrl+G to leave");
         assert!(!keys.message.contains("personal"));
         assert!(!keys.message.contains("ctrl-1"));
         assert_eq!(keys.message.lines().count(), 1);

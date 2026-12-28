@@ -79,21 +79,33 @@ The app exposes a local control socket in its home so agents can inspect and dri
 Treat access to that home as access to the window and its commands.
 Remote connections use SSH through the core.
 
-## Regular browser on Linux
+## Browser profiles on Linux X11
 
-**Open** in the [launcher](browser.md#use-your-regular-browser-on-linux)
-uses your existing browser profile, including its signed-in accounts.
-Herdr reads Chromium profile names and directory IDs locally. It saves
-the browser and profile selection and optional link preference in
-`shared.json`. Enabling **Open Herdr links here** sends web links from
-views and terminals to that profile. Web addresses, including query
-strings and fragments, are passed as process arguments. The launcher
-uses no debugging connection. A separate external profile stores its
-browser data under `data/browser/` in the app home. Treat it as sensitive.
+The [Browser panel](browser.md#profiles-and-links) uses your configured
+browser, including its extensions and signed-in accounts. The panel
+is part of your ordinary browser session. For isolated storage choose
+**Separate Herdr profile** or WebKit. Protect the separate profile under
+`data/browser/` in the app home as you would your ordinary profile.
+
+Herdr reads Chromium profile names and directory IDs locally. It stores
+the profile choice and link preference in `shared.json`. Turning on
+**Open links in Herdr** sends web links from terminals and views to this
+profile. The initial address is visible in the Herdr input until submitted.
+Once attached, the browser owns the page, address bar and form input.
+Desktop screenshots and other X11 clients can still see the browser.
+
+A one-use page on the local loopback interface identifies a newly created
+browser window. Herdr checks that the window belongs to the current user
+and is inside the panel before the page redirects to your destination.
+The start page has a random path and disables caching and referrers.
+The destination isn't a process argument. No debugging connection,
+extension or screen capture is required. The retired `browser_use_chrome`
+setting has no effect. If you enabled remote debugging for the previous
+preview, this feature no longer needs it.
 
 ## Persistent browser
 
-The [native browser](browser.md) uses sandboxed WebKit or WebView2 with a
+The [built-in web views](browser.md#setup) use sandboxed WebKit or WebView2 with a
 dedicated profile for each app home. Its cookies, cache and website storage are
 sensitive. A persistent cookie can keep a site signed in until it expires,
 the site revokes it or you clear data. Sites decide how to use their storage.
@@ -113,33 +125,10 @@ untrusted code away from the session and profile. Clipboard contents you
 copy yourself can also be available to other programs.
 
 This mode makes ordinary web requests, including to local network services.
-Use temporary previews for untrusted development sites. Opening externally
+Use a separate profile for untrusted development sites. Opening externally
 passes the current full URL to another application, including query strings
 and fragments. It can appear in process arguments or browser history.
 Use that button only for addresses you're willing to share with that app.
-
-## Connecting your own Chrome
-
-The Linux **Preview** action uses a disposable profile by default. With `"browser_use_chrome": true` in
-[`settings.json`](desktop.md#main-view), approving a connection
-allows browser-wide debugging. The shipped helper requests a new tab, sends
-page and input commands only there, and asks Chrome to close just that tab
-on disconnect. It doesn't enumerate tabs, import cookies or save permission
-tokens. The permission itself is broader. Only approve a connection you just
-requested. Disable remote debugging in Chrome when not needed.
-
-The connected tab can navigate between HTTPS websites without a site list.
-It isn't a network sandbox. Frames, subresources, pop-ups, downloads,
-history, extensions and sign-ins use your
-normal Chrome settings. New tabs opened by websites aren't managed by Herdr.
-A lost connection or crash can leave a tab open. Check Chrome if this happens.
-
-The live helper uses a private Linux tmpfs directory under `/dev/shm` for
-URLs, input and the last six JPEG frames. The app home contains a temporary
-link to that directory. Normal shutdown removes both; a forced kill can leave
-them behind. This isn't secure erasure: tmpfs can swap, decoded images can
-remain in memory and other trusted programs, mods or window captures can see
-the page. Avoid entering secrets in a preview. Use Chrome itself for sign-in.
 
 ## Network access and upgrades
 

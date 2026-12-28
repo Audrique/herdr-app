@@ -50,9 +50,7 @@ function matches(item: Choice, selected: Choice) {
   return item.browser === selected.browser && item.profile === selected.profile;
 }
 
-const rows = ["address", "profile", "links", "persistent", "preview"];
-
-export class Launcher {
+export class Preferences {
   private readonly scroll = ScrollHandle.new();
   private readonly owner: () => string | undefined;
   private picker?: Picker;
@@ -69,7 +67,7 @@ export class Launcher {
     }
     const url = webAddress(value);
     if (url === undefined) {
-      this.warning = "Enter a web address without credentials, or leave it blank.";
+      this.warning = "Enter a web address without credentials.";
       return false;
     }
     this.warning = undefined;
@@ -131,8 +129,7 @@ export class Launcher {
     if (item) {
       setShared("browser", { ...item, links: preference().links });
     }
-    this.picker = undefined;
-    this.scroll.scroll_to_item(0);
+    this.dismiss();
     cx.notify();
   }
 
@@ -148,34 +145,28 @@ export class Launcher {
     setShared("browser", { ...current, links: !current.links });
   }
 
-  move(selected: string, key: string, cx: Context) {
+  dismiss() {
+    this.picker = undefined;
+    this.scroll.scroll_to_item(0);
+  }
+
+  move(key: string, cx: Context) {
     const picker = this.picker;
-    if (picker) {
-      if (key === "cancel") {
-        this.finish(picker, undefined, cx);
-      } else if (picker.items) {
-        if (key === "pick") {
-          this.finish(picker, picker.items[picker.at], cx);
-        } else {
-          const step = key === "page-up" ? -5 : key === "page-down" ? 5 : 0;
-          picker.at = listIndex(picker.at + step, key, picker.items.length);
-          this.scroll.scroll_to_item(picker.at);
-        }
+    if (!picker) {
+      return;
+    }
+    if (key === "cancel") {
+      this.finish(picker, undefined, cx);
+    } else if (picker.items) {
+      if (key === "pick") {
+        this.finish(picker, picker.items[picker.at], cx);
+      } else {
+        const step = key === "page-up" ? -5 : key === "page-down" ? 5 : 0;
+        picker.at = listIndex(picker.at + step, key, picker.items.length);
+        this.scroll.scroll_to_item(picker.at);
       }
-      return selected;
     }
-    if (key === "right" && selected === "address") {
-      return "go";
-    }
-    if (key === "left" && selected === "go") {
-      return "address";
-    }
-    const at = Math.max(0, rows.indexOf(selected));
-    const next = listIndex(at, key === "page-up" ? "first" : key === "page-down" ? "last" : key, rows.length);
-    // The address is outside the scrolling list. Two explanatory elements
-    // separate the profile and link controls from the in-panel options.
-    this.scroll.scroll_to_item(next >= 3 ? next + 1 : Math.max(0, next - 1));
-    return at === next && key !== "first" ? selected : rows[next];
+    cx.notify();
   }
 
   render(t: Theme, nav: Utility, selected: string, activate: (id: string, cx: Context) => void) {
@@ -244,22 +235,11 @@ export class Launcher {
         .child(
           option(
             "links",
-            "Open Herdr links here",
-            saved.links ? "Web links use this profile" : "Web links use the system default",
+            "Open links in Herdr",
+            saved.links ? "Open web links in this panel" : "Use the system browser for web links",
             saved.links ? "On" : "Off",
           ),
-        )
-        .child(
-          div()
-            .px(10)
-            .py(6)
-            .text_color(t.muted)
-            .whitespace_normal()
-            .child("Enter an address to open a regular tab in your browser. Leave it blank to open the browser."),
-        )
-        .child(div().mt(6).px(10).pt(10).border_t(1).border_color(t.border).text_color(t.dim).child("Inside Herdr"))
-        .child(option("persistent", "WebKit panel", "Separate Herdr profile · X11", "›"))
-        .child(option("preview", "Chrome preview", "Temporary or debugging session · 9 min", "›"));
+        );
     }
     const root: Element = v_flex().flex_1().min_h(0);
     if (picker) {

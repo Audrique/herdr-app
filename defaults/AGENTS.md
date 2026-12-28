@@ -425,42 +425,27 @@ The comment popup keeps the selected lines marked behind the draft.
 Press `r` or click **Review** to edit all local comments or send them together.
 Choose an installed agent in a new tab, the visible idle agent beside the
 utility, or a confirmed GitHub review. Agent handoffs keep the drafts.
-In `nix-browser` on Linux, Enter from the frame selects the address.
-Press `i`, type `example.com` and press Enter to open a regular tab with the
-existing profile. **Open** with a blank address launches the configured
-browser. **Change** pins a browser or profile. **Open Herdr links
-here** opts into routing HTTP(S) links from views and terminals to it
-after custom handlers pass. Both choices persist in `shared("browser")`
-across local spaces and restarts. No Chrome setup is needed.
+In Browser, press `e` to edit the address, just as in Spaces. Enter
+`example.com` or `localhost:3000` and press Enter. On Linux X11 the page
+opens inside Herdr with the configured browser's current profile. No
+extension or debugging approval is needed. Ctrl+Space returns to Whistle.
+Press `e` again to select the browser's own address bar. Done closes the
+view. The browser manages its site data across restarts.
 
-**WebKit panel** on Linux X11 and **Open persistent browser** on macOS 14+
-or Windows with WebView2 use a separate profile inside Herdr shared across local spaces.
-Only the person at the keyboard should interact with the native browser.
-Ctrl+Space returns to Whistle and Done closes the page. Linux reads
-`[browser]` shortcuts from the client file and inherits the active
-Whistle entry, dialog cancel and input submit keys. Cookies with
-lifetimes and site storage can survive restarts. Use **Clear** on Windows
-or the **⋯** menu on Linux and macOS to clear this profile after confirmation.
-The external button opens a page with the chosen browser's own profile.
-Native page content is absent from
-Herdr snapshots. Don't automate sign-in or inspect the profile files.
+Use **⋯** by the initial address to choose an installed browser or profile.
+**Open links in Herdr** routes HTTP(S) links from views and terminals to
+this panel after custom handlers pass. It defaults to off. Both choices
+persist in `shared("browser")` across local spaces and restarts.
+`browser_external` in `settings.json` selects a configured browser when
+no specific browser is pinned. The old `browser_use_chrome` flag is ignored.
 
-On Linux, select **Chrome preview** to use the in-panel preview address.
-Use `h/l` for controls, `j/k` for page/address. Enter or `i` on the address
-or page enters TYPE. Use Enter to activate buttons. Esc or Ctrl+Space
-returns to Browser navigation, where Ctrl+U/D scrolls the loaded page.
-The focused Preview page follows the client address, reload, back,
-forward, Whistle and cancel keys.
-By default Preview launches local `node` (22+) and `google-chrome` with a temporary profile.
-Preview images live in the disposable `.nix-browser-*` session folder, not `mods/`.
-Use `example.com` (HTTPS by default) or a trusted `localhost:3000`. Web and
-local sessions are separate. No credentials, agent endpoint or remote
-machines. Hiding Browser discards the session.
-Set `"browser_use_chrome": true` in `settings.json` to use your running Chrome for
-HTTPS previews. Enter or Preview requests access. In Chrome 144+ enable remote
-debugging at `chrome://inspect/#remote-debugging`. Only a person should
-approve the browser-wide access prompt. The live tab uses real profile
-state; × disconnects. Don't automate approval or sign-in.
+The optional Linux WebKit view, macOS 14+ WebKit and Windows WebView2 use
+a separate Herdr profile. Linux WebKit reads `[browser]` toolbar shortcuts
+from the client file. Its Clear action removes site data after confirmation.
+Only the person at the keyboard should interact with the browser. Native
+pages are absent from Herdr snapshots. Don't automate sign-in or inspect
+profile files.
+
 `sheet-pane` draws pane headers. There is no
 status row; the agent count sits in the Agents heading (with how many need
 you when agents are grouped by space), and pane headers
@@ -950,7 +935,7 @@ The main ones:
   conversation picker. The person chooses the conversation; never guess an ID.
 - `mod.clone {name, as?}` creates a personal copy. `mod.open {name}` opens or closes
   an overlay. `overlay.close {id?}` dismisses it.
-- `browser.open` opens or focuses the persistent browser in a visible local
+- `browser.open` focuses the browser in a visible local
   Browser utility. Interactive only. It accepts no address or other arguments.
 - `app.help` toggles the keys dialog. `app.settings {section?}` opens Settings.
   The sections are `alerts` and `machines`. `app.welcome` replays the introduction.
@@ -1088,13 +1073,10 @@ terminal font can be configured independently of the Alerts controls.
   pane's right edge (default `true`). It shows only when the pane has
   scrollback — never on the alternate screen (editors, pagers) — and
   drags to move through it.
-- `browser_external` selects the native browser's external handoff. Choose
+- `browser_external` selects the Linux panel's **Configured browser** and
+  the external button in WebKit and WebView2. Choose
   `system` (default), `chrome`, `chromium`, `firefox`, `brave`, `edge` or
-  `safari` (macOS only). It also supplies the Linux launcher's **Configured
-  browser** choice. Changes apply on the next launch.
-- `browser_use_chrome` set to `true` uses running Chrome for the next Linux
-  web preview. Off by default. Local previews always use a temporary profile.
-  The persistent browser ignores this setting.
+  `safari` (macOS only). Changes apply on the next launch.
 - This fork has no usage reporting, feedback uploads or update checks.
   Old `telemetry`, `updates`, `theme`, `appearance` and `colors` entries
   are ignored. Personal mods, configured automations, the browser, SSH

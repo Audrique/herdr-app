@@ -16,7 +16,7 @@ fn build_frontend() -> BTreeMap<String, String> {
         "package.json",
         "bun.lock",
         "tsconfig.views.json",
-        "tsconfig.browser.json",
+        "tsconfig.node.json",
         "scripts/frontend/build.ts",
         "scripts/frontend/compiler.ts",
         "scripts/frontend/bundle.ts",

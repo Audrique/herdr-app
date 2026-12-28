@@ -162,6 +162,10 @@ impl AppWindow {
                 runtime.close_now(root, deadline, window, cx);
             }
         });
+        #[cfg(target_os = "linux")]
+        if let Some(session) = &self.browser {
+            session.shutdown();
+        }
     }
 
     pub(in crate::window) fn load_mod_copy(

@@ -7,6 +7,8 @@ use std::{
 
 /// What mods ask of the window.
 pub enum Request {
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    EditBrowser(u64),
     #[cfg(target_os = "linux")]
     LaunchBrowser {
         /// An explicit launch must still belong to the visible Browser copy.

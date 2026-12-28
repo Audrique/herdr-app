@@ -21,7 +21,7 @@ function project(configPath: string) {
   return config;
 }
 
-export const frontendProjects = ["tsconfig.views.json", "tsconfig.browser.json"];
+export const frontendProjects = ["tsconfig.views.json", "tsconfig.node.json"];
 const [viewProject, helpers] = frontendProjects.map(project);
 export { viewProject, helpers };
 

@@ -1,11 +1,11 @@
 //! Discover installed browsers and their existing local profiles. Only the
-//! launcher's explicit "Change" action enumerates other browsers' profiles.
+//! profile picker enumerates other browsers. Never pass a browser command or
+//! a profile path supplied by a mod to the window helper.
 use crate::platform::spawn::detached_command;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::Duration;
 
 #[derive(Default, Deserialize)]
@@ -108,26 +108,6 @@ fn default_browser() -> Option<String> {
     None
 }
 
-// Only the desktop's own choice may supply a launcher file. Never execute
-// text from a desktop file or a shared setting as a shell command.
-fn desktop_file(name: &str) -> Option<PathBuf> {
-    if !name.ends_with(".desktop") || name.contains('/') {
-        return None;
-    }
-    let home = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| super::os_home().join(".local/share"));
-    let dirs = std::env::var_os("XDG_DATA_DIRS")
-        .filter(|p| !p.is_empty())
-        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-    std::iter::once(home)
-        .chain(std::env::split_paths(&dirs))
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join("applications").join(name))
-        .find(|file| file.is_file())
-}
-
 fn config_dir(dir: &str) -> PathBuf {
     let absolute = |key| {
         std::env::var_os(key)
@@ -203,17 +183,26 @@ pub fn choices() -> Value {
         }
         items.push(json!({"browser":browser.id, "profile":"herdr", "title":browser.name, "detail":"Separate Herdr profile"}));
     }
+    items.push(json!({"browser":"webkit", "title":"WebKit", "detail":"Herdr profile"}));
     Value::Array(items)
 }
 
-fn launch_command(
+/// Trusted arguments for a new, individually identified X11 window. The
+/// destination is supplied only once the panel owns the new window.
+#[derive(Serialize, Debug)]
+pub struct Launch {
+    program: PathBuf,
+    args: Vec<String>,
+    chromium: bool,
+}
+
+fn launch(
     browser: &Browser,
-    program: impl AsRef<std::ffi::OsStr>,
+    program: PathBuf,
     profile: Option<&str>,
     home: &Path,
-    url: &str,
-) -> Result<Command, &'static str> {
-    let mut cmd = detached_command(program);
+) -> Result<Launch, &'static str> {
+    let mut args = Vec::new();
     if profile == Some("herdr") {
         let data = home.join("data/browser").join(browser.id);
         std::fs::DirBuilder::new()
@@ -221,85 +210,56 @@ fn launch_command(
             .mode(0o700)
             .create(&data)
             .map_err(|_| "Cannot create the Herdr browser profile. Check app home permissions.")?;
+        let data = data.to_str().ok_or(MISSING)?;
         if browser.config.is_some() {
-            let mut arg = std::ffi::OsString::from("--user-data-dir=");
-            arg.push(data);
-            cmd.arg(arg);
+            args.push(format!("--user-data-dir={data}"));
         } else {
-            cmd.arg("--profile").arg(data);
+            args.extend(["--profile".to_string(), data.to_string()]);
         }
     } else if let Some(dir) = browser.config {
         if let Some(id) = existing_profile(&config_dir(dir), profile)? {
-            cmd.arg(format!("--profile-directory={id}"));
+            args.push(format!("--profile-directory={id}"));
         }
     } else if profile.is_some() {
         return Err(MISSING);
     }
-    if browser.config.is_some() {
-        cmd.args([
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--restore-last-session",
-        ]);
+    let chromium = browser.config.is_some();
+    if chromium {
+        args.extend(
+            [
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--ozone-platform=x11",
+            ]
+            .map(String::from),
+        );
     }
-    if !url.is_empty() {
-        cmd.arg(url);
-    }
-    Ok(cmd)
+    args.push("--new-window".into());
+    Ok(Launch {
+        program,
+        args,
+        chromium,
+    })
 }
 
-fn command(choice: Choice, url: &str, fallback: &str) -> Result<Command, &'static str> {
+/// A desktop entry that we cannot identify cannot safely supply an embedded
+/// window. In particular xdg-open could navigate an unrelated existing tab.
+pub fn resolve(value: Value, fallback: &str) -> Result<Launch, &'static str> {
+    let choice: Choice = serde_json::from_value(value).map_err(|_| CHOOSE)?;
     if choice.browser.is_none() && choice.profile.is_some() {
         return Err(MISSING);
     }
-    let (browser, program) = match choice
-        .browser
-        .as_deref()
-        .or_else(|| (fallback != "system").then_some(fallback))
-    {
-        Some(id) => {
-            let browser = BROWSERS.iter().find(|b| b.id == id).ok_or(CHOOSE)?;
-            (browser, installed(browser).ok_or(CHOOSE)?)
-        }
-        None => {
-            let desktop = default_browser();
-            let known = desktop.as_deref().and_then(configured);
-            if let Some((browser, program)) = known.zip(known.and_then(installed)) {
-                (browser, program)
-            } else {
-                // A custom desktop entry or Flatpak can still use its usual profile.
-                return if url.is_empty() {
-                    let file = desktop.as_deref().and_then(desktop_file).ok_or(CHOOSE)?;
-                    let mut cmd = detached_command("gio");
-                    cmd.arg("launch").arg(file);
-                    Ok(cmd)
-                } else {
-                    let mut cmd = detached_command("xdg-open");
-                    cmd.arg(url);
-                    Ok(cmd)
-                };
-            }
-        }
-    };
-    launch_command(
+    let browser = match choice.browser.as_deref().unwrap_or(fallback) {
+        "system" => default_browser().as_deref().and_then(configured),
+        id => BROWSERS.iter().find(|b| b.id == id),
+    }
+    .ok_or(CHOOSE)?;
+    launch(
         browser,
-        program,
+        installed(browser).ok_or(CHOOSE)?,
         choice.profile.as_deref(),
         &super::app_dir(),
-        url,
     )
-}
-
-/// Only the window can supply a validated HTTP(S) target or an empty address.
-pub fn start(value: Value, url: &str, fallback: &str) -> Result<std::process::Child, &'static str> {
-    let choice = serde_json::from_value(value).map_err(|_| CHOOSE)?;
-    command(choice, url, fallback)?
-        .current_dir("/")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| CHOOSE)
 }
 
 #[cfg(test)]
@@ -311,53 +271,35 @@ mod tests {
         for alias in ["google-chrome.desktop", "/usr/bin/google-chrome-stable"] {
             assert_eq!(configured(alias).unwrap().id, "chrome");
         }
-        assert!(desktop_file("../attacker.desktop").is_none());
-        assert!(desktop_file("/tmp/attacker.desktop").is_none());
-        assert!(
-            command(
-                Choice {
-                    browser: Some("/bin/sh".into()),
-                    profile: None
-                },
-                "https://example.test/",
-                "system"
-            )
-            .is_err()
-        );
-        assert!(command(Choice::default(), "", "unknown").is_err());
+        assert!(resolve(json!({"browser":"/bin/sh"}), "system").is_err());
+        assert!(resolve(json!({}), "unknown").is_err());
+        assert!(resolve(json!({"profile":"Profile 2"}), "system").is_err());
         for unknown in ["sh", "chrome;echo", "firefox --private", "xdg-open"] {
             assert!(configured(unknown).is_none());
         }
     }
 
     #[test]
-    fn managed_launch_reuses_the_same_private_directory_without_debugging_or_a_shell() {
+    fn panel_uses_a_new_window_and_reuses_the_same_private_directory_without_debugging() {
         let temp = crate::test_home();
         let home = temp.path().join("browser launch");
         let chrome = configured("google-chrome").unwrap();
         let data = home.join("data/browser/chrome");
-        let url = "https://example.test/$(echo)?x=1&b=2";
-        for target in ["", url] {
-            let cmd =
-                launch_command(chrome, "google-chrome", Some("herdr"), &home, target).unwrap();
-            assert_eq!(cmd.get_program(), "google-chrome");
-            let mut args = vec![
-                format!("--user-data-dir={}", data.display()),
-                "--no-first-run".into(),
-                "--no-default-browser-check".into(),
-                "--restore-last-session".into(),
-            ];
-            if !target.is_empty() {
-                args.push(target.into());
-            }
+        for first in [true, false] {
+            let cmd = launch(chrome, "google-chrome".into(), Some("herdr"), &home).unwrap();
+            assert!(cmd.chromium);
             assert_eq!(
-                cmd.get_args()
-                    .map(|a| a.to_str().unwrap())
-                    .collect::<Vec<_>>(),
-                args
+                cmd.args,
+                [
+                    format!("--user-data-dir={}", data.display()),
+                    "--no-first-run".into(),
+                    "--no-default-browser-check".into(),
+                    "--ozone-platform=x11".into(),
+                    "--new-window".into(),
+                ]
             );
             assert_eq!(data.metadata().unwrap().permissions().mode() & 0o077, 0);
-            if target.is_empty() {
+            if first {
                 std::fs::write(data.join("saved"), "state").unwrap();
             }
             assert_eq!(
@@ -365,16 +307,24 @@ mod tests {
                 "state"
             );
         }
-        let firefox = launch_command(
+        let firefox = launch(
             configured("firefox").unwrap(),
-            "firefox",
+            "firefox".into(),
+            None,
+            &home,
+        )
+        .unwrap();
+        assert!(!firefox.chromium);
+        assert_eq!(firefox.args, ["--new-window"]);
+        let separate = launch(
+            configured("firefox").unwrap(),
+            "firefox".into(),
             Some("herdr"),
             &home,
-            url,
         )
         .unwrap();
         assert_eq!(
-            firefox.get_args().nth(1).unwrap(),
+            Path::new(&separate.args[1]),
             home.join("data/browser/firefox")
         );
     }

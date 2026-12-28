@@ -74,9 +74,7 @@ export function planBundle(modules: ReadonlyMap<string, string>, entries = new M
 export function installedModules(modules: ReadonlyMap<string, string>) {
   // Node entry points are launched as processes, outside the QuickJS import graph.
   const entries = new Map<string, string>();
-  for (const helper of ["addons/nix-browser/preview.mjs", "mods/automation-runner/artifacts.mjs"]) {
-    entries.set(helper, helper);
-  }
+  entries.set("mods/automation-runner/artifacts.mjs", "mods/automation-runner/artifacts.mjs");
   for (const action of ["create", "edit", "remove", "session"]) {
     entries.set(`addons/nix-space-${action}/main.js`, "addons/project-dialog.js");
   }

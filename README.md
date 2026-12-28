@@ -125,16 +125,14 @@ Linux and Windows keep Ctrl+A for the shell. You can bind `terminal.select_all` 
 
 ### Browser
 
-Open **Browser** in a local space with **Shift+U b**. On Linux, type
-`example.com` in the address field and press **Enter** to open a regular
-tab in your configured browser with your existing profile. **Change**
-pins a specific browser or profile. Turn on **Open Herdr links here** to
-send web links to it, even with the panel closed.
+In a local space, press **Shift+U b**, then **e**. Enter `example.com`
+and press **Enter** to [browse inside Herdr](docs/browser.md). On Linux
+X11 the panel hosts a new window of your configured browser with your
+existing profile. Use **⋯** to choose a profile or turn on **Open links
+in Herdr**. **Ctrl+Space** returns to Whistle.
 
-**WebKit panel** on Linux X11 and **Open persistent browser** on macOS 14+
-or Windows keep a separate profile inside Herdr. Linux also
-offers disposable Chrome previews. See [setup, shortcuts and profile
-controls](docs/browser.md).
+macOS 14+ and Windows use their native web views with a separate Herdr
+profile. Linux also offers WebKit in the profile picker.
 
 ## Network access
 

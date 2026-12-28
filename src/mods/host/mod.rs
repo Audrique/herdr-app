@@ -1,6 +1,6 @@
 //! Desktop supplies the implementation of the "herdr" module at mount time.
 //! Only a mounted view receives a command inbox. Checks and link handlers share the module surface.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod browser;
 mod commands;
 mod desktop;
@@ -93,22 +93,20 @@ impl WindowHost {
         let module = input::bind(module, route, self.clone());
         let module = commands::bind(module, inbox);
         let module = notifications::bind(module, name, self.clone()).declarations(DECLARATIONS);
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        let module = match route {
+            Some(copy) if inst.is_some_and(|inst| inst.name == "nix-browser") => {
+                browser::bind(module, self.clone(), copy)
+            }
+            _ => module,
+        };
         let policy = Policy::new();
         #[cfg(target_os = "linux")]
-        let (module, policy) = if let Some(inst) = inst {
+        let policy = if inst.is_some() {
             let links = self.clone();
-            let module = match route {
-                Some(copy) if inst.name == "nix-browser" => {
-                    browser::bind(module, self.clone(), copy)
-                }
-                _ => module,
-            };
-            (
-                module,
-                policy.with_url_opener(move |url| links.route_browser_url(url)),
-            )
+            policy.with_url_opener(move |url| links.route_browser_url(url))
         } else {
-            (module, policy)
+            policy
         };
         policy
             .with_host_module(module)

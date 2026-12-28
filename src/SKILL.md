@@ -280,25 +280,19 @@ those files or the generated guide. The app rewrites them on start.
   the terminal and `x` closes the utility in Normal. Use `p i`, not `i` on
   the utility frame, to type in the terminal. Resize doesn't follow a change
   of selected pane. TYPE sends text to the focused editor or page.
-  Ctrl+Space returns to navigation inside the tool. In Browser, use Enter
-  for buttons and `i` on the address or page to type. On Linux, enter an
-  address and press Enter for a regular tab in the person's configured
-  browser and existing profile. WebKit panel has a separate profile.
-  Change pins a browser or profile. Open Herdr links here routes web links
-  there even after a restart with the panel closed. It defaults to off.
-  No Chrome setup is needed for an external launch. Check
-  `[browser]` in the client TOML file for toolbar changes and
-  `desktop.whistle` for the way back to Whistle.
-  Leave the persistent Browser (X11, macOS 14+ or Windows with WebView2) to
-  the person at the keyboard. The interactive `browser.open` command accepts
-  no arguments. Control requests cannot invoke it directly. The native page, address
-  and form contents aren't in `shot`, `ls` or `status`. Never inspect a
-  profile, automate login or try to capture its contents by another route.
-  Preview on Linux shares the browser address, reload and history keys.
-  Linux also supports public sites and isolated loopback previews. Don't
-  enter credentials in previews. The optional `browser_use_chrome` field in
-  `settings.json` uses a real profile. Leave connection requests and browser-wide
-  approval to the person at the keyboard.
+  Ctrl+Space returns to navigation inside the tool. In Browser, `e` edits
+  the address from the panel or the utility. Enter opens the page in
+  Herdr. Linux X11 hosts a new window of the configured browser using
+  the person's existing profile. The **⋯** menu beside the initial address
+  selects a browser and profile. **Open links in Herdr** optionally routes
+  web links to the panel, even when closed. The selected browser handles
+  its own keys. Check `desktop.whistle` for the way back to Whistle.
+  Linux WebKit, macOS 14+ and Windows WebView2 use a separate Herdr profile.
+  Leave native browsing to the person at the keyboard. The interactive
+  `browser.open` command accepts no arguments. Control requests cannot
+  invoke it directly. Native pages and form contents aren't in `shot`,
+  `ls` or `status`. Never inspect a profile, automate login or try to
+  capture its contents by another route.
 - `U t` opens Scheduled Tasks. `U a` opens the same schedules and PR
   automations. Enabled rules launch local agents while `main` is open,
   even with the panel closed. Pause a rule to stop future launches. Runs

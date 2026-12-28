@@ -118,7 +118,20 @@ function where(state: State, world: UiWorld, published: Published) {
     return hints(hint(welcome?.pan, "tools"), hint(welcome?.pick, "toggle")) || "Utilities";
   }
   if (state.field === "panel") {
-    return hints(hint(k?.pick, "browse"), hint(k?.close, "close"), hint(k?.panes, "return")) || "Utility pane";
+    return (
+      hints(
+        hint(k?.edit, "edit address"),
+        hint(k?.pick, "browse"),
+        hint(k?.close, "close"),
+        hint(k?.panes, "return"),
+      ) || "Utility pane"
+    );
+  }
+  if (state.field === "browser") {
+    return (
+      hints(hint(k?.edit, "edit address"), hint(k?.pick, "open"), hint(k?.cancel, "back"), hint(k?.close, "close")) ||
+      "Browser"
+    );
   }
   const select = hint(k?.visual, "select");
   const create = hint(k?.create, "new");
@@ -146,7 +159,7 @@ function where(state: State, world: UiWorld, published: Published) {
       hints(
         hint(k?.move, "move"),
         hint(k?.pick, "open"),
-        tool.id === "artifacts" ? hint(k?.left, "return") : hint(k?.type, tool.id === "browser" ? "interact" : "edit"),
+        tool.id === "artifacts" ? hint(k?.left, "return") : hint(k?.type, "edit"),
         hint(k?.cancel, "back"),
         close,
       ) || tool.title
