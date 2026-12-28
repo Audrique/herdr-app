@@ -27,10 +27,17 @@ pub(super) fn measured(
     }
     if let Some(handle) = behavior.virtual_scroll
         && !crate::materialize::checking()
-        && let Some(index) = runtime.entities().track_list(handle, &state)
-        && index < count
+        && let Some(request) = runtime.entities().track_list(handle, &state)
+        && request.index < count
     {
-        reveal(&state, index);
+        if let Some(offset) = request.offset {
+            state.scroll_to(ListOffset {
+                item_ix: request.index,
+                offset_in_item: crate::runtime::value::scaled_px(offset),
+            });
+        } else {
+            reveal(&state, request.index);
+        }
     }
     SharedScroll::List(state.clone()).pair(identity, window, cx);
     state
@@ -55,7 +62,12 @@ fn reveal(state: &ListState, index: usize) {
             item_ix: index,
             offset_in_item: px(0.),
         });
-    } else {
+    } else if state
+        .bounds_for_item(index)
+        .is_some_and(|bounds| bounds.top() < viewport.top() || bounds.bottom() > viewport.bottom())
+    {
+        // GPUI can align even a visible row to the bottom when the viewport
+        // starts midway through a tall neighbor. Keep it still on focus.
         state.scroll_to_reveal_item(index);
     }
 }

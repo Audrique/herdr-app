@@ -109,11 +109,113 @@ test("a policy change between selection and confirmation stops the write even wi
     await done();
     pick("Squash and merge…");
     confirmed = true;
-    pick("Merge #11");
+    pick("Confirm squash and merge");
     await done();
     expect(policyCalls).toHaveLength(2);
     expect(queueCalls).toHaveLength(2);
     expect(calls).toHaveLength(0);
     expect(currentPage(panel).error).toContain("settings changed");
   }
+});
+
+test("the GitHub viewer's default is checked only when the repository and queue permit it", async () => {
+  for (const [preferred, allowSquash, queue, expected] of [
+    ["SQUASH", true, false, "method:squash"],
+    ["SQUASH", false, false, "method:merge"],
+    ["REBASE", true, false, "method:merge"],
+    ["SQUASH", true, true, "method:queue"],
+  ] as const) {
+    const { panel, pick, done, queueCalls, calls, cx } = actionPanel(
+      () => {
+        throw Error("unexpected write");
+      },
+      () => ({ ...repository, allow_rebase_merge: false }),
+      () => ({
+        data: {
+          repository: {
+            ...queueResponse(queue).data.repository,
+            viewerDefaultMergeMethod: preferred,
+            mergeCommitAllowed: true,
+            squashMergeAllowed: allowSquash,
+            rebaseMergeAllowed: true,
+          },
+        },
+      }),
+    );
+    place(panel, { kind: "detail", pr: middle });
+    pick("Merge pull request…");
+    await done();
+    expect(queueCalls[0][5]).toContain("viewerDefaultMergeMethod");
+    const rows = panel.rows(currentPage(panel));
+    expect(rows.filter((row) => row.preferred).map((row) => row.id)).toEqual([expected]);
+    expect(rows[currentPage(panel).at]?.id).toBe(expected);
+    expect(rows.some((row) => row.id === "method:rebase")).toBeFalse();
+    expect(rows.some((row) => row.id === "method:squash")).toBe(allowSquash && !queue);
+    const menu = currentPage(panel);
+    menu.selection.reconcile(rows, menu.at);
+    panel.navigate("pick", cx);
+    const confirmation = currentPage(panel);
+    expect(confirmation.kind).toBe("confirm-action");
+    expect(panel.rows(confirmation)[confirmation.at].title).toBe("Cancel");
+    expect(calls).toEqual([]);
+  }
+});
+
+function restrictions(nodes: Array<object>, linear = false, more = false) {
+  return {
+    data: {
+      repository: {
+        ...queueResponse(false).data.repository,
+        viewerDefaultMergeMethod: "MERGE",
+        ref: { refUpdateRule: { requiresLinearHistory: linear }, rules: { nodes, pageInfo: { hasNextPage: more } } },
+      },
+    },
+  };
+}
+
+const restrict = (...allowedMergeMethods: Array<string>) => ({
+  type: "PULL_REQUEST",
+  parameters: { allowedMergeMethods },
+});
+
+test("only methods compatible with every rule on the target branch are offered", async () => {
+  for (const [rules, expected] of [
+    [restrictions([restrict("SQUASH", "REBASE"), restrict("MERGE", "SQUASH")]), ["method:squash"]],
+    [restrictions([], true), ["method:squash", "method:rebase"]],
+    [restrictions([{ type: "REQUIRED_LINEAR_HISTORY" }, restrict("MERGE")]), []],
+    [restrictions([{ type: "MERGE_QUEUE" }]), ["method:queue"]],
+    [restrictions([], false, true), []],
+  ] as const) {
+    const { panel, pick, done, calls, queueCalls } = actionPanel(
+      () => ({}),
+      undefined,
+      () => rules,
+    );
+    place(panel, { kind: "detail", pr: middle });
+    pick("Merge pull request…");
+    await done();
+    expect(queueCalls[0]).toContain("ref=refs/heads/parent");
+    expect(queueCalls[0][5]).toContain("allowedMergeMethods");
+    const rows = panel.rows(currentPage(panel));
+    expect(rows.filter((row) => row.id?.startsWith("method:")).map((row) => row.id)).toEqual([...expected]);
+    expect(calls).toEqual([]);
+  }
+});
+
+test("a newly restricted method is rejected before sending a previously confirmed merge", async () => {
+  let reviewed = false;
+  const { panel, pick, done, calls } = actionPanel(
+    () => ({}),
+    undefined,
+    () => restrictions(reviewed ? [restrict("REBASE")] : []),
+  );
+  place(panel, { kind: "detail", pr: middle });
+  pick("Merge pull request…");
+  await done();
+  pick("Squash and merge…");
+  reviewed = true;
+  pick("Confirm squash and merge");
+  await done();
+  expect(currentPage(panel).error).toContain("settings changed");
+  expect(calls).toEqual([]);
 });

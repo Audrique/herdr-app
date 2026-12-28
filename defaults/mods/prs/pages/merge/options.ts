@@ -46,7 +46,18 @@ export function mergeControl(panel: RowActions, pr: Detail, stack?: Stack, activ
           reason,
         },
         cx,
-        async (api) => ({ options: await mergeOptions(api, pr) }),
+        async (api) => {
+          const [options, messages] = await Promise.all([
+            mergeOptions(api, pr),
+            statuses.length === 1 && !queue ? api.mergeMessages(pr).catch(() => undefined) : undefined,
+          ]);
+          options.messages = messages;
+          const choices = mergeRows(panel, { layers, queueOnly: !!queue, reason, options });
+          // Enter on a method only opens confirmation. Keep Cancel
+          // focused on the following page, before any write is possible.
+          const at = choices.findIndex((choice) => choice.preferred);
+          return { options, at: Math.max(0, at) };
+        },
       ),
     reason ?? `Choose a method · ${pr.stack?.base.ref ?? pr.baseRefName}`,
     queue ? "Queue only" : null,
@@ -54,7 +65,10 @@ export function mergeControl(panel: RowActions, pr: Detail, stack?: Stack, activ
   );
 }
 
-export function mergeRows(panel: RowActions, page: PageOf<"merge">): Array<PullRow> {
+export function mergeRows(
+  panel: RowActions,
+  page: Pick<PageOf<"merge">, "layers" | "options" | "queueOnly" | "reason">,
+): Array<PullRow> {
   const { options } = page;
   const target = page.layers.at(-1);
   if (!options || !target) {
@@ -63,6 +77,11 @@ export function mergeRows(panel: RowActions, page: PageOf<"merge">): Array<PullR
   const { policy, queue } = options;
   const methods = methodsFor(options, page.queueOnly);
 
+  const preferred = options.preferred
+    ? methods.includes(options.preferred)
+      ? options.preferred
+      : methods[0]
+    : undefined;
   const base = target.stack?.base.ref ?? target.baseRefName;
   const open = page.layers.filter((layer) => layer.state === "OPEN");
   const multiple = open.length > 1;
@@ -77,7 +96,7 @@ export function mergeRows(panel: RowActions, page: PageOf<"merge">): Array<PullR
     : policy.permissions?.push === false
       ? "You need write access to merge in this repository."
       : queue === null
-        ? "Merge queue status unavailable. Reopen Merge to retry."
+        ? "Merge queue status unavailable. Showing repository methods only."
         : !methods.length
           ? "No merge method is available. Review the branch rules on GitHub."
           : queue
@@ -89,15 +108,15 @@ export function mergeRows(panel: RowActions, page: PageOf<"merge">): Array<PullR
     ...(multiple ? [prose(open.map((layer) => `#${layer.number}`).join(" → "))] : []),
     ...(page.reason ? [prose(page.reason)] : []),
     ...(notice ? [prose(notice)] : []),
-    ...methods.map((method) =>
-      row(
+    ...methods.map((method) => ({
+      preferred: method === preferred,
+      ...row(
         `${mergeMethods[method]}…`,
         (cx) => panel.confirmAction({ kind: "merge", layers: page.layers, method, options }, cx),
         descriptions[method],
         null,
         `method:${method}`,
       ),
-    ),
-    prose("GitHub enforces repository rules, permissions and required checks."),
+    })),
   ];
 }

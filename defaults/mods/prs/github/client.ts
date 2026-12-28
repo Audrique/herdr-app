@@ -4,16 +4,18 @@ import type { Detail, Comment, Anchor, Draft, Check, Activity } from "../../../t
 import { parseJson } from "../shared/json.js";
 import {
   activityOf,
-  checkedQueue,
+  checkedMergeRules,
   commentsOf,
   confirmReview,
   confirmComment,
   detail,
   filesOf,
+  messagesOf,
   object,
   openPage,
   policyOf,
   snapshot,
+  timelineOf,
 } from "./responses.js";
 import { FILES_PER_BATCH } from "./files.js";
 import { urlFor } from "../shared/projects/checkout.js";
@@ -38,7 +40,6 @@ const openQuery = `query($owner: String!, $name: String!, $cursor: String) {
 }`;
 const activityFields = `
   mergeable mergeStateStatus reviewDecision
-  reviews(last: 100) { totalCount nodes { author { login } state body } }
   commits(last: 1) { nodes { commit {
     oid
     statusCheckRollup {
@@ -46,12 +47,32 @@ const activityFields = `
       contexts(first: 100) {
         totalCount
         nodes {
-          ... on CheckRun { name status conclusion }
-          ... on StatusContext { context state }
+          ... on CheckRun { id name status conclusion }
+          ... on StatusContext { id context state }
         }
       }
     }
   } } }`;
+
+// Use GitHub's actual title and description for each method. Repository
+// templates, the number of commits and the viewer can all affect them.
+const messageFields = `
+  mergeTitle: viewerMergeHeadlineText(mergeType: MERGE)
+  mergeBody: viewerMergeBodyText(mergeType: MERGE)
+  squashTitle: viewerMergeHeadlineText(mergeType: SQUASH)
+  squashBody: viewerMergeBodyText(mergeType: SQUASH)`;
+
+// GitHub orders submitted reviews and issue comments together. Fetching
+// each type separately cannot describe the gap between two history pages.
+const timelineFields = `
+  timelineItems(last: 30, before: $before, itemTypes: [ISSUE_COMMENT, PULL_REQUEST_REVIEW]) {
+    pageInfo { hasPreviousPage startCursor }
+    nodes {
+      __typename
+      ... on IssueComment { id author { login } createdAt body }
+      ... on PullRequestReview { id author { login } submittedAt state body }
+    }
+  }`;
 
 export function linkNumber(value: string, repo: string) {
   const input = value.trim();
@@ -86,14 +107,23 @@ export function github(exec: Execute, repo: string) {
     return policyOf(await pullApi(""), repo);
   }
 
-  async function queue(branch: string) {
-    const query = `query($owner: String!, $name: String!, $branch: String!) {
+  async function mergeRules(branch: string) {
+    const query = `query($owner: String!, $name: String!, $branch: String!, $ref: String!) {
       repository(owner: $owner, name: $name) {
-        nameWithOwner mergeQueue(branch: $branch) { id }
+        nameWithOwner viewerDefaultMergeMethod
+        mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
+        mergeQueue(branch: $branch) { id }
+        ref(qualifiedName: $ref) {
+          refUpdateRule { requiresLinearHistory }
+          rules(first: 100) {
+            nodes { type parameters { ... on PullRequestParameters { allowedMergeMethods } } }
+            pageInfo { hasNextPage }
+          }
+        }
       }
     }`;
-    const result = await graphql(query, ...repository, "-f", `branch=${branch}`);
-    return checkedQueue(result, repo);
+    const result = await graphql(query, "-f", `ref=refs/heads/${branch}`, ...repository, "-f", `branch=${branch}`);
+    return checkedMergeRules(result, repo);
   }
 
   async function openPulls() {
@@ -143,32 +173,40 @@ export function github(exec: Execute, repo: string) {
 
   // Verify both sides just before publication, without requiring permission
   // to read optional status checks.
-  async function verify(pr: Detail, activity = false) {
+  async function verify(pr: Detail, read?: "checks" | "messages" | { before?: string }) {
     if (!Number.isSafeInteger(pr.number) || pr.number < 1) {
       throw new Error("Invalid PR number.");
     }
-    const query = `query HerdrPull($owner: String!, $name: String!, $number: Int!) {
+    const timeline = typeof read === "object";
+    const query = `query HerdrPull($owner: String!, $name: String!, $number: Int!${timeline ? ", $before: String" : ""}) {
       repository(owner: $owner, name: $name) {
         pullRequest(number: $number) {
           number url id headRefOid baseRefOid
-          ${activity ? activityFields : ""}
+          ${timeline ? timelineFields : read === "checks" ? activityFields : read === "messages" ? messageFields : ""}
         }
       }
     }`;
-    const result = await graphql(query, ...repository, "-F", `number=${pr.number}`);
+    const cursor = timeline && read.before ? ["-f", `before=${read.before}`] : [];
+    const result = await graphql(query, ...repository, "-F", `number=${pr.number}`, ...cursor);
     return snapshot(result, repo, pr);
   }
   return {
     repo,
     pullApi,
     policy,
-    queue,
+    mergeRules,
     openPulls,
     pull,
+    async mergeMessages(pr: Detail) {
+      return messagesOf(await verify(pr, "messages"));
+    },
     async activity(pr: Detail): Promise<Activity> {
       // Check rollups may require additional permissions. Keep other
       // review tools usable if this optional request fails.
-      return activityOf(await verify(pr, true));
+      return activityOf(await verify(pr, "checks"));
+    },
+    async timeline(pr: Detail, before?: string) {
+      return timelineOf(await verify(pr, { before }));
     },
     async files(pr: Detail, page: number) {
       const files = filesOf(await api(`pulls/${pr.number}/files?per_page=${FILES_PER_BATCH}&page=${page}`));
@@ -177,10 +215,9 @@ export function github(exec: Execute, repo: string) {
       await verify(pr);
       return files;
     },
-    async conversation(pr: Detail) {
-      const general = commentsOf(await api(`issues/${pr.number}/comments?per_page=100`));
-      const inline = commentsOf(await api(`pulls/${pr.number}/comments?per_page=100`));
-      return threads(general, inline);
+    async inline(pr: Detail) {
+      const comments = commentsOf(await api(`pulls/${pr.number}/comments?per_page=100&sort=created&direction=desc`));
+      return threads(comments.reverse());
     },
     async post(pr: Detail, draft: Draft, recheck: () => void) {
       const { anchor, body } = draft;
@@ -282,7 +319,7 @@ function validateAnchor(anchor: Anchor, pr: Detail) {
 
 // Replies retain the root's location. Orphans on a truncated page are
 // readable but never borrow the coordinates of another thread.
-export function threads(general: Array<Comment>, inline: Array<Comment>) {
+export function threads(inline: Array<Comment>) {
   const groups = new Map<number, Array<Comment>>();
   for (const comment of inline) {
     const id = comment.in_reply_to_id ?? comment.id;
@@ -293,9 +330,7 @@ export function threads(general: Array<Comment>, inline: Array<Comment>) {
       groups.set(id, [comment]);
     }
   }
-  return [...general.map((c) => [c]), ...groups.values()].sort((a, b) =>
-    a[0].created_at.localeCompare(b[0].created_at),
-  );
+  return Array.from(groups.values());
 }
 
 export function checkStatus(check: Check) {

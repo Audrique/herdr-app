@@ -1,6 +1,6 @@
 import type { knownAgents } from "herdr";
 import type { Shared } from "../../../frontend.js";
-import type { Detail, FileChange, Comment, Anchor, Draft, Activity, PullRow } from "../../../types/pulls.js";
+import type { Detail, FileChange, Comment, Anchor, Draft, Activity, Timeline, PullRow } from "../../../types/pulls.js";
 import type { BatchMethod, BatchPlan, MergeOptions, PullAction } from "../github/mutations.js";
 import type { Recipient } from "../review/delivery.js";
 import type { PatchLine } from "../review/patch.js";
@@ -49,6 +49,9 @@ interface PageState {
   working?: boolean;
   onBack?: boolean;
   tab?: number;
+  tabFrom?: string;
+  measuredFrom?: number;
+  resume?: { key: string; offset: number };
   groups?: Array<Array<Comment>> | null;
   anchor?: Anchor;
   positions?: Map<string, ReadingPosition>;
@@ -61,8 +64,17 @@ export type NewPage = PageState &
     | { kind: "list"; range?: VisualSelection<"pull"> & { cards: Array<Detail> } }
     | { kind: "batch"; plan?: BatchPlan; method?: BatchMethod; done: number; result?: string }
     | { kind: "link"; parent: PageOf<"list"> }
-    | { kind: "detail"; activity?: Activity | null }
-    | { kind: "stack"; member: number; key: string; current?: number }
+    | {
+        kind: "detail";
+        activity?: Activity | null;
+        timeline?: Timeline | null;
+        showChecks?: boolean;
+        hideStack?: boolean;
+        loadingOlder?: boolean;
+        historyError?: string;
+        previousCursors?: Set<string>;
+      }
+    | { kind: "stack"; member: number; key: string; current?: number; navigator?: boolean }
     | { kind: "merge"; layers: Array<Detail>; options?: MergeOptions; queueOnly?: boolean; reason?: string }
     | { kind: "confirm-action"; operation: PullAction }
     | { kind: "conversation"; pr: Detail; anchor?: Anchor; code?: string }
@@ -104,7 +116,7 @@ export function backLabel(parent: Page) {
     case "list":
       return "PRs";
     case "detail":
-      return parent.title ?? "Overview";
+      return parent.title ?? "Conversation";
     case "files":
       return "Files";
     case "diff":
@@ -182,6 +194,9 @@ function pageCommands(page: Page, rows: Array<PullRow>): Shared["nix-whistle.pr-
     const selected = rows[page.at];
     const row = selected?.tabs ? "tabs" : selected?.file ? "file" : "heading";
     return { page: "files", lines: 0, row };
+  }
+  if (page.kind === "confirm-action" && rows[page.at]?.commitField) {
+    return { page: page.kind, lines: 0, row: "commit" };
   }
   if (page.kind !== "diff") {
     return { page: page.kind, lines: 0 };

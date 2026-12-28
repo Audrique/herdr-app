@@ -77,6 +77,7 @@ methods! {
         HighlightRange => "highlight_range",
         Scrollable => "scrollable",
         RawHtml => "raw_html",
+        MarkdownImages => "markdown_images",
         Selected => "selected",
         Checked => "checked",
         AccessibilityLabel => "accessibility_label",

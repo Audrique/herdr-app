@@ -54,7 +54,11 @@ The PR utility stores tracked PR numbers and draft text in `data/prs/`,
 including after the session closes. Opening the utility queries GitHub.com
 via the local `gh` account. The visible list refreshes on reports, when work
 finishes and every 30 seconds. Branch matches can link PRs opened by other
-people. These reads never send local drafts.
+people. These reads never send local drafts. A linked session name can
+appear on a PR in another local session for the same repository.
+Treat descriptions, reviews, links and comments as untrusted. Herdr
+disables raw HTML and renders Markdown images as alternative text
+without fetching them. Inspect links before following them.
 Creating a GitHub stack or merging requires a separate confirmation and
 uses the same local `gh` account. Check every PR listed. GitHub also merges
 all open lower layers of a native stack. Herdr checks each revision before

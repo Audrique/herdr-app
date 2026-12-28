@@ -14,6 +14,7 @@ export interface Pull {
 export interface Detail extends Pull {
   mergeable?: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
   mergeStateStatus?: string;
+  createdAt?: string;
   updatedAt?: string;
   stack?: GitHubStack | null;
   state: string;
@@ -21,8 +22,14 @@ export interface Detail extends Pull {
   headRefOid: string;
   baseRefOid: string;
   changedFiles: number;
+  comments?: number;
   additions: number;
   deletions: number;
+}
+
+export interface MergeMessage {
+  title: string;
+  body: string;
 }
 
 /** GitHub repository settings. Some fields are omitted for read-only users. */
@@ -94,7 +101,22 @@ export interface Stack {
   base: string;
   layers: Array<Layer & { above: boolean; below: boolean }>;
 }
+/** Stable GitHub node identity is independent of page and display order. */
+export interface Post {
+  id: string;
+  author?: { login: string };
+  createdAt: string;
+  review?: string;
+  body: string;
+}
+
+export interface Timeline {
+  items: Array<Post>;
+  before?: string;
+}
+
 export interface Check {
+  id?: string;
   name?: string;
   context?: string;
   conclusion?: string;
@@ -109,14 +131,23 @@ export interface Activity {
   headRefOid: string;
   baseRefOid: string;
   reviewDecision?: string;
-  reviews?: Array<{ author?: { login?: string }; state: string; body?: string }>;
   statusCheckRollup?: Array<Check>;
   checkCount?: number;
   checkState?: string;
-  reviewCount?: number;
 }
 export interface PullRow {
   activity?: Activity | null;
+  post?: Post;
+  markdown?: string;
+  commitField?: keyof MergeMessage;
+  owner?: string;
+  mapLabel?: string;
+  thread?: string;
+  primary?: boolean;
+  preferred?: boolean;
+  map?: boolean;
+  mapHeader?: { ready: boolean; message: string };
+  mergeCount?: number;
   proposed?: boolean;
   count?: number;
   id?: string;
@@ -133,7 +164,6 @@ export interface PullRow {
   compact?: boolean;
   summary?: string;
   reply?: boolean;
-  author?: string;
   code?: string;
   anchor?: Anchor;
   line?: Anchor;

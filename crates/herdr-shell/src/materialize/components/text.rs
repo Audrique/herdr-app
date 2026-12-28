@@ -39,6 +39,9 @@ pub(super) fn view(
     if let Some(raw_html) = behavior.raw_html {
         view = view.markdown_raw_html(raw_html);
     }
+    if behavior.markdown_images == Some(false) {
+        view = view.plugin(text_view::ImageAltText);
+    }
     // highlights and selection reports, in UTF-16 offsets of
     // the Markdown source, the way a script indexes its strings.
     for &(start, end, color) in &behavior.text_highlights {

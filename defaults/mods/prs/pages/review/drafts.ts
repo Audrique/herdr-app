@@ -5,7 +5,7 @@ import { location } from "../../review/drafts.js";
 import type { RowActions } from "../controls.js";
 import { row } from "../controls.js";
 import type { PageOf } from "../navigation.js";
-import { editHint, paragraphs, prose } from "../text.js";
+import { draftPreview, editHint, prose } from "../text.js";
 import type { Context } from "gpui-kit";
 
 export const staleNotes = (pr: Detail, drafts: Array<Draft>) =>
@@ -60,7 +60,7 @@ export function reviewRows(panel: RowActions, page: PageOf<"review">, target: Re
           stale(d) ? "Outdated" : "Edit",
           `edit:${d.id}`,
         ),
-        ...paragraphs(d.body, `draft:${d.id}`),
+        draftPreview(d),
         ...(anchor && !stale(d)
           ? [row("Show in diff", (cx) => panel.changes.showComment(page, anchor, cx), null, null, `jump:${d.id}`)]
           : []),
@@ -103,6 +103,6 @@ export function confirmDraftRows(panel: RowActions, page: PageOf<"confirm">): Ar
   return [
     row("Cancel", (cx) => panel.back(cx)),
     row(`Post to #${pr.number}`, (cx) => panel.post(page, cx), location(draft.anchor)),
-    prose(draft.body),
+    draftPreview(draft),
   ];
 }

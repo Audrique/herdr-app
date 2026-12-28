@@ -28,7 +28,6 @@ test("revision and activity queries work without the gh pr view baseRefOid expor
     { name: "Build", conclusion: "SUCCESS" },
     { context: "Deploy", state: "PENDING" },
   ];
-  const reviews = [{ author: { login: "rory" }, state: "APPROVED", body: "Ready" }];
   let oid = pr.headRefOid;
   const api = github(async (cmd, args) => {
     calls.push(args);
@@ -48,7 +47,6 @@ test("revision and activity queries work without the gh pr view baseRefOid expor
     return snapshotResult({
       ...pr,
       reviewDecision: "APPROVED",
-      reviews: { totalCount: 1, nodes: reviews },
       commits: {
         nodes: [
           {
@@ -63,8 +61,6 @@ test("revision and activity queries work without the gh pr view baseRefOid expor
   }, repo);
   const activity = await api.activity(pr);
   expect(activity).toMatchObject({
-    reviews,
-    reviewCount: 1,
     reviewDecision: "APPROVED",
     checkCount: 101,
     checkState: "FAILURE",
@@ -167,7 +163,7 @@ test("one list query covers 16 linked open PRs and proposes the two layers above
   expect(calls).toEqual(["graphql"]);
   expect(rows()[1].banner).toMatchObject({ number: 30, base: "main", size: count, proposed: 2 });
   expect(rows().filter((r: { pr?: unknown }) => r.pr)).toHaveLength(count);
-  expect(cardSizes(rows().slice(0, -1))?.slice(0, 3)).toEqual([38, 68, 122]);
+  expect(cardSizes(rows().slice(0, -1))?.slice(0, 3)).toEqual([38, 36, 78]);
   expect(cardSizes(rows().slice(0, 4))).toBeUndefined();
   expect(panel.session.pulls[0].stack).toBeNull();
   expect(panel.session.pulls.at(-1)?.stack).toMatchObject({ number: 30, position: 1, size: count - 2 });

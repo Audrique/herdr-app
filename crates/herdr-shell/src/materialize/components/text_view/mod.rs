@@ -17,7 +17,10 @@ use gpui::{
     InspectorElementId, IntoElement, LayoutId, Pixels, RenderImage, SharedString, SharedUri,
     SvgRenderer, WeakEntity, Window, http_client::HttpClient,
 };
-use gpui_base::TextView;
+use gpui_base::{
+    TextView,
+    text::{MarkdownNode, MarkdownParseContext, MarkdownPlugin, markdown_ast::Node},
+};
 use image::AnimationDecoder as _;
 use smol::io::AsyncReadExt as _;
 
@@ -28,6 +31,30 @@ const MAX_REDIRECTS: usize = 10;
 const IMAGE_TIMEOUT: Duration = Duration::from_secs(30);
 
 type ImageResult = Result<Arc<RenderImage>, ImageCacheError>;
+
+/// Intercept both forms before Markdown constructs an image source. This
+/// also covers nested links, table cells and images backed by local data.
+pub(super) struct ImageAltText;
+
+impl MarkdownPlugin for ImageAltText {
+    fn name(&self) -> &str {
+        "image-alt-text"
+    }
+
+    fn parse(&self, node: &Node, _: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
+        let alt = match node {
+            Node::Image(image) => &image.alt,
+            Node::ImageReference(image) => &image.alt,
+            _ => return None,
+        };
+        let label = if alt.is_empty() {
+            "Image".into()
+        } else {
+            alt.clone()
+        };
+        Some(MarkdownNode::new(self.name(), ()).text(label))
+    }
+}
 
 pub(super) fn with_policy(view: TextView, policy: Rc<Policy>) -> impl IntoElement {
     PolicyTextView { view, policy }

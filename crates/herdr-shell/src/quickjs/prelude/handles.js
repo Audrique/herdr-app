@@ -177,11 +177,21 @@ const scrollPosition = (handle) => ({
 
 const scrollHandle = (handle) => ({
   ...retained(handle),
-  scroll_to_item: (index) => {
+  list_position: (item) => {
+    if (item !== undefined && (!Number.isSafeInteger(item) || item < 0)) {
+      throw new TypeError("list_position needs a whole, non-negative index");
+    }
+    const [index, offset, height] = __list_position(handle, item);
+    return index === undefined ? null : { index, offset, height };
+  },
+  scroll_to_item: (index, offset) => {
     if (!Number.isSafeInteger(index) || index < 0) {
       throw new TypeError("scroll_to_item(index) needs a whole, non-negative index");
     }
-    __scroll_to_item(handle, index);
+    if (offset !== undefined && !Number.isFinite(offset)) {
+      throw new TypeError("scroll_to_item needs a finite offset");
+    }
+    __scroll_to_item(handle, index, offset);
   },
   ...scrollPosition(handle),
 });

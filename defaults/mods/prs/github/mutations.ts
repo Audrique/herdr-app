@@ -1,5 +1,5 @@
 import { mergeReport, stackOrder } from "./responses.js";
-import type { Detail, MergePolicy, Stack } from "../../../types/pulls.js";
+import type { Detail, MergeMessage, MergePolicy, Stack } from "../../../types/pulls.js";
 import type { github } from "./client.js";
 import { mergeStatus } from "./client.js";
 
@@ -13,14 +13,31 @@ export const mergeMethods = {
 export interface MergeOptions {
   policy: MergePolicy;
   queue: boolean | null;
+  preferred?: Exclude<keyof typeof mergeMethods, "queue">;
+  messages?: Awaited<ReturnType<Client["mergeMessages"]>>;
+}
+
+function applyRules(policy: MergePolicy, branch: Awaited<ReturnType<Client["mergeRules"]>> | null): MergePolicy {
+  // A read-only REST response can omit method flags. Never offer a
+  // method explicitly disabled by either view of the repository.
+  return {
+    ...policy,
+    allow_merge_commit: policy.allow_merge_commit === false ? false : (branch?.merge ?? policy.allow_merge_commit),
+    allow_squash_merge: policy.allow_squash_merge === false ? false : (branch?.squash ?? policy.allow_squash_merge),
+    allow_rebase_merge: policy.allow_rebase_merge === false ? false : (branch?.rebase ?? policy.allow_rebase_merge),
+  };
 }
 
 export async function mergeOptions(client: Client, target: Detail): Promise<MergeOptions> {
-  const [policy, queue] = await Promise.all([
+  const [policy, branch] = await Promise.all([
     client.policy(),
-    client.queue(target.stack?.base.ref ?? target.baseRefName).catch(() => null),
+    client.mergeRules(target.stack?.base.ref ?? target.baseRefName).catch(() => null),
   ]);
-  return { policy, queue };
+  return {
+    policy: applyRules(policy, branch),
+    queue: branch?.queue ?? null,
+    preferred: branch?.preferred,
+  };
 }
 
 export function methodsFor({ policy, queue }: MergeOptions, queueOnly = false) {
@@ -46,9 +63,25 @@ export function methodsFor({ policy, queue }: MergeOptions, queueOnly = false) {
 }
 
 export type PullAction =
-  | { kind: "merge"; layers: Array<Detail>; method: keyof typeof mergeMethods; options: MergeOptions }
+  | {
+      kind: "merge";
+      layers: Array<Detail>;
+      method: keyof typeof mergeMethods;
+      options: MergeOptions;
+      editedMessage?: MergeMessage;
+    }
   | { kind: "append"; stack: number; layers: Array<Detail> }
   | { kind: "create"; layers: Array<Detail> };
+
+export function suggestedMessage(action: PullAction) {
+  if (
+    action.kind === "merge" &&
+    (action.method === "squash" || action.method === "merge") &&
+    action.layers.filter((layer) => layer.state === "OPEN").length === 1
+  ) {
+    return action.options.messages?.[action.method];
+  }
+}
 
 // GitHub also merges every open lower layer of a native stack. Require the
 // complete prefix in this session so none can be included without review.
@@ -62,10 +95,28 @@ export function mergeLayers(pr: Detail, stack?: Stack) {
     return [];
   }
   const lower = stack.layers.filter((layer) => layer.position < native.position).reverse();
-  if (lower.length !== native.position - 1) {
-    return [];
+  const layers = [...lower.map((layer) => layer.pr), pr];
+  return completePrefix(layers, pr) ? layers : [];
+}
+
+// A count alone cannot distinguish the reviewed prefix from a stale or
+// duplicated layer. Use GitHub positions, including already-merged layers.
+function completePrefix(layers: Array<Detail>, target: Detail) {
+  const native = target.stack;
+  if (!native) {
+    return layers.length === 1;
   }
-  return [...lower.map((layer) => layer.pr), pr];
+  return (
+    layers.length === native.position &&
+    new Set(layers.map((pr) => pr.number)).size === layers.length &&
+    layers.every(
+      ({ stack }, i) =>
+        stack?.number === native.number &&
+        stack.position === i + 1 &&
+        stack.size === native.size &&
+        stack.base.ref === native.base.ref,
+    )
+  );
 }
 
 async function mergeAsync(
@@ -73,13 +124,16 @@ async function mergeAsync(
   pr: Detail,
   method: keyof typeof mergeMethods,
   sleep: (ms: number) => Promise<void>,
+  fields: Array<string>,
 ) {
   const path = `pulls/${pr.number}/merge-async`;
   const options =
     method === "queue"
       ? ["-f", "merge_action=merge_queue"]
       : ["-f", "merge_action=direct_merge", "-f", `merge_method=${method}`];
-  let result = mergeReport(await client.pullApi(path, "--method", "PUT", "-f", `sha=${pr.headRefOid}`, ...options));
+  let result = mergeReport(
+    await client.pullApi(path, "--method", "PUT", "-f", `sha=${pr.headRefOid}`, ...options, ...fields),
+  );
   // A 202 accepts work but doesn't establish that branch protection passed.
   // Never resend the PUT, even if polling times out.
   if (result.status === "pending") {
@@ -109,6 +163,7 @@ function checkPolicy(options: MergeOptions, current: MergeOptions, method: keyof
   if (
     policy.id !== current.policy.id ||
     policy.default_branch !== current.policy.default_branch ||
+    options.queue !== current.queue ||
     !methodsFor(options).includes(method) ||
     !methodsFor(current).includes(method)
   ) {
@@ -140,14 +195,21 @@ function checkPull(pr: Detail, live: Detail) {
 export async function publishAction(client: Client, action: PullAction, sleep: (ms: number) => Promise<void>) {
   const { layers } = action;
   const target = layers.at(-1);
-  if (!target || (action.kind === "merge" && layers.length !== (target.stack?.position ?? 1))) {
+  if (
+    !target ||
+    (action.kind === "merge" &&
+      (!completePrefix(layers, target) ||
+        target.state !== "OPEN" ||
+        target.isDraft ||
+        layers.some((pr) => pr.state !== "MERGED" && (pr.state !== "OPEN" || pr.isDraft))))
+  ) {
     throw new Error("Review all lower layers before merging.");
   }
   if (action.kind === "merge") {
     checkPolicy(action.options, await mergeOptions(client, target), action.method);
   }
   // Check the current tip last when appending, or the target last when
-  // merging. Never use an Overview or list cache for this preflight.
+  // merging. Never use a Conversation or list cache for this preflight.
   const checks = action.kind === "append" ? [...layers.slice(1), layers[0]] : layers;
   for (const pr of checks) {
     const live = await client.pull(pr.number);
@@ -225,14 +287,23 @@ export async function publishAction(client: Client, action: PullAction, sleep: (
   ) {
     throw new Error("Every unmerged layer must be open and ready for review.");
   }
-  if (pr.stack || action.method === "queue") {
-    return mergeAsync(client, pr, action.method, sleep);
+  const fields: Array<string> = [];
+  if (action.editedMessage) {
+    const { title, body } = action.editedMessage;
+    if (!suggestedMessage(action) || !title.trim() || /[\r\n\0]/.test(title) || body.includes("\0")) {
+      throw new Error("Review the single pull request and its commit message again.");
+    }
+    // Raw fields keep leading @, newlines and shell syntax literal.
+    fields.push("-f", `commit_title=${title}`, "-f", `commit_message=${body}`);
   }
-  await mergeDirect(client, pr, action.method);
+  if (pr.stack || action.method === "queue") {
+    return mergeAsync(client, pr, action.method, sleep, fields);
+  }
+  await mergeDirect(client, pr, action.method, fields);
   return `Merged #${pr.number} into ${pr.baseRefName}.`;
 }
 
-async function mergeDirect(client: Client, pr: Detail, method: keyof typeof mergeMethods) {
+async function mergeDirect(client: Client, pr: Detail, method: keyof typeof mergeMethods, fields: Array<string> = []) {
   const result = await client.pullApi(
     `pulls/${pr.number}/merge`,
     "--method",
@@ -241,6 +312,7 @@ async function mergeDirect(client: Client, pr: Detail, method: keyof typeof merg
     `sha=${pr.headRefOid}`,
     "-f",
     `merge_method=${method}`,
+    ...fields,
   );
   if (result.merged !== true) {
     throw new Error(typeof result.message === "string" ? result.message : "GitHub could not merge this pull request.");
@@ -257,14 +329,14 @@ export interface BatchPlan {
 
 function checkIndependent(pr: Detail, merge: boolean) {
   if (pr.state !== "OPEN" || pr.stack) {
-    throw new Error(`#${pr.number}: select open, unstacked PRs. Review native stacks in Overview.`);
+    throw new Error(`#${pr.number}: select open, unstacked PRs. Review native stacks in Conversation.`);
   }
   if (!merge) {
     return;
   }
   const status = mergeStatus(pr);
   if (status.methods !== "all" || pr.mergeStateStatus !== "CLEAN") {
-    throw new Error(`#${pr.number} · ${status.label}. ${status.reason} Select only clean PRs or use Overview.`);
+    throw new Error(`#${pr.number} · ${status.label}. ${status.reason} Select only clean PRs or use Conversation.`);
   }
 }
 
@@ -289,11 +361,13 @@ export async function planBatch(client: Client, selected: Array<Detail>, merge: 
   if (!merge) {
     return { pulls, methods: ["close"] };
   }
-  const policy = await client.policy();
+  let policy = await client.policy();
   for (const branch of bases.keys()) {
-    if ((await client.queue(branch)) !== false) {
-      throw new Error(`Review the merge queue for ${branch} in Overview.`);
+    const rules = await client.mergeRules(branch);
+    if (rules.queue !== false) {
+      throw new Error(`Review the merge queue for ${branch} in Conversation.`);
     }
+    policy = applyRules(policy, rules);
   }
   const options = { policy, queue: false };
   const methods = methodsFor(options).filter((method) => method !== "queue");

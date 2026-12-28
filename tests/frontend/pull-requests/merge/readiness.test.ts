@@ -116,7 +116,7 @@ test("a changed merge status invalidates an otherwise identical confirmation bef
     pick("Merge pull request…");
     await done();
     pick("Squash and merge…");
-    pick("Merge #11");
+    pick("Confirm squash and merge");
     await done();
     expect(calls).toHaveLength(1);
     expect(calls[0].includes("PUT")).toBeFalse();

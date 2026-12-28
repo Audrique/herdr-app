@@ -65,6 +65,10 @@ export class ListSelection<T> {
     return this.ids?.length;
   }
 
+  idAt(index: number) {
+    return this.ids?.[index];
+  }
+
   indexOf(id: string) {
     return this.ids?.indexOf(id) ?? -1;
   }

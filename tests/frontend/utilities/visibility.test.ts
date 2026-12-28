@@ -517,13 +517,13 @@ test("PR hints follow the current page, file browser and selected diff row", () 
   expect(prLabel("list")).toBe("j/k PRs · Enter open · v select");
   expect(prLabel("confirm", { action: "return", row: "missing" })).not.toContain("Enter");
   expect(prLabel("detail", { action: "return" })).toContain("Enter back");
-  expect(prLabel("detail", { action: "loading" })).not.toContain("Changes");
+  expect(prLabel("detail", { action: "loading" })).not.toContain("files");
   expect(prLabel("list", { action: "retry" })).toContain("Enter retry");
-  expect(prLabel("detail")).toBe("f Changes · r review · i comment");
+  expect(prLabel("detail")).toBe("f files · r review · i comment");
   expect(prLabel("detail", { action: "merge" })).toContain("m merge");
   expect(prLabel("files", { row: "file" })).toBe("j/k files · Enter diff · f browse");
   expect(prLabel("files", { row: "tabs" })).toContain("h/l tabs · Enter switch");
-  expect(prLabel("files", { row: "back" })).toContain("Enter Overview");
+  expect(prLabel("files", { row: "back" })).toContain("Enter Conversation");
   expect(prLabel("files", { row: "heading" })).not.toContain("Enter diff");
   expect(prLabel("browse")).toBe("j/k files · i filter · Enter open");
   expect(prLabel("browse", { action: "batches" })).toContain("h/l batch");
@@ -534,6 +534,7 @@ test("PR hints follow the current page, file browser and selected diff row", () 
   expect(prLabel("diff", { row: "heading" })).not.toContain("select");
   expect(prLabel("stack", { action: "extend" })).toContain("G Enter add to stack");
   expect(prLabel("confirm-action")).toContain("Esc cancel");
+  expect(prLabel("confirm-action", { row: "commit" })).toContain("i edit");
 });
 
 test("Resize, Visual Line and PR hints honor remaps, fallback aliases and unbinds", () => {

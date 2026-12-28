@@ -10,10 +10,15 @@ export function renderToolbar(panel: PanelControls, frame: Frame, t: Theme, refr
   const { page, visit, view, keys, sessionColor } = frame;
   const pr = reviewable(page);
   const parent = page && previousPage(page);
-  const back = parent ? backLabel(parent) : "";
+  const back = page?.kind === "files" ? "Conversation" : parent ? backLabel(parent) : "";
   const reviewCount = pr ? panel.session.review.drafts(pr.number).filter((d) => d.body.trim()).length : 0;
   const title = page?.title ?? "Pull requests";
-  const caption = panel.narrow && page?.kind === "diff" ? title.slice(title.lastIndexOf("/") + 1) : title;
+  const reading = (page?.kind === "detail" || page?.kind === "files") && !!page.pr;
+  const caption = reading
+    ? ""
+    : panel.narrow && page?.kind === "diff"
+      ? title.slice(title.lastIndexOf("/") + 1)
+      : title;
   const action = view?.action;
   return h_flex()
     .h(34)
@@ -37,7 +42,7 @@ export function renderToolbar(panel: PanelControls, frame: Frame, t: Theme, refr
         ),
       ),
     )
-    .when(!panel.narrow, (el) =>
+    .when(!panel.narrow && !reading, (el) =>
       el.child(
         svg("mods/workspace-chrome/prs.svg")
           .size(14)
@@ -67,25 +72,12 @@ export function renderToolbar(panel: PanelControls, frame: Frame, t: Theme, refr
           .tooltip(tooltip("Review order", keys?.activateLast)),
       ),
     )
-    .when(action === "merge", (el) =>
-      el.child(
-        actionButton(
-          panel,
-          "pr-merge",
-          page?.kind === "stack" ? "Merge stack…" : "Merge…",
-          (cx) => page && panel.pick(page, "merge-options", cx),
-          t,
-        )
-          .text_color(t.accent)
-          .tooltip(tooltip("Review merge options", keys?.merge)),
-      ),
-    )
     .when(!!pr, (el) =>
       el.child(
         actionButton(
           panel,
           "pr-review",
-          panel.narrow && !reviewCount ? "Review" : `Review (${reviewCount})`,
+          !reviewCount ? "Review" : `Review (${reviewCount})`,
           (cx) => page && panel.reviewPage(page, cx),
           t,
         )

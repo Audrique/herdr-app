@@ -3,7 +3,7 @@ import { location } from "../../review/drafts.js";
 import type { RowActions } from "../controls.js";
 import { row } from "../controls.js";
 import type { PageOf } from "../navigation.js";
-import { paragraphs, prose } from "../text.js";
+import { draftPreview, prose } from "../text.js";
 
 export function deliveryRows(panel: RowActions, page: PageOf<"deliver">): Array<PullRow> {
   const { pr } = page;
@@ -21,7 +21,7 @@ export function deliveryRows(panel: RowActions, page: PageOf<"deliver">): Array<
           prose("Ask this agent to address all comments. Drafts stay local."),
         ]
       : [prose(`Publish one review on ${pr.url} at ${pr.headRefOid.slice(0, 7)}. Published drafts will be removed.`)]),
-    ...page.drafts.flatMap((d) => [{ heading: location(d.anchor), id: `where:${d.id}` }, ...paragraphs(d.body, d.id)]),
+    ...page.drafts.flatMap((d) => [{ heading: location(d.anchor), id: `where:${d.id}` }, draftPreview(d)]),
   ];
 }
 

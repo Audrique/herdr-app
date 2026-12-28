@@ -1,6 +1,17 @@
 import { isObject, isArray } from "../shared/json.js";
 import type { JsonObject, Json } from "../shared/json.js";
-import type { Activity, Check, Comment, Detail, FileChange, GitHubStack, MergePolicy } from "../../../types/pulls.js";
+import type {
+  Timeline,
+  Post,
+  Activity,
+  Check,
+  Comment,
+  Detail,
+  FileChange,
+  GitHubStack,
+  MergePolicy,
+  MergeMessage,
+} from "../../../types/pulls.js";
 import { urlFor } from "../shared/projects/checkout.js";
 
 type Field = Json | undefined;
@@ -149,8 +160,10 @@ export function detail(data: JsonObject, repo: string, number: number): Detail {
     baseRefName: required(base.ref, "base branch"),
     baseRefOid: required(base.sha, "base revision"),
     changedFiles: count(data.changed_files),
+    comments: typeof data.comments === "number" ? count(data.comments) + count(data.review_comments) : undefined,
     additions: count(data.additions),
     deletions: count(data.deletions),
+    createdAt: text(data.created_at),
     updatedAt: text(data.updated_at),
     stack: stack(data.stack, number),
   };
@@ -184,6 +197,7 @@ export function policyOf(data: JsonObject, repo: string): MergePolicy {
 function check(value: Json): Check {
   const node = object(value);
   return {
+    id: text(node.id),
     name: text(node.name),
     context: text(node.context),
     state: text(node.state),
@@ -201,8 +215,18 @@ export function snapshot(response: Json, repo: string, pr: Detail) {
   return { ...id, headRefOid: pr.headRefOid, baseRefOid: pr.baseRefOid, id: text(node.id), node };
 }
 
+export function messagesOf({ node }: ReturnType<typeof snapshot>) {
+  function read(method: "merge" | "squash"): MergeMessage | undefined {
+    const title = text(node[`${method}Title`]);
+    const body = text(node[`${method}Body`]);
+    return title?.trim() && !/[\r\n\0]/.test(title) && body !== undefined && !body.includes("\0")
+      ? { title, body }
+      : undefined;
+  }
+  return { merge: read("merge"), squash: read("squash") };
+}
+
 export function activityOf({ node, ...live }: ReturnType<typeof snapshot>): Activity {
-  const reviews = isObject(node.reviews) ? node.reviews : undefined;
   const head = isObject(node.commits) ? array(node.commits.nodes)[0] : undefined;
   const commit = head ? object(object(head).commit) : undefined;
   if (commit && commit.oid !== live.headRefOid) {
@@ -214,16 +238,48 @@ export function activityOf({ node, ...live }: ReturnType<typeof snapshot>): Acti
     ...live,
     ...mergeFields(node),
     reviewDecision: text(node.reviewDecision),
-    reviews: reviews
-      ? array(reviews.nodes).map((value) => {
-          const row = object(value);
-          return { author: author(row.author), state: required(row.state, "review state"), body: text(row.body) };
-        })
-      : [],
-    reviewCount: reviews ? count(reviews.totalCount) : undefined,
     statusCheckRollup: contexts ? array(contexts.nodes).map(check) : [],
     checkCount: contexts ? count(contexts.totalCount) : undefined,
     checkState: text(rollup?.state),
+  };
+}
+
+function timestamp(value: Field) {
+  const date = required(value, "post date");
+  if (!Number.isFinite(Date.parse(date))) {
+    throw new Error("Invalid GitHub post date.");
+  }
+  return date;
+}
+
+export function timelineOf({ node }: ReturnType<typeof snapshot>): Timeline {
+  const feed = object(node.timelineItems);
+  const page = object(feed.pageInfo);
+  const items = new Map<string, Post>();
+  for (const entry of array(feed.nodes)) {
+    const post = object(entry);
+    const review = post.__typename === "PullRequestReview";
+    if (!review && post.__typename !== "IssueComment") {
+      throw new Error("Unrecognized GitHub activity.");
+    }
+    if (review && post.state === "PENDING") {
+      continue;
+    }
+    const id = required(post.id, "post ID");
+    items.set(id, {
+      id,
+      author: author(post.author),
+      body: text(post.body) ?? "",
+      createdAt: timestamp(review ? post.submittedAt : post.createdAt),
+      review: review ? required(post.state, "review state") : undefined,
+    });
+  }
+  if (typeof page.hasPreviousPage !== "boolean") {
+    throw new Error("Incomplete GitHub history.");
+  }
+  return {
+    items: Array.from(items.values()),
+    before: page.hasPreviousPage ? required(page.startCursor, "history cursor") : undefined,
   };
 }
 
@@ -252,7 +308,7 @@ export function commentsOf(data: Json): Array<Comment> {
       commit_id: text(row.commit_id),
       side: text(row.side),
       user: author(row.user),
-      created_at: required(row.created_at, "comment date"),
+      created_at: timestamp(row.created_at),
       path: text(row.path),
       line: positive(row.line) ? row.line : undefined,
       body: text(row.body) ?? "",
@@ -260,7 +316,7 @@ export function commentsOf(data: Json): Array<Comment> {
   });
 }
 
-export function checkedQueue(data: Json, repo: string) {
+export function checkedMergeRules(data: Json, repo: string) {
   const values = repository(data);
   if (
     text(values.nameWithOwner)?.toLowerCase() !== repo.toLowerCase() ||
@@ -268,7 +324,36 @@ export function checkedQueue(data: Json, repo: string) {
   ) {
     throw new Error("Cannot verify merge queue.");
   }
-  return values.mergeQueue !== null;
+  const preference = text(values.viewerDefaultMergeMethod)?.toLowerCase();
+  // GitHub intersects repository settings with every active rule on
+  // the target ref. An incomplete list cannot establish direct access.
+  const ref = isObject(values.ref) ? values.ref : {};
+  const rules = isObject(ref.rules) ? ref.rules : {};
+  const nodes = isArray(rules.nodes) ? rules.nodes.filter(isObject) : [];
+  const complete =
+    isArray(rules.nodes) &&
+    nodes.length === rules.nodes.length &&
+    isObject(rules.pageInfo) &&
+    rules.pageInfo.hasNextPage === false;
+  const linear =
+    (isObject(ref.refUpdateRule) && ref.refUpdateRule.requiresLinearHistory === true) ||
+    nodes.some((rule) => rule.type === "REQUIRED_LINEAR_HISTORY");
+  const permitted = (method: string) =>
+    complete &&
+    nodes.every((rule) => {
+      if (rule.type !== "PULL_REQUEST") {
+        return true;
+      }
+      const methods = isObject(rule.parameters) && rule.parameters.allowedMergeMethods;
+      return methods === null || (isArray(methods) && methods.includes(method));
+    });
+  return {
+    queue: values.mergeQueue !== null || nodes.some((rule) => rule.type === "MERGE_QUEUE"),
+    preferred: preference === "merge" || preference === "squash" || preference === "rebase" ? preference : undefined,
+    merge: !linear && permitted("MERGE") && flag(values.mergeCommitAllowed),
+    squash: permitted("SQUASH") && flag(values.squashMergeAllowed),
+    rebase: permitted("REBASE") && flag(values.rebaseMergeAllowed),
+  } as const;
 }
 
 export function confirmComment(response: Json) {

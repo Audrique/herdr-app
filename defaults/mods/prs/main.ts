@@ -1,11 +1,12 @@
-import type { Anchor, Detail, Draft, PullRow } from "../../types/pulls.js";
+import type { Anchor, Detail, Draft, MergeMessage, PullRow } from "../../types/pulls.js";
 import type { PageReads } from "./session/cache.js";
 import { activeVisit, deliveryHost } from "./checkout.js";
 import { github, linkNumber } from "./github/client.js";
 import type { PullAction } from "./github/mutations.js";
-import { mergeMethods, publishAction, publishBatch } from "./github/mutations.js";
+import { mergeMethods, publishAction, publishBatch, suggestedMessage } from "./github/mutations.js";
 import type { Request } from "./pages/controls.js";
-import { moveCursor } from "./pages/cursor.js";
+import { loadOlder, readPull } from "./pages/pulls/read.js";
+import { moveCursor, rememberTop, restoreTab, scrollPost } from "./pages/cursor.js";
 import { pageRows } from "./pages/rows.js";
 import { prepareBatch } from "./pages/merge/batch.js";
 import type { Agent, NewPage, Page, PageOf, PageUpdate } from "./pages/navigation.js";
@@ -19,6 +20,7 @@ import { renderPanel } from "./render/panel.js";
 import { recipient, sendNotes } from "./review/delivery.js";
 import type { Review } from "./review/drafts.js";
 import { handoff, rangeAnchor, reported, trackedBy } from "./review/drafts.js";
+import { otherLinks } from "./session/links.js";
 import { PullSession } from "./session/pulls.js";
 import type { Visit } from "./session/pulls.js";
 import { Utility } from "./shared/desktop/utility.js";
@@ -52,6 +54,10 @@ export default class PullRequests extends View {
 
   declare input: TextareaState;
 
+  declare commitTitle: InputState;
+  declare commitBody: TextareaState;
+  private commitField: keyof MergeMessage = "title";
+
   declare linkInput: InputState;
 
   declare fileInput: InputState;
@@ -76,10 +82,14 @@ export default class PullRequests extends View {
     this.lines = VirtualListScrollHandle.new();
     this.fileScroll = VirtualListScrollHandle.new();
     this.input = TextareaState.new({ placeholder: "Write a review note…", rows: 4 });
+    this.commitTitle = InputState.new({ placeholder: "Commit message" });
+    this.commitBody = TextareaState.new({ placeholder: "Add an optional extended description…", rows: 4 });
     this.linkInput = InputState.new({ placeholder: "#42 or a GitHub PR URL" });
     this.fileInput = InputState.new({ placeholder: "Filter paths in this batch" });
     for (const [editor, kind] of [
       [this.input, "edit"],
+      [this.commitTitle, "confirm-action"],
+      [this.commitBody, "confirm-action"],
       [this.linkInput, "link"],
       [this.fileInput, "diff"],
     ] as const) {
@@ -87,16 +97,25 @@ export default class PullRequests extends View {
         if (
           this.page?.kind !== kind ||
           !this.current(this.page) ||
-          (this.page.kind === "diff" && !this.page.browsing)
+          (this.page.kind === "diff" && !this.page.browsing) ||
+          (this.page.kind === "confirm-action" && (this.page.posting || !suggestedMessage(this.page.operation)))
         ) {
           return editor.blur();
+        }
+        if (kind === "confirm-action") {
+          this.commitField = editor === this.commitTitle ? "title" : "body";
+          const at = this.page.selection.indexOf(`commit:${this.commitField}`);
+          if (at >= 0) {
+            this.page.at = at;
+            this.reveal = true;
+          }
         }
         this.typing = true;
         this.nav.input(true);
         cx.notify();
       });
       editor.on("blur", (_e, cx) => {
-        if (this.page?.kind !== kind) {
+        if (this.page?.kind !== kind || (kind === "confirm-action" && this.editor() !== editor)) {
           return;
         }
         this.typing = false;
@@ -104,6 +123,19 @@ export default class PullRequests extends View {
         cx.notify();
       });
     }
+    this.commitTitle.on("change", (_e, cx) => {
+      const page = this.page;
+      if (page?.kind === "confirm-action" && page.warning && this.commitTitle.value().trim()) {
+        page.note = undefined;
+        page.warning = false;
+        cx.notify();
+      }
+    });
+    this.commitTitle.on("submit", () => {
+      if (this.page?.kind === "confirm-action" && this.current(this.page) && this.typing) {
+        this.commitBody.focus();
+      }
+    });
     this.fileInput.on("change", (_e, cx) => {
       const page = this.page;
       if (page?.kind !== "diff" || !page.browsing || !this.current(page)) {
@@ -183,6 +215,13 @@ export default class PullRequests extends View {
   }
 
   show(page: NewPage, cx: Context) {
+    if (this.page && this.page !== page) {
+      rememberTop(this.page, this.scroll);
+      restoreTab(this.page);
+      if (this.page.kind === "files") {
+        this.changes.remember(this.page);
+      }
+    }
     if (this.page?.kind === "diff" && this.page.file) {
       const current = this.page;
       if (this.typing) {
@@ -376,38 +415,11 @@ export default class PullRequests extends View {
     }
     const parent = this.page?.kind === "detail" && this.page.pr?.number === number ? this.page.parent : this.page;
     const page: NewPage = { kind: "detail", title: `#${number}`, parent, at: 1 };
-    this.loadReview(page, cx, async (api) => {
-      const pr = await api.pull(number);
-      if (!this.current(page)) {
-        return;
-      }
-      this.session.remember(pr);
-      const [activity, groups] = await Promise.all([
-        api.activity(pr).catch(() => null),
-        api.conversation(pr).catch(() => null),
-      ]);
-      if (!this.current(page)) {
-        return;
-      }
-      // GitHub may finish computing mergeability between the REST read and
-      // this revision-checked activity response.
-      if (
-        activity?.mergeable &&
-        activity.mergeable !== "UNKNOWN" &&
-        (pr.mergeable !== activity.mergeable ||
-          (activity.mergeStateStatus && pr.mergeStateStatus !== activity.mergeStateStatus))
-      ) {
-        const checked = {
-          ...pr,
-          mergeable: activity.mergeable,
-          mergeStateStatus: activity.mergeStateStatus ?? pr.mergeStateStatus,
-        };
-        this.session.remember(checked);
-        this.session.cache.remember(checked);
-        return { pr: checked, activity, groups };
-      }
-      return { pr, activity, groups };
-    });
+    this.loadReview(page, cx, (api) => readPull(number, api, this.session, () => this.current(page)));
+  }
+
+  older(page: PageOf<"detail">, cx: Context) {
+    loadOlder(this, page, cx);
   }
 
   edit(pr: Detail, cx: Context, anchor?: Anchor | null, existing?: Draft) {
@@ -422,14 +434,27 @@ export default class PullRequests extends View {
     this.input.focus();
   }
 
+  focusCommit(field: keyof MergeMessage) {
+    (field === "title" ? this.commitTitle : this.commitBody).focus();
+  }
+
   editor() {
+    if (this.page?.kind === "confirm-action") {
+      return this.commitField === "title" ? this.commitTitle : this.commitBody;
+    }
     return this.page?.kind === "diff" ? this.fileInput : this.page?.kind === "link" ? this.linkInput : this.input;
   }
 
   leaveInput(cx: Context) {
+    const editor = this.editor();
     this.typing = false;
     this.nav.normal();
-    this.nav.restoreFocus(this.editor());
+    // The form reuses both fields. Release native focus even if the
+    // terminal is unavailable so reopening still starts on Cancel.
+    if (this.page?.kind === "confirm-action") {
+      editor.blur();
+    }
+    this.nav.restoreFocus(editor);
     cx.notify();
   }
 
@@ -671,6 +696,11 @@ export default class PullRequests extends View {
   }
 
   confirmAction(operation: PullAction, cx: Context) {
+    const message = suggestedMessage(operation);
+    if (message) {
+      this.commitTitle.set_value(message.title);
+      this.commitBody.set_value(message.body);
+    }
     this.show(
       {
         kind: "confirm-action",
@@ -688,8 +718,28 @@ export default class PullRequests extends View {
   }
 
   publish(page: PageOf<"confirm-action">, cx: Context) {
+    if (!this.current(page) || page.posting) {
+      return;
+    }
+    let operation = page.operation;
+    const message = suggestedMessage(operation);
+    if (operation.kind === "merge" && message) {
+      const title = this.commitTitle.value();
+      const body = this.commitBody.value();
+      if (!title.trim()) {
+        page.note = "Enter a commit message before merging.";
+        page.warning = true;
+        this.focusCommit("title");
+        return cx.notify();
+      }
+      // Freeze the edits at confirmation, before any asynchronous reads.
+      // An untouched form keeps GitHub's automatic message.
+      if (title !== message.title || body !== message.body) {
+        operation = { ...operation, editedMessage: { title, body } };
+      }
+    }
     this.submit(page, cx, async (_review, cx) => {
-      const note = await publishAction(this.client(page), page.operation, (ms) => cx.sleep(ms));
+      const note = await publishAction(this.client(page), operation, (ms) => cx.sleep(ms));
       if (this.current(page)) {
         this.refresh(cx, false, note);
       }
@@ -700,12 +750,21 @@ export default class PullRequests extends View {
     if (!this.current(page)) {
       return;
     }
+    restoreTab(page);
     if (tab === 1 && page.kind === "detail" && page.pr) {
-      this.changes.showBatch(page.pr, 1, cx);
+      this.changes.reopen(page, page.pr, cx);
     }
     if (tab === 0 && page.kind === "files") {
       this.back(cx);
     }
+  }
+
+  owners() {
+    return otherLinks(this.session.review, spaces());
+  }
+
+  resume(id: string) {
+    run("space.select", { id });
   }
 
   rows(page: Page): Array<PullRow> {
@@ -732,6 +791,9 @@ export default class PullRequests extends View {
       return;
     }
     const { item } = choice;
+    if (item.id === "older") {
+      return item.action?.(cx);
+    }
     if (page.kind === "diff" && page.visual !== undefined) {
       if (item.anchor) {
         page.at = choice.at;
@@ -748,7 +810,10 @@ export default class PullRequests extends View {
     this.nav.select();
     page.onBack = false;
     page.at = choice.at;
-    this.reveal = true;
+    if (!item.tabs) {
+      page.tabFrom = undefined;
+    }
+    this.reveal = !item.post;
     if (item.threads && page.pr) {
       this.show(
         {
@@ -798,14 +863,16 @@ export default class PullRequests extends View {
       return;
     }
     if (key === "merge-options") {
-      if (page?.kind === "detail" || page?.kind === "stack") {
-        this.pick(page, key, cx);
+      if ((page?.kind === "detail" || page?.kind === "stack") && !page.loading) {
+        // A shortcut can open the menu from a comment far above the
+        // merge box. Leave focus on that comment when Cancel returns.
+        page.selection.pick(this.rows(page), key)?.item.action?.(cx);
       }
       return;
     }
     if (page && key === "browse-files" && !page.loading && !page.error) {
       if (page.kind === "detail" && page.pr) {
-        return this.changes.showBatch(page.pr, 1, cx);
+        return this.switchTab(page, 1, cx);
       }
       if (page.kind === "files" && page.files.length) {
         return this.changes.browseList(page, cx);
@@ -847,18 +914,34 @@ export default class PullRequests extends View {
       }
       if (page.kind === "link" || page.kind === "edit") {
         this.editor().focus();
+      } else if (page.kind === "confirm-action") {
+        const field = page.selection.chosen(this.rows(page), page.at)?.commitField;
+        if (field) {
+          this.focusCommit(field);
+        }
       } else if (page.pr && ["detail", "conversation", "files"].includes(page.kind)) {
         this.edit(page.pr, cx, page.anchor);
       }
       return;
     }
+    if (scrollPost(page, key, this.scroll)) {
+      this.reveal = false;
+      return cx.notify();
+    }
     if (
       moveCursor(page, key, () => {
         const handle = page.kind === "diff" ? this.lines : page.cardSizes ? this.cards : this.scroll;
-        return { height: handle?.viewport_size().height || 400, line: page.kind === "diff" ? patchHeight() : 54 };
+        const file =
+          page.kind === "files" && page.measuredFrom !== undefined
+            ? this.scroll.list_position(Math.max(0, page.at - page.measuredFrom))
+            : null;
+        return {
+          height: handle?.viewport_size().height || 400,
+          line: page.kind === "diff" ? patchHeight() : file?.height || 54,
+        };
       })
     ) {
-      this.reveal = !page.onBack;
+      this.reveal = !page.onBack && !page.tabFrom;
       cx.notify();
     }
   }

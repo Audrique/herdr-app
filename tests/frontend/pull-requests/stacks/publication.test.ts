@@ -76,6 +76,20 @@ test("one preview combines native and proposed layers without changing native me
   expect(mergeLayers(liveTip, partial)).toEqual([]);
 });
 
+test("a stale stack map cannot substitute another layer in a merge", () => {
+  const stack = required(sessionStacks([liveTip, baseLayer], repo).get(11));
+  for (const lower of [
+    { ...baseLayer, number: liveTip.number },
+    { ...baseLayer, stack: { ...baseLayer.stack, number: 7 } },
+    { ...baseLayer, stack: { ...baseLayer.stack, position: 2 } },
+    { ...baseLayer, stack: { ...baseLayer.stack, size: 3 } },
+    { ...baseLayer, stack: { ...baseLayer.stack, base: { ref: "other" } } },
+  ]) {
+    const layers = [stack.layers[0], { ...stack.layers[1], pr: lower }];
+    expect(mergeLayers(liveTip, { ...stack, layers })).toEqual([]);
+  }
+});
+
 test("siblings, ambiguous tips, moved refs, forks, cycles and non-tip targets cannot extend native stacks", () => {
   for (const list of [
     [baseLayer, liveTip, { ...top, baseRefName: baseLayer.headRefName, baseRefOid: baseLayer.headRefOid }],

@@ -196,7 +196,11 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   keeps Back separate from [rows](../../defaults/mods/prs/pages/rows.ts).
   Pick by the painted index for keys or the painted ID for clicks. Recheck
   the ID against live data before acting. [File navigation](../../defaults/mods/prs/pages/changes/navigation.ts)
-  restores the cursor per path across batches. The [toolbar](../../defaults/mods/prs/render/toolbar.ts)
+  restores the cursor per path across batches. [Conversation reads](../../defaults/mods/prs/pages/pulls/read.ts)
+  combine independently verified activity, timeline and inline reads.
+  Bookmark a measured post by GitHub ID and offset before loading older
+  pages. Keep raw HTML and image loads disabled in [PR Markdown](../../defaults/mods/prs/render/post.ts).
+  The [toolbar](../../defaults/mods/prs/render/toolbar.ts)
   and [shortcut labels](../../defaults/shared/whistle/presentation/pull-requests.ts)
   consume one [page description](../../defaults/mods/prs/pages/navigation.ts), including
   loading, failure and a missing selection. Sendable notes and [stack actions](../../defaults/mods/prs/github/mutations.ts)

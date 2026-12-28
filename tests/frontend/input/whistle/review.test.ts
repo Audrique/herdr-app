@@ -96,8 +96,8 @@ const offers = (page: string, action: PrView["action"], key: string, user?: stri
 test("the guide offers only actions available for the current PR page", () => {
   for (const [page, name] of [
     ["list", "Session list"],
-    ["files", "Changes"],
-    ["detail", "Overview"],
+    ["files", "Files changed"],
+    ["detail", "Conversation"],
     ["merge", "Merge options"],
     ["stack", "Stack"],
     ["edit", "Links and comments"],
@@ -158,7 +158,7 @@ const onRow = (row?: PrView["row"]) =>
 test("non-code rows do not advertise line comments or range selection", () => {
   assert.ok(!onRow().some((r) => r.shortcut === "}" || r.shortcut === "{"));
   assert.ok(onRow("thread").some((r) => r.label === "Open the selected thread"));
-  assert.ok(onRow("back").some((r) => r.label === "Return to Changes"));
+  assert.ok(onRow("back").some((r) => r.label === "Return to Files changed"));
   for (const row of ["heading", "thread", "back"] as const) {
     assert.ok(!onRow(row).some((r) => /comment on|Visual Line/i.test(r.label)));
   }

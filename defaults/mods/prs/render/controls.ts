@@ -1,5 +1,5 @@
 import type { Shared, Theme } from "../../../frontend.js";
-import type { PullRow } from "../../../types/pulls.js";
+import type { FileChange, PullRow } from "../../../types/pulls.js";
 import type { ChangeNavigator } from "../pages/changes/navigation.js";
 import type { Action } from "../pages/controls.js";
 import type { NewPage, Page, PageOf } from "../pages/navigation.js";
@@ -16,6 +16,12 @@ export const shortcut = (key: string | undefined, action: string) => (key ? `${k
 export const tooltip = (action: string, key?: string) => (key ? `${action} · ${key}` : action);
 
 export const hints = (...actions: Array<string>) => actions.filter(Boolean).join("  ·  ");
+
+export function fileMark(file: FileChange, t: Theme) {
+  const status = file.status === "removed" ? "D" : file.status[0]?.toUpperCase();
+  const color = status === "D" ? t.ansi1 : status === "A" ? t.ansi2 : t.muted;
+  return div().w(14).flex_none().text_size(10).font_bold().text_color(color).child(status);
+}
 
 export function actionButton(panel: PanelControls, id: string, title: string, action: Action, t: Theme) {
   return div()
@@ -41,6 +47,8 @@ export interface PanelControls {
   readonly fileScroll: VirtualListScrollHandle;
   readonly scroll: ScrollHandle;
   readonly input: TextareaState;
+  readonly commitTitle: InputState;
+  readonly commitBody: TextareaState;
   readonly linkInput: InputState;
   readonly fileInput: InputState;
   reveal: boolean;

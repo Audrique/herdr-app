@@ -227,7 +227,8 @@ export default class KitchenSink extends View {
     this.vListHandle = VirtualListScrollHandle.new();
     this.vListHandle.scroll_to_item(1, "top");
     this.vListHandle.scroll_to_bottom();
-    this.scrollHandle.scroll_to_item(0);
+    this.scrollHandle.list_position();
+    this.scrollHandle.scroll_to_item(0, 0);
 
     // Retained input states
     this.input = InputState.new({ placeholder: "Type here", value: "hello" });
@@ -929,6 +930,7 @@ export default class KitchenSink extends View {
                 .selectable(true)
                 .scrollable(false)
                 .raw_html(false)
+                .markdown_images(false)
                 .highlight_range(0, 8, "#334155")
                 .on_link_click((_url, cx) => cx.notify())
                 .on_selection_change((_sel, cx) => cx.notify()),

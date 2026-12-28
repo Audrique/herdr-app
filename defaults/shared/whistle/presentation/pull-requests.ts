@@ -65,7 +65,7 @@ export function reviewHelp(
     add(k.next, "Next file");
     const selected = page === "diff" ? row : undefined;
     if (selected === "back") {
-      add(k.pick, "Return to Changes", "back");
+      add(k.pick, "Return to Files changed", "back");
     } else if (selected === "thread") {
       add(alternatives(k.pick, k.type), "Open the selected thread", "thread", k.pick || k.type);
     } else if (selected !== "heading") {
@@ -123,27 +123,27 @@ export function reviewHelp(
     add(k.pick, result ? "Refresh pull requests" : "Activate the selected action", result ? "refresh" : "choose");
     add(parent, result ? "Refresh pull requests" : "Go back without submitting", result ? undefined : "back", back);
   });
-  group("Overview", page === "detail", (add) => {
-    add(k.files, "Jump to Changes", "Changes");
+  group("Conversation", page === "detail", (add) => {
+    add(k.files, "Jump to Files changed", "files");
     if (page !== "detail" || action === "merge") {
       add(k.merge, "Review merge options when available", "merge");
     }
     add(k.move, "Move between actions, checks and reviews");
-    add(k.pan, "Select Overview or Changes");
+    add(k.pan, "Select Conversation or Files changed");
     add(k.pick, "Activate the selected tab or action");
     add(k.review, "Review local comments", "review");
     add(k.type, "Draft a comment", "comment");
     add(k.activateLast, "Refresh this PR from GitHub", "refresh");
     add(parent, "Return to the previous view", "back", back);
   });
-  group("Changes", page === "files", (add) => {
+  group("Files changed", page === "files", (add) => {
     if (page === "files" && row === "back") {
-      add(k.pick, "Return to Overview", "Overview");
+      add(k.pick, "Return to Conversation", "Conversation");
       add(k.move, "Choose a file or another batch", "files");
       return;
     }
     add(k.move, "Choose a file or another batch", row === "tabs" ? undefined : "files");
-    add(k.pan, "Select Overview or Changes", row === "tabs" ? "tabs" : undefined);
+    add(k.pan, "Select Conversation or Files changed", row === "tabs" ? "tabs" : undefined);
     add(
       k.pick,
       "Open a file or activate the selected tab",
@@ -152,7 +152,7 @@ export function reviewHelp(
     add(k.files, "Open the file browser and diff", "browse");
     add(k.review, "Review local comments");
     add(k.type, "Draft a comment on the PR");
-    add(parent, "Return to Overview", "back", back);
+    add(parent, "Return to Conversation", "back", back);
   });
   group("Stack", page === "stack", (add) => {
     if (page !== "stack" || action === "merge") {
@@ -176,7 +176,11 @@ export function reviewHelp(
   });
   group("Confirmations", page === "confirm" || page === "confirm-action" || page === "deliver", (add) => {
     add(k.move, "Move from Cancel to the action", "move");
-    add(k.pick, "Activate the selected choice", "choose");
+    if (row === "commit") {
+      add(alternatives(k.type, k.pick), "Edit the selected commit field", "edit", k.type || k.pick);
+    } else {
+      add(k.pick, "Activate the selected choice", "choose");
+    }
     add(parent, "Cancel and go back", "cancel", back);
   });
   group("Links and comments", page === "link" || page === "edit" || page === "conversation", (add) => {

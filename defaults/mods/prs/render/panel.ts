@@ -55,7 +55,7 @@ export function renderPanel(panel: PanelControls, frame: Frame, t: Theme) {
   const composing = page.kind === "edit" && page.parent?.kind === "diff";
   if (page.kind === "diff") {
     root.child(renderFileStrip(panel, page, t, keys));
-  } else if (visit && panel.session.checkout && !composing) {
+  } else if (visit && panel.session.checkout && !composing && page.kind === "list") {
     root.child(
       div()
         .px(12)

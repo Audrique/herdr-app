@@ -1,5 +1,5 @@
 import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
-import { result } from "./github";
+import { result, snapshotResult } from "./github";
 import { currentPage, place, tasks, view } from "./panel";
 import { repo, store } from "./pulls";
 import { stackMembers } from "./stacks";
@@ -18,17 +18,27 @@ export const repository = {
 };
 
 export function queueResponse(enabled: boolean) {
-  return { data: { repository: { nameWithOwner: repo, mergeQueue: enabled ? { id: "queue" } : null } } };
+  return {
+    data: {
+      repository: {
+        nameWithOwner: repo,
+        mergeQueue: enabled ? { id: "queue" } : null,
+        ref: { refUpdateRule: null, rules: { nodes: [], pageInfo: { hasNextPage: false } } },
+      },
+    },
+  };
 }
 
 export function actionPanel(
   response: (args: Array<string>) => object,
   settings = (_args: Array<string>): object => repository,
   queue = (_args: Array<string>): object => queueResponse(false),
+  messages?: object,
 ) {
   const calls: Array<Array<string>> = [];
   const policyCalls: Array<Array<string>> = [];
   const queueCalls: Array<Array<string>> = [];
+  const previewCalls: Array<Array<string>> = [];
   const { panel, switchSession } = view({
     exec: async (cmd: string, args: Array<string>) => {
       expect(cmd).toBe("gh");
@@ -38,6 +48,10 @@ export function actionPanel(
         return result(settings(args));
       }
       if (args[3] === "graphql") {
+        if (args[5].includes("viewerMergeHeadlineText")) {
+          previewCalls.push(args);
+          return snapshotResult(messages ?? null);
+        }
         queueCalls.push(args);
         return result(queue(args));
       }
@@ -45,6 +59,20 @@ export function actionPanel(
       return result(response(args));
     },
   });
+  const focuses: Array<string> = [];
+  function editor(name: string) {
+    let value = "";
+    return {
+      set_value: (text: string) => {
+        value = text;
+      },
+      value: () => value,
+      focus: () => {
+        focuses.push(name);
+      },
+    };
+  }
+  Object.assign(panel, { commitTitle: editor("title"), commitBody: editor("body") });
   const { cx, done } = tasks();
   let refreshed: string | undefined;
   panel.refresh = (_cx, _automatic, note) => {
@@ -63,5 +91,17 @@ export function actionPanel(
     page.at = page.selection.reconcile(rows, at);
     panel.navigate("pick", cx);
   }
-  return { calls, policyCalls, queueCalls, panel, switchSession, cx, done, pick, refreshed: () => refreshed };
+  return {
+    calls,
+    policyCalls,
+    queueCalls,
+    previewCalls,
+    focuses,
+    panel,
+    switchSession,
+    cx,
+    done,
+    pick,
+    refreshed: () => refreshed,
+  };
 }
