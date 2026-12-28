@@ -118,7 +118,9 @@ export class Utility {
   }
 
   frame(root: Element) {
-    return this.enabled ? fieldOutline("panel", true)(root, true, 6) : root;
+    return this.enabled && shared("whistle")?.fullscreen?.id !== this.field
+      ? fieldOutline("panel", true)(root, true, 6)
+      : root;
   }
 
   mark(el: Element, selected: boolean, radius = 6) {

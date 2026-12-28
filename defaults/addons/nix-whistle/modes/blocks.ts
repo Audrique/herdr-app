@@ -15,6 +15,7 @@ export type Recipe =
   | Run
   | { keynav: string }
   | { range: RangeStart }
+  | { fullscreen: NonNullable<Model["fullscreen"]> }
   | { terminal: true }
   | { focus: string | null | undefined }
   | { session: string }
@@ -105,6 +106,8 @@ const closeTool = ({ id, space }: Target) =>
   id && run(`sheet-tabs.close-utility:${id}:${encodeURIComponent(space ?? "")}`);
 const editAddress = ({ id, space }: Target) =>
   id === "browser" && space && run(`nix-browser.edit:${encodeURIComponent(space)}`);
+const fullscreenUtility: Handler = ({ id }, { focused }) =>
+  id && { fullscreen: { kind: "utility", id, space: focused?.space ?? null } };
 
 function fold(expand: boolean): Handler {
   return ({ kind, id }, world) => {
@@ -165,6 +168,7 @@ const tabs = whistle("horizontal", {
   .visualLine("tab", "tabs", "Tabs");
 
 const panes = whistle("spatial", {
+  fullscreen: ({ id }, { focused }) => id && focused?.tab && { fullscreen: { kind: "pane", id, tab: focused.tab } },
   create: ({ id }) => id && run("pane.split", { pane: id, direction: "right" }),
   close: ({ id }) => id && run("pane.close", { pane: id }),
 })
@@ -178,6 +182,7 @@ const strip = whistle("horizontal", {
 });
 
 const frame = whistle("spatial", {
+  fullscreen: fullscreenUtility,
   edit: editAddress,
   pick: ({ id }) => ({ focus: id }),
   cancel: () => ({ terminal: true }),
@@ -185,6 +190,7 @@ const frame = whistle("spatial", {
 }).resize("panel");
 
 const contents = whistle("vertical", {
+  fullscreen: fullscreenUtility,
   edit: editAddress,
   pick: () => ({ keynav: "pick" }),
   cancel: () => ({ keynav: "cancel" }),

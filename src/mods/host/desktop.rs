@@ -1,6 +1,6 @@
 use super::{WindowHost, strings};
 use crate::{
-    mods::{Request, from_host, set_shared, to_host},
+    mods::{Request, to_host},
     workspace::{app_dir, home},
 };
 use herdr_shell::{HostArguments, HostError, HostModule, HostValue};
@@ -88,10 +88,6 @@ pub(super) fn bind(module: HostModule, host: Rc<WindowHost>) -> HostModule {
         })
         .function("playSound", |a| {
             crate::workspace::settings::get().sounds.play(a.string(0)?);
-            Ok(HostValue::Null)
-        })
-        .function("setShared", |a| {
-            set_shared(a.string(0)?.to_owned(), from_host(a.value(1)?));
             Ok(HostValue::Null)
         })
         .function("setAgentOrder", move |a| {

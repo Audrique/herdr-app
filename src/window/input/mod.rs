@@ -71,6 +71,12 @@ impl AppWindow {
         if dialog.is_none() && window.focus_was_yielded() {
             self.focused_block = None;
         }
+        // A terminal under a fullscreen utility has no GPUI focus path.
+        // Keep Whistle reachable until an editor or dialog takes the keys.
+        if dialog.is_none() && self.fullscreen_utility() {
+            self.focus.focus(window, cx);
+            return;
+        }
         // A mod block holding the keyboard gets it back (a popup over it closed).
         if dialog.is_none()
             && self
@@ -167,7 +173,8 @@ impl AppWindow {
     pub(in crate::window) fn refocus_pane(&self, window: &mut Window, cx: &mut App) {
         let dialog = self.overlays.iter().any(|o| o.kind.modal_keys());
         let window_holds_keys = window.focused(cx).is_none() || self.focus.is_focused(window);
-        if dialog || self.focused_block.is_some() || !window_holds_keys {
+        if dialog || self.fullscreen_utility() || self.focused_block.is_some() || !window_holds_keys
+        {
             return;
         }
         if let Some(f) = self

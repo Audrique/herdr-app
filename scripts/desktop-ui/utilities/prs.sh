@@ -75,8 +75,15 @@ PY
   key shift+u p
   field panel
   await outlined prs-frame 755 770 200
+  # The frame owns fullscreen. After entering the list, Escape restores
+  # the panel and f keeps its file browsing meaning inside the review.
+  key f
+  await shared_state '.whistle.fullscreen.id == "prs"'
   key Return
   field prs
+  await shared_state '.whistle.fullscreen.id == "prs"'
+  key Escape
+  await shared_state '.whistle.fullscreen == null and .whistle.field == "prs"'
   # The field can become active before the first GitHub page arrives.
   await outlined repository-heading 95 160 200
   key Return j

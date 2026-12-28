@@ -15,6 +15,12 @@ or remote debugging connection. **Ctrl+Space** returns to
 **e** to [select the browser's address bar](images/browser/edit-address.png)
 or use the browser's normal shortcuts while the page has focus.
 
+For [fullscreen](images/whistle/browser-fullscreen.png) on Linux, press
+**Ctrl+Space** from the page, then **f**. The browser keeps its own tabs
+and toolbar. Use **Enter** to resume browsing or **e** to edit the address.
+Return to Whistle and press **f** or **Esc** to restore the
+[same tabs in the panel](images/whistle/browser-panel.png).
+
 ## Profiles and links
 
 On Linux click [**Settings** below the browser](images/browser/settings.png).

@@ -7,7 +7,7 @@ import { keyLabel } from "../shared/whistle/keys.js";
 import { selectedRows, VISUAL_ACCENT, VISUAL_SECONDARY } from "../shared/input/visual-lines.js";
 import { visualBlocks } from "../modes/blocks.js";
 import { groupAt } from "../bindings/composition.js";
-import { headerFor, guideKeys, navigationKeys, welcomeKeys } from "./shortcuts.js";
+import { headerFor, guideKeys, navigationKeys, welcomeKeys, fullscreenKey } from "./shortcuts.js";
 import { hints, config as configFacts } from "./hints.js";
 import { raised } from "../model.js";
 import { changes, pushes } from "./events.js";
@@ -63,6 +63,12 @@ export function state(model: Model, world: World, why: Inert | null = null): Whi
   }
   if (world.sticky) {
     snapshot.sticky = true;
+    if (enabled && !why && model.fullscreen) {
+      snapshot.fullscreen = model.fullscreen;
+    }
+    if (model.config && f && !resize && !model.visual && !model.sequence) {
+      snapshot.fullscreenKey = fullscreenKey(model.config, f, world);
+    }
     snapshot.utilityShortcuts = enabled && !why ? model.config?.utilityShortcuts : {};
     if (model.config && world.desktop) {
       snapshot.desktop = world.desktop;

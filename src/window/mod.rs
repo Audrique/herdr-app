@@ -5,6 +5,7 @@
 pub(crate) mod browser;
 mod commands;
 mod configuration;
+mod fullscreen;
 mod input;
 pub(crate) mod placement;
 mod render;
@@ -289,6 +290,8 @@ pub struct AppWindow {
     pointer: Point<Pixels>,
     host: Rc<mods::WindowHost>,
     whistle_pane_hover: Option<String>,
+    fullscreen: Option<fullscreen::Presentation>,
+    screen: fullscreen::Screen,
     /// Where a press on a `window_drag` node started, until it moves the window.
     drag_from: Option<Point<Pixels>>,
     titlebar_applied: Option<(crate::layout::Titlebar, Option<[f32; 2]>)>,

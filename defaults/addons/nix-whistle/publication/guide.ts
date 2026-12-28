@@ -225,6 +225,7 @@ function guide(
     ["close", "Review closing this session"],
   ]);
   const pane = rows("Panes", "pane", [
+    ["fullscreen", "Toggle fullscreen for this pane"],
     ["visual", "Select visible panes in split order"],
     ["create", "Split right"],
     ["close", "Close pane"],
@@ -247,9 +248,10 @@ function guide(
 
   const tool = group("Utilities · Strip, frame and contents", here("frame", "utilities") || (here("utility") && !inPR));
   tool(pick, "Toggle from strip · enter frame · activate row");
+  tool(action("fullscreen"), "Toggle fullscreen from the utility frame");
   tool(action("edit"), "Edit the Browser address");
   tool(own("type"), "Edit the selected input inside a utility");
-  tool(cancel, "Back one level");
+  tool(cancel, "Leave fullscreen or go back one level");
   tool(action("close"), "Close the selected open utility");
 
   const resize = group(

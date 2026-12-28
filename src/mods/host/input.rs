@@ -1,5 +1,5 @@
 use super::WindowHost;
-use crate::mods::{Request, from_host, new_overlay_id, to_host};
+use crate::mods::{Request, from_host, new_overlay_id, set_shared, to_host};
 use herdr_shell::{HostError, HostModule, HostValue};
 use serde_json::Value;
 use std::{cell::RefCell, rc::Rc};
@@ -74,6 +74,7 @@ pub(super) fn bind(module: HostModule, route: Option<u64>, owner: Rc<WindowHost>
     let shortcuts = owner.shortcuts.clone();
     let mode = owner.keyboard.clone();
     let current = owner.clone();
+    let publish = owner.clone();
     let run = owner.clone();
     let open = owner.clone();
     module
@@ -103,6 +104,29 @@ pub(super) fn bind(module: HostModule, route: Option<u64>, owner: Rc<WindowHost>
                 .filter(|input| Some(input.copy) == route)
                 .map(|input| to_host(&input.navigation))
                 .unwrap_or(HostValue::Null))
+        })
+        .function("setShared", move |a| {
+            let key = a.string(0)?;
+            let value = from_host(a.value(1)?);
+            // Capture the anchor's transition before the next key can switch
+            // to TYPE. A saved value or a publication in another window must
+            // never put this window into fullscreen.
+            if key == "whistle"
+                && let Some(anchor) = route.filter(|id| publish.keyboard.owner() == Some(*id))
+            {
+                let target = value.get("fullscreen").filter(|_| {
+                    value["v"] == 1 && value["enabled"] == true && value["inert"].is_null()
+                });
+                publish.request(
+                    route,
+                    Request::WhistleFullscreen {
+                        anchor,
+                        target: target.cloned(),
+                    },
+                );
+            }
+            set_shared(key.to_owned(), value);
+            Ok(HostValue::Null)
         })
         .function("run", move |a| {
             let name = a.string(0)?.to_owned();

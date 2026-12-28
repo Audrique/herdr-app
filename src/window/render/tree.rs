@@ -280,7 +280,7 @@ impl AppWindow {
         }
     }
 
-    fn render_block(
+    pub(super) fn render_block(
         &self,
         n: &Node,
         content: &Content,

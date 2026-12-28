@@ -248,6 +248,23 @@ clicking, creating, splitting or closing panes does not start typing. Normal
 blocks ordinary local terminal keystrokes; explicit paste and scripted terminal
 input still work.
 
+### Fullscreen
+
+On Linux, select a [pane](images/whistle/split.png) or an [open utility](images/whistle/utility-panel.png)
+in Whistle and press **f**. The [selected pane](images/whistle/pane-fullscreen.png)
+or [utility](images/whistle/utility-fullscreen.png) fills the display.
+The sidebar, tab strip, other panes and Whistle bar disappear.
+Press **f** again or **Esc** in Whistle to restore the previous layout.
+
+Use **i** to type in a fullscreen terminal. In Browser, **Enter** resumes
+browsing and **e** edits the address. **Ctrl+Space** returns to Whistle.
+Inside Pull Requests, **f** keeps its file navigation action. Select the
+utility frame to toggle fullscreen there.
+
+Changing the selection, entering Resize or leaving the current view
+restores the workspace. Fullscreen leaves **Shift+P z** pane zoom and
+divider positions intact. It ends when you quit Herdr.
+
 ### Finding shortcuts
 
 The bottom bar shows a few shortcuts for the current view and mode.
@@ -360,7 +377,7 @@ file to restore normal shortcuts.
 | `agents`, `tabs` | `create`, `close`, `rename` for each menu |
 | `panes` | `split-right`, `split-down`, `close`, `rename`, `zoom`, `swap-left`, `swap-down`, `swap-up`, `swap-right` |
 | `utilities` | `prs`, `tasks`, `automations`, `artifacts`, `browser` |
-| `actions` | `guide`, `create`, `close`, `rename`, `edit`, `visual`, `skip`, `fold`, `expand` |
+| `actions` | `guide`, `create`, `close`, `rename`, `edit`, `fullscreen`, `visual`, `skip`, `fold`, `expand` |
 | `review` | `previous-file`, `next-file`, `previous-hunk`, `next-hunk`, `browse-files`, `comment`, `review`, `merge-options`, `back` |
 
 To replace **U p** with **Y q**, change the prefix in `normal` and the
@@ -953,7 +970,8 @@ a new window of your configured browser using its current profile. Your
 existing windows stay where they are. Chrome needs no setup. Each local
 space keeps its tabs when you switch to another utility or space.
 
-**Ctrl+Space** returns to Whistle. Press **e** to select the browser's
+**Ctrl+Space** returns to Whistle. Press **f** for [fullscreen](#fullscreen)
+or **e** to select the browser's
 address bar or **Enter** inside the utility to resume browsing. **Done**
 closes the view.
 

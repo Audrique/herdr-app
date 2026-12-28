@@ -116,6 +116,11 @@ Enter the utility first, or use `p i` for terminal input. Resize (`r`)
 belongs to the selected pane, utility or sidebar. Losing its target ends
 Resize. On the utility frame use `r` then `h/l` or, when stacked, `k/j`.
 Ctrl+Space finishes resizing. Inside PRs, `r` keeps its Review action.
+In Whistle, `f` on a pane or an open utility fills the display. From a
+page or terminal in TYPE press Ctrl+Space first. Press `f` again or Esc
+in Whistle to restore the workspace. In PR contents `f` browses files,
+so use the utility frame for fullscreen. Remap it in `keybindings.toml`
+with `fullscreen = ["f"]` under `[actions]`.
 Ctrl+U/D scroll the selected terminal or utility, never the terminal behind
 a list. Unbinding `r` disables Resize without enabling a rename fallback.
 From the terminal's right edge use `l` to reach the open utility, or `j` when the main layout stacks

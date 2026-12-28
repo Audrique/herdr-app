@@ -17,6 +17,15 @@ impl Sessions {
         self.active.as_ref()
     }
 
+    // Removing a GPUI canvas doesn't unmap its X11 child. Explicitly
+    // release focus even when a temporary resize has already hidden it.
+    #[cfg(target_os = "linux")]
+    pub(in crate::window) fn cover(&self) {
+        if let Some(session) = self.active() {
+            session.host.hide();
+        }
+    }
+
     fn detach(&mut self) -> Option<Session> {
         let session = self.active.take()?;
         // A retained mod can belong to another space on the next frame.

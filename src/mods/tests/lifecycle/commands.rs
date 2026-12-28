@@ -105,6 +105,46 @@ export default class extends View {
 }
 
 #[gpui::test]
+fn only_the_live_anchor_can_request_fullscreen_before_the_next_key(cx: &mut TestAppContext) {
+    cx.update(herdr_shell::init);
+    shared_store::use_memory();
+    let fixture = script_fixture(
+        r#"
+import { View, div } from "gpui-kit";
+import { setShared, whistleInputMode } from "herdr";
+export default class extends View {
+  init() {
+    whistleInputMode(true);
+    const state = { v: 1, enabled: true, mode: "whistle" };
+    setShared("whistle", { ...state, fullscreen: { kind: "pane", id: "p", tab: "t" } });
+    setShared("whistle", state);
+  }
+  render() { return div(); }
+}"#,
+    );
+    let (host, incoming) = WindowHost::channel(Default::default());
+    let view = Instance {
+        name: "anchor".into(),
+        props: Value::Null,
+    };
+    let (active, policy) = host.bind_copy(&view);
+    let (passive, other) = host.bind_copy(&view);
+    host.keyboard.select(Some(active.id));
+    let (_passive, effects) = host.dispatch(passive.id, Value::Null, || {
+        load_fixture(cx, fixture.path(), other)
+    });
+    assert!(effects.is_empty());
+    let (_active, effects) = host.dispatch(active.id, Value::Null, || {
+        load_fixture(cx, fixture.path(), policy)
+    });
+    assert!(matches!(effects.as_slice(), [
+        Request::WhistleFullscreen { anchor, target: Some(target) },
+        Request::WhistleFullscreen { anchor: released, target: None },
+    ] if *anchor == active.id && anchor == released && target["id"] == "p"));
+    assert!(incoming.is_empty());
+}
+
+#[gpui::test]
 fn the_selected_anchor_controls_the_keyboard_and_preserves_command_order(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let fixture = script_fixture(

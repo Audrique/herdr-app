@@ -1,6 +1,6 @@
 // Resolve targets from a single layout snapshot. Navigation follows the outline,
 // while actions may follow a newer hover in the same field.
-import type { Field, Target, World } from "../model.js";
+import type { Field, Model, Target, World } from "../model.js";
 import { fieldAt, TERMINAL, STOCK, KEYNAV, PANEL } from "./fields.js";
 import { headerKey } from "../shared/projects/selection.js";
 import { blockFor } from "../modes/blocks.js";
@@ -19,6 +19,26 @@ export function selectedPane(world: World) {
 }
 
 export const entryPane = (world: World) => world.paneNavigation?.pane ?? selectedPane(world)?.pane;
+
+// Keep the same view through TYPE and through Enter on its utility frame.
+// Changing tabs, switching tools or losing the selected block restores the sheet.
+export function stillFullscreen(model: Model, world: World) {
+  const pin = model.fullscreen;
+  if (!pin || !world.sticky || model.config?.enabled === false || model.resize || model.visual) {
+    return false;
+  }
+  const field = fieldAt(world.layout, model.field, model.recent, world.shared);
+  const target = managedTarget(field, world);
+  if (pin.kind === "pane") {
+    return target?.kind === "pane" && target.id === pin.id && world.focused?.tab === pin.tab;
+  }
+  return (
+    (model.mode === "whistle" || model.utilityInput === pin.id) &&
+    (target?.kind === "frame" || target?.kind === "utility") &&
+    target.id === pin.id &&
+    (world.focused?.space ?? null) === pin.space
+  );
+}
 
 export function visibleSpaces(world: World) {
   const open = new Set(world.spaces?.flatMap((space) => (space.tabs.length ? [space.id] : [])));

@@ -131,7 +131,7 @@ fn main() {
                         let _ = w.update(cx, |this, window, cx| {
                             this.drain_documents(window, cx);
                             this.close_mods_now(deadline, window, cx);
-                            window::placement::save(window, cx);
+                            this.save_placement(window, cx);
                         });
                     }
                 }
