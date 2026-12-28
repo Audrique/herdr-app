@@ -103,6 +103,7 @@ class Panel:
         self.queue = deque()
         self.keys = []
         self.active = None
+        self.resume = None
         self.config = None
         self.buffer = b""
         self.running = True
@@ -154,8 +155,11 @@ class Panel:
                 return False
             pid = win.get_full_property(self.x.intern_atom("_NET_WM_PID"), X.AnyPropertyType)
             role = win.get_full_property(self.x.intern_atom("WM_WINDOW_ROLE"), X.AnyPropertyType)
+            # Chromium can set the title before its first MapRequest. Withdrawing
+            # it then lets a tiling WM unmap the child after we give it focus.
             return (pid and len(pid.value) == 1 and Path(f"/proc/{pid.value[0]}").stat().st_uid == os.getuid()
-                    and role and bytes(role.value) == b"browser")
+                    and role and bytes(role.value) == b"browser"
+                    and win.get_attributes().map_state == X.IsViewable)
         except (error.BadWindow, OSError):
             return False
 
@@ -351,7 +355,9 @@ class Panel:
             self.focus(line == b"edit")
         elif line in (b"blur", b"hide"):
             # A tiling WM can briefly collapse the panel while it places the
-            # new window. Only an explicit focus change cancels activation.
+            # new window, before or after focus. An explicit blur cancels
+            # activation, including when leaving the space or utility.
+            self.resume = self.top if line == b"hide" and self.active else None
             if self.pending and line == b"blur":
                 self.pending.activate = False
             self.blur()
@@ -360,7 +366,8 @@ class Panel:
                 self.slot.unmap()
         else:
             self.rect = tuple(map(int, line.split()))
-            self.show()
+            self.show(activate=self.resume is not None and self.resume is self.top)
+            self.resume = None
         self.x.flush()
 
     def close_child(self, win):

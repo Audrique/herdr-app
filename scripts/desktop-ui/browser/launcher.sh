@@ -1,10 +1,6 @@
 # shellcheck shell=bash
-# No desktop settings or real browser access. Use an existing synthetic Chrome
-# profile with a space in its directory and check the private panel IPC.
-test_browser_launcher() {
-  local left url='https://example.test/a?x=1&b=2' log=$root/browser.log
-  mkdir -p "$XDG_CONFIG_HOME/google-chrome/"{Default,"Profile 2"}
-  printf '%s\n' '{"profile":{"last_used":"Profile 2","info_cache":{"Default":{"name":"Personal"},"Profile 2":{"name":"Work"}}}}' >"$XDG_CONFIG_HOME/google-chrome/Local State"
+# Exercise explicit activation without desktop settings or real browser access.
+stub_browser_panel() {
   printf '#!%s\necho google-chrome.desktop\n' "$BASH" >"$root/bin/xdg-settings"
   # Replace only the helper. Unexpected attempts to start a browser
   # directly still fail the test, as does passing a URL over argv.
@@ -22,8 +18,17 @@ while IFS= read -r line; do
   esac
 done
 SH
+  chmod +x "$root/bin/"{xdg-settings,herdr-webkit-python}
+}
+
+# Use an existing synthetic Chrome profile with a space in its directory.
+test_browser_launcher() {
+  local left url='https://example.test/a?x=1&b=2' log=$root/browser.log
+  mkdir -p "$XDG_CONFIG_HOME/google-chrome/"{Default,"Profile 2"}
+  printf '%s\n' '{"profile":{"last_used":"Profile 2","info_cache":{"Default":{"name":"Personal"},"Profile 2":{"name":"Work"}}}}' >"$XDG_CONFIG_HOME/google-chrome/Local State"
+  stub_browser_panel
   printf '#!%s\nprintf "%%s\\n" "$@" >>%q\n' "$BASH" "$root/system.log" >"$root/bin/xdg-open"
-  chmod +x "$root/bin/"{xdg-settings,herdr-webkit-python,xdg-open}
+  chmod +x "$root/bin/xdg-open"
   action space.new --name Browser --folder "$HOME" --argv "$(argv left "$url")" >/dev/null
   await test -f "$HOME/left.input"
   left=$(app status | jq -er .focused_pane)

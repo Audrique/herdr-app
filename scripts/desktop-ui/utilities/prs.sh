@@ -51,6 +51,11 @@ PY
   click 818 27 # PRs, first of five utilities at the fixture's 1280px width
   field panel
   await test -f "$HOME/lists"
+  # Resize belongs to the frame. The review keeps its own r below.
+  key r h h
+  await utility_frame prs-wide resize 416 722
+  key l l ctrl+space
+  await utility_frame prs-restored whistle 368 722
   key Return
   field prs
   # The fake CLI can write its marker before Desktop has received the
