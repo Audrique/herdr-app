@@ -126,7 +126,7 @@ Linux and Windows keep Ctrl+A for the shell. You can bind `terminal.select_all` 
 ### Browser
 
 Open **Browser** in a local space with **Shift+U b**. On Linux, type
-`github.com` in the address field and press **Enter** to open a regular
+`example.com` in the address field and press **Enter** to open a regular
 tab in your configured browser with your existing profile. **Change**
 pins a specific browser or profile. Turn on **Open Herdr links here** to
 send web links to it, even with the panel closed.

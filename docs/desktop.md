@@ -946,7 +946,7 @@ and [review thread](images/prs/thread.png) in a sample session. Compare
 ### Browser
 
 In a local session, press **Shift+U b** or click **Browser**. On Linux,
-enter `github.com` in the address field and press **Enter** for a regular
+enter `example.com` in the address field and press **Enter** for a regular
 tab with your existing profile. Click **Open** with a blank address to
 launch the browser. No Chrome setup is required.
 Use **Change** to pin a browser and profile. **Open Herdr links here**

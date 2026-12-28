@@ -46,7 +46,7 @@ PY
   shot browser-go
   key h Return
   await typing
-  text github.com
+  text example.com
   shot browser-web-address
   key Escape
   await normal

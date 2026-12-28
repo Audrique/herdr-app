@@ -40,8 +40,22 @@ class Fixture(BaseHTTPRequestHandler):
                 fetch('/ready')
                 </script>""", cookie=True)
         elif self.path == "/tab" and session:
-            self.page("""<title>Second tab</title><script>
-                if (localStorage.getItem('test') === 'saved') localStorage.setItem('second', 'opened')
+            self.page("""<title>Profile check</title>
+                <style>
+                  body { font: 18px system-ui; margin: 12vh auto; max-width: 32em; color: #172e43 }
+                  p { border-bottom: 1px solid #dfe5eb; padding: 1em 0 }
+                  strong { float: right; color: #0a7650 }
+                </style>
+                <small>Herdr browser test on localhost</small>
+                <h1>Profile check</h1>
+                <p>Cookie from the first tab <strong>Received</strong></p>
+                <p>Local storage from the first tab <strong id="status">Missing</strong></p>
+                <script>
+                if (localStorage.getItem('test') === 'saved') {
+                    document.getElementById('status').textContent = 'Found'
+                    localStorage.setItem('second', 'opened')
+                    fetch('/restored')
+                }
                 </script>""")
         elif self.path == "/next" and session:
             self.page("""<body style="background:#bddac0">Welcome back

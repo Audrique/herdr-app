@@ -28,10 +28,10 @@ test_browser_launcher() {
   jq -e '. == ["--profile-directory=Profile 2","--no-first-run","--no-default-browser-check","--restore-last-session"]' "$log" >/dev/null
   key h Return
   await shared_state '.whistle.utilityInput == "browser"'
-  text github.com
+  text example.com
   key Return
   await shared_state '.whistle.field == "browser"'
-  await jq -se 'length == 2 and .[1] == (.[0] + ["https://github.com"])' "$log" >/dev/null
+  await jq -se 'length == 2 and .[1] == (.[0] + ["https://example.com"])' "$log" >/dev/null
   key i
   await shared_state '.whistle.utilityInput == "browser"'
   key ctrl+a BackSpace Escape

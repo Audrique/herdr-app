@@ -426,7 +426,7 @@ Press `r` or click **Review** to edit all local comments or send them together.
 Choose an installed agent in a new tab, the visible idle agent beside the
 utility, or a confirmed GitHub review. Agent handoffs keep the drafts.
 In `nix-browser` on Linux, Enter from the frame selects the address.
-Press `i`, type `github.com` and press Enter to open a regular tab with the
+Press `i`, type `example.com` and press Enter to open a regular tab with the
 existing profile. **Open** with a blank address launches the configured
 browser. **Change** pins a browser or profile. **Open Herdr links
 here** opts into routing HTTP(S) links from views and terminals to it
@@ -453,7 +453,7 @@ The focused Preview page follows the client address, reload, back,
 forward, Whistle and cancel keys.
 By default Preview launches local `node` (22+) and `google-chrome` with a temporary profile.
 Preview images live in the disposable `.nix-browser-*` session folder, not `mods/`.
-Use `github.com` (HTTPS by default) or a trusted `localhost:3000`. Web and
+Use `example.com` (HTTPS by default) or a trusted `localhost:3000`. Web and
 local sessions are separate. No credentials, agent endpoint or remote
 machines. Hiding Browser discards the session.
 Set `"browser_use_chrome": true` in `settings.json` to use your running Chrome for

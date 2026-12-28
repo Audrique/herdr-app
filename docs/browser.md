@@ -5,10 +5,11 @@ In a **local** space, open **Browser** from the utility strip or press
 
 ## Use your regular browser on Linux
 
-Click the address field, enter `github.com` or `localhost:3000` and press
-**Enter**. In a running Chrome profile this opens a regular tab alongside
-your other tabs. Chrome renders the page and uses its existing sign-ins and
-extensions. No debugging connection or approval is needed. Click **Open**
+Click the [address field](images/browser/launcher.png), enter `example.com`
+or `localhost:3000` and press **Enter**. In a running Chrome profile this
+opens a [regular tab](images/browser/regular-tab.png) alongside your other
+tabs. Chrome renders the page and uses its existing sign-ins and extensions.
+No debugging connection or approval is needed. Click **Open**
 with a blank address to launch the browser without a URL. Closing the
 panel or Desktop leaves the browser open.
 
@@ -20,12 +21,15 @@ and then the desktop default. For other desktop entries, URLs go to
 
 Herdr recognizes Chrome, Chromium, Brave, Edge, Vivaldi and Firefox on PATH.
 For Chromium browsers **Current profile** follows the last-used profile.
-Pick a named profile to keep opening it when you switch profiles in Chrome.
+Pick a [named profile](images/browser/selected-profile.png) to keep opening
+it when you switch profiles in Chrome.
 If a pinned profile disappears, choose another in Herdr. Firefox handles
 its own profile selection. **Separate Herdr profile** creates a persistent
 profile for that external browser under `data/browser/` in the app home.
 The browser manages sign-ins and site data. Herdr asks Chromium browsers
 to restore the previous session on startup.
+This [local test page](images/browser/restored-profile.png) shows a
+persistent cookie and local storage surviving a restart of both apps.
 
 **Open Herdr links here** is off by default. Turn it on to send HTTP and
 HTTPS links from terminals and Herdr views to this browser and profile.
@@ -37,6 +41,11 @@ In Whistle, press **Enter** from the frame to select the address, then
 **i** or **Enter** to type. Use **h/l** to move between the address and **Open**, and
 **j/k** to move between options. Press **Enter** to activate your selection.
 **Esc** leaves editing or dismisses the profile list.
+
+If you still see the [previous panel](images/browser/previous-panel.png)
+with **Preview** and no **Change** button after an upgrade, check which
+Desktop build you installed and restart Desktop. At startup, Desktop updates
+unmodified copies of the Browser mod and preserves local edits.
 
 ## Browse inside Herdr
 
