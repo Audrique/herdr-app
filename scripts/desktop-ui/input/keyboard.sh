@@ -532,13 +532,16 @@ TOML
     local state="$HERDR_APP_HOME/layouts/.state/main.json"
     if [[ -f $state ]]; then jq -e "$1" "$state" >/dev/null; else jq -ne "$1" >/dev/null; fi
   }
+  stub_browser_panel
   key u
   await shared_state '.whistle.field == "utilities" and .keynav.active == "utilities"'
   key l # Select Browser without opening it.
   await shared_state '."nix-whistle.selected-utility" == "browser"'
   selected "$new_pane"
   panel_state '.nodes.panel.hidden != false'
+  [[ ! -e $root/new-tab.json ]]
   key Return
+  await test -s "$root/new-tab.json"
   await panel_state '.nodes.panel.hidden == false and .nodes["panel-body"].active == "browser"'
   # Opening a utility saves the panel before Whistle receives the focus command.
   await shared_state '.whistle.field == "panel"'

@@ -43,10 +43,20 @@ SH
   await test -f "$root/launching"
   resize 420 150
   resize 1280 800
+  # Delay the first map as a tiling window manager can do. Chrome sets
+  # the identifying window name before its window is ready for withdrawal.
+  input defer-browser
   touch "$root/proceed"
+  input map-browser "$chrome_pid"
   # Authenticate the focused Chrome window as a child of Herdr. The
   # ordinary Desktop capture intentionally cannot see this surface.
   await shared_state '.whistle.utilityInput == "browser"'
+  input native-ready
+  # With another browser already tiled beside Herdr, the same temporary
+  # collapse can arrive just after the new child first receives focus.
+  input native-resize 420 150
+  input browser-slots 0 1
+  resize 1280 800
   input native-ready
   # Type into the browser's own address bar without a prior Herdr edit.
   input native-text "$tab_origin/tab"
@@ -65,6 +75,11 @@ SH
   input native-move 200 300
   input native-key ctrl+space
   await shared_state '.whistle.field == "browser"'
+  # An explicit release must survive a collapse as well.
+  resize 420 150
+  input browser-slots 0 1
+  resize 1280 800
+  input browser-slots 1 0
   key r
   await shared_state '.whistle.resize == "panel"'
   key h h h h h h h
