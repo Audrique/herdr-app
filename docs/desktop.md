@@ -945,17 +945,22 @@ and [review thread](images/prs/thread.png) in a sample session. Compare
 
 ### Browser
 
-In a local session, press **Shift+U b**
-or click **Browser**. Choose **Open persistent browser** for a separate
-Herdr profile. Desktop uses WebKit on X11 or macOS 14+ and WebView2 on
-Windows. Neither needs a Chrome connection. See [setup and profile controls](browser.md).
-In Whistle, **Enter** from the frame selects the last used mode. From the
-Linux preview address press **j** to select the persistent browser and **Enter**
-to launch it. **Ctrl+Space** hands the keyboard back to Whistle.
+In a local session, press **Shift+U b** or click **Browser**. On Linux,
+click **Open** to launch your regular browser with its existing profile,
+or enter a web address and press **Enter**. No Chrome setup is required.
+Use **Change** to pin a browser and profile. **Open Herdr links here**
+is off by default. Turn it on to route web links from terminals and views
+to that profile, even after a restart with Browser closed.
 
-**Chrome preview (Linux).** Use **k** to return to the preview address
-from the mode button, then **i** or **Enter** to type. Enter `github.com`
-and press **Enter** or click **Preview** to open `https://github.com`.
+**Open persistent browser** uses a separate profile inside Herdr. Desktop
+uses WebKit on X11 or macOS 14+ and WebView2 on Windows. See
+[setup and profile controls](browser.md). In Whistle, **Enter** from the
+frame selects a control. Use **j/k** to move between options and **Enter**
+to activate one. **Ctrl+Space** hands the keyboard back to Whistle.
+
+**Chrome preview (Linux).** Choose **Chrome preview**, then **i** or
+**Enter** to type. Enter `github.com` and press **Enter** or click
+**Preview** to open `https://github.com`. Use **×** to return to the launcher.
 This needs `node` (22 or later) and `google-chrome` on PATH.
 
 **Esc** or **Ctrl+Space** leaves TYPE without leaving Browser. In Whistle,
@@ -974,7 +979,7 @@ load its own origin. Closing, hiding, switching sessions or reaching nine
 minutes discards the profile. Don't sign in or enter secrets. Downloads,
 pop-ups and some embedded content won't work.
 
-**Use your signed-in Chrome (Linux, Chrome 144+).**
+**Optional signed-in preview (Linux, Chrome 144+).** These steps apply only to previews inside Herdr.
 
 1. Set `"browser_use_chrome": true` in your existing `settings.json` in the
    [app home](security.md#what-stays-on-disk).

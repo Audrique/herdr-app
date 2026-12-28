@@ -79,6 +79,18 @@ The app exposes a local control socket in its home so agents can inspect and dri
 Treat access to that home as access to the window and its commands.
 Remote connections use SSH through the core.
 
+## Regular browser on Linux
+
+**Open** in the [launcher](browser.md#use-your-regular-browser-on-linux)
+uses your existing browser profile, including its signed-in accounts.
+Herdr reads Chromium profile names and directory IDs locally. It saves
+the browser and profile selection and optional link preference in
+`shared.json`. Enabling **Open Herdr links here** sends web links from
+views and terminals to that profile. Web addresses, including query
+strings and fragments, are passed as process arguments. The launcher
+uses no debugging connection. A separate external profile stores its
+browser data under `data/browser/` in the app home. Treat it as sensitive.
+
 ## Persistent browser
 
 The [native browser](browser.md) uses sandboxed WebKit or WebView2 with a

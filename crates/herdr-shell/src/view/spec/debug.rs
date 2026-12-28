@@ -33,7 +33,7 @@ impl SpecArena {
             )),
             Component::Text(value)
             | Component::Button(value)
-            | Component::Link(value)
+            | Component::Link(value, _)
             | Component::Checkbox(value)
             | Component::Switch(value)
             | Component::Svg(value)

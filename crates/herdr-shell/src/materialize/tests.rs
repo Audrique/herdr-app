@@ -39,7 +39,11 @@ fn control_motion_uses_the_constructor_identity_instead_of_spec_position() {
         gpui::ElementId::Name("save".into())
     );
     assert_eq!(
-        motion_element_id(7, None, &Component::Link("authorize".into())),
+        motion_element_id(
+            7,
+            None,
+            &Component::Link("authorize".into(), crate::runtime::scope::policy())
+        ),
         gpui::ElementId::Name("authorize".into())
     );
     assert_eq!(

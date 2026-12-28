@@ -1,22 +1,53 @@
 # Browser
 
 In a **local** space, open **Browser** from the utility strip or press
-**Shift+U b** in Whistle. Choose **Open persistent browser**, then enter
-an address in the native toolbar. A bare host such as `example.com` uses
-HTTPS. For a local server, try `localhost:3000` or an explicit HTTP URL.
+**Shift+U b** in Whistle. Restoring the panel never opens a browser.
 
-The panel shows the Herdr profile while you browse. Websites can keep you
-signed in across closing the panel, restarting Desktop and rebooting.
-There is no nine-minute timeout. A site can expire a session, issue only a
-session cookie or require a new sign-in. Herdr doesn't import another
-browser's profile, save passwords for autofill or restore the last page.
+## Use your regular browser on Linux
 
-On Linux the address next to **Preview** belongs to the separate
-[Chrome preview](desktop.md#main-view) workflow. Leave passwords out of
-previews. **Enter** from the frame selects the last used mode. From the
-preview address, **j** selects the persistent browser and **k** returns
-to the preview address. Press **Enter** to launch the selected mode.
-Restoring a panel alone doesn't open the profile.
+Click **Open** with a blank address to launch your configured browser.
+To visit a page, enter `example.com` or `localhost:3000` and press **Enter**.
+Herdr uses your existing profile. Chrome needs no extensions, debugging
+access or approval. Closing the panel or Desktop leaves the browser open.
+
+**Change** lists installed browsers and profiles. Choose **Configured
+browser** to follow [`browser_external`](#open-in-another-browser), which
+defaults to your system choice. Herdr checks a recognized `BROWSER` program
+and then the desktop default. For other desktop entries, URLs go to
+`xdg-open` and a blank address uses `gio launch` when available.
+
+Herdr recognizes Chrome, Chromium, Brave, Edge, Vivaldi and Firefox on PATH.
+For Chromium browsers **Current profile** follows the last-used profile.
+Pick a named profile to keep opening it when you switch profiles in Chrome.
+If a pinned profile disappears, choose another in Herdr. Firefox handles
+its own profile selection. **Separate Herdr profile** creates a persistent
+profile for that external browser under `data/browser/` in the app home.
+The browser manages sign-ins and site data. Herdr asks Chromium browsers
+to restore the previous session on startup.
+
+**Open Herdr links here** is off by default. Turn it on to send HTTP and
+HTTPS links from terminals and Herdr views to this browser and profile.
+Custom terminal handlers still go first. File links and other schemes keep
+their existing behavior. All local sessions share your selection and the
+switch. They continue to work after restarting Desktop with the panel closed.
+
+In Whistle, **Enter** from the frame selects a control. Use **i** on the
+address to type, **h/l** to move between the address and **Open**, and
+**j/k** to move between options. Press **Enter** to activate your selection.
+**Esc** leaves editing or dismisses the profile list.
+
+## Browse inside Herdr
+
+Choose **Open persistent browser**, then enter an address in the native
+toolbar. This uses a separate Herdr profile. Websites can keep you signed
+in across closing the panel, restarting Desktop and rebooting. A site can
+expire a session, issue only a session cookie or require a new sign-in.
+The embedded browser doesn't import external profiles, save passwords
+for autofill or restore the last page.
+
+On Linux, choose [**Chrome preview**](desktop.md#browser) to start the
+separate preview workflow. Leave passwords out of previews. Use **×**
+to end an active preview and return to the launcher.
 
 ## Setup
 

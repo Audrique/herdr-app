@@ -75,7 +75,8 @@ pub(super) fn view(
             }
         });
     } else {
-        view = view.on_link_click(|url, event, _, cx| {
+        let policy = cx.new(|_| spec.policy.clone());
+        view = view.on_link_click(move |url, event, _, cx| {
             // Preserve Base's activation behavior, but apply Shell's URL rules.
             let activate = match event {
                 gpui::ClickEvent::Mouse(click) => {
@@ -85,7 +86,7 @@ pub(super) fn view(
                 gpui::ClickEvent::Touch(click) => !click.long_press,
             };
             if activate && is_openable_url(url) {
-                cx.open_url(url);
+                policy.read(cx).open_url(url, cx);
             }
         });
     }

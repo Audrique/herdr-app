@@ -1,5 +1,4 @@
-//! Windows browser policy. The address, including any query string, stays
-//! in the native helper. Test these invariants without a web engine or GUI.
+//! Shared HTTP(S) address validation and the Windows native navigation state.
 
 use url::Url;
 
@@ -45,6 +44,7 @@ pub(crate) fn address(text: &str, complete: bool) -> Option<String> {
     (url.as_str().len() <= MAX_ADDRESS).then(|| url.into())
 }
 
+#[cfg(any(windows, test))]
 #[derive(Default)]
 pub(crate) struct Navigation {
     pub(crate) committed: Option<String>,
@@ -52,6 +52,7 @@ pub(crate) struct Navigation {
     pub(crate) retry: Option<String>,
 }
 
+#[cfg(any(windows, test))]
 impl Navigation {
     pub(crate) fn start(&mut self, id: u64, url: String) {
         self.retry = None;

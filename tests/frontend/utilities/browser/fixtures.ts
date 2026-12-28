@@ -69,7 +69,21 @@ export function harness(chrome = false, platform = "linux", storage = new Map<st
           : () => el,
     },
   );
+  const launches: Array<string> = [];
+  let saved: unknown;
+  const choices = [
+    { title: "Configured browser", detail: "Current profile" },
+    { browser: "chrome", profile: "Profile 3", title: "Google Chrome", detail: "Work · Profile 3" },
+  ];
   const globals = {
+    openBrowser: (url: string) => launches.push(url),
+    browserChoices: async () => choices,
+    setShared(key: string, value: unknown) {
+      expect(key).toBe("browser");
+      saved = value;
+    },
+    ScrollHandle: { new: () => ({ scroll_to_item() {} }) },
+    Scrollbar: { vertical: () => el },
     localStorage: {
       getItem: (key: string) => storage.get(key),
       setItem: (key: string, value: string) => storage.set(key, value),
@@ -130,16 +144,18 @@ export function harness(chrome = false, platform = "linux", storage = new Map<st
     layout: () => root,
     spaces: () => [space],
     shared: (key: string) =>
-      key === "layout"
-        ? "main"
-        : {
-            enabled: true,
-            sticky: true,
-            field: "browser",
-            mode: "whistle",
-            desktop: { browser: host.browser },
-            utilityInput: host.typing ? "browser" : null,
-          },
+      key === "browser"
+        ? saved
+        : key === "layout"
+          ? "main"
+          : {
+              enabled: true,
+              sticky: true,
+              field: "browser",
+              mode: "whistle",
+              desktop: { browser: host.browser },
+              utilityInput: host.typing ? "browser" : null,
+            },
     appHome: () => "/synthetic",
     exec: (...args: [string, Array<string>, object?]) => {
       calls.push(args);
@@ -172,6 +188,9 @@ export function harness(chrome = false, platform = "linux", storage = new Map<st
     host,
     focused,
     native,
+    saved: () => saved,
+    launches,
+    submit: () => listeners.get("submit")?.({}, cx),
     lifecycle: async (name: string) => {
       command(`native-${name}`);
       await Bun.sleep(0);
@@ -192,4 +211,11 @@ export function harness(chrome = false, platform = "linux", storage = new Map<st
     wake: () => wake(),
     exit: (code: number) => exit({ code }),
   };
+}
+
+export function previewHarness(chrome = false) {
+  const h = harness(chrome);
+  h.move("last");
+  h.move("pick");
+  return h;
 }

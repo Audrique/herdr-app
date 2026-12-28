@@ -306,7 +306,7 @@ fn honours_input(component: &Component) -> bool {
             | Component::HFlex
             | Component::VFlex
             | Component::Button(_)
-            | Component::Link(_)
+            | Component::Link(..)
             | Component::Checkbox(_)
             | Component::Switch(_)
             | Component::Radio(_)

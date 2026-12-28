@@ -168,3 +168,33 @@ export function pointer(type: string, e: PointerEvent, size: Size | undefined) {
     clickCount: type === "mouseMoved" ? 0 : ("click_count" in e && e.click_count) || 1,
   };
 }
+
+// An empty field launches the profile. The native launcher checks the final
+// URL again, including addresses coming from a terminal or a mod.
+export function webAddress(value: string) {
+  const text = value.trim();
+  if (!text) {
+    return "";
+  }
+  if (/[\s\\\p{Cc}]/u.test(text)) {
+    return;
+  }
+  const match = /^(https?:\/\/)?(\[[0-9a-f:]+\]|[\p{L}\p{N}_.-]+)(?::(\d{1,5}))?([/?#].*)?$/iu.exec(text);
+  if (!match) {
+    return;
+  }
+  const [, scheme, host, port] = match;
+  if (port && (Number(port) < 1 || Number(port) > 65_535)) {
+    return;
+  }
+  if (scheme) {
+    return text;
+  }
+  if (local.test(host) || host === "0.0.0.0" || host.endsWith(".localhost")) {
+    return `http://${text}`;
+  }
+  if (!host.includes(".") && !port && !host.startsWith("[")) {
+    return;
+  }
+  return `https://${text}`;
+}

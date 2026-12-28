@@ -41,6 +41,7 @@ PY
   normal() { shared_state '.whistle | .field == "browser" and .mode == "whistle"'; }
   typing() { shared_state '.whistle | .field == null and .mode == "type" and .utilityInput == "browser"'; }
   await normal
+  key shift+g Return
   key l
   shot browser-go
   key h Return
@@ -140,6 +141,7 @@ TOML
   await shared_state '.whistle.field == "panel"'
   key Return
   await normal
+  key shift+g Return
   key i
   await typing
   key ctrl+a

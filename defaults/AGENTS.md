@@ -425,11 +425,16 @@ The comment popup keeps the selected lines marked behind the draft.
 Press `r` or click **Review** to edit all local comments or send them together.
 Choose an installed agent in a new tab, the visible idle agent beside the
 utility, or a confirmed GitHub review. Agent handoffs keep the drafts.
-In `nix-browser`, Enter from the frame selects the last used mode without
-starting it. **Open persistent browser** (Linux X11, macOS 14+ or Windows
-with WebView2) uses a separate Herdr profile shared across local spaces.
-On Linux, `j` from the preview address selects this button and `k` returns
-to the preview address.
+In `nix-browser`, Enter from the frame selects a control. On Linux,
+**Open** launches the configured browser with the existing profile.
+Use a blank address to open the browser or enter `localhost:3000` and
+press Enter. **Change** pins a browser or profile. **Open Herdr links
+here** opts into routing HTTP(S) links from views and terminals to it
+after custom handlers pass. Both choices persist in `shared("browser")`
+across local spaces and restarts. No Chrome setup is needed.
+
+**Open persistent browser** (Linux X11, macOS 14+ or Windows with WebView2)
+uses a separate profile inside Herdr shared across local spaces.
 Only the person at the keyboard should interact with the native browser.
 Ctrl+Space returns to Whistle and Done closes the page. Linux reads
 `[browser]` shortcuts from the client file and inherits the active
@@ -440,7 +445,7 @@ The external button opens a page with the chosen browser's own profile.
 Native page content is absent from
 Herdr snapshots. Don't automate sign-in or inspect the profile files.
 
-The Linux **Preview** address keeps the existing Chrome workflow.
+On Linux, select **Chrome preview** to use the in-panel preview address.
 Use `h/l` for controls, `j/k` for page/address. Enter or `i` on the address
 or page enters TYPE. Use Enter to activate buttons. Esc or Ctrl+Space
 returns to Browser navigation, where Ctrl+U/D scrolls the loaded page.
@@ -1085,7 +1090,8 @@ terminal font can be configured independently of the Alerts controls.
   drags to move through it.
 - `browser_external` selects the native browser's external handoff. Choose
   `system` (default), `chrome`, `chromium`, `firefox`, `brave`, `edge` or
-  `safari` (macOS only). Changes apply on the next launch.
+  `safari` (macOS only). It also supplies the Linux launcher's **Configured
+  browser** choice. Changes apply on the next launch.
 - `browser_use_chrome` set to `true` uses running Chrome for the next Linux
   web preview. Off by default. Local previews always use a temporary profile.
   The persistent browser ignores this setting.

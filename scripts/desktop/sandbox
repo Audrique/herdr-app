@@ -65,10 +65,11 @@ start_window() {
   mkdir -p "$HERDR_APP_HOME" "$root/bin"
   if [[ -n ${HERDR_APP_SANDBOX_USER_HOME:-} ]]; then mkdir -p "$HERDR_APP_SANDBOX_USER_HOME"; fi
   # Opening a link would reach the real browser: log it instead (`scripts/desktop/sandbox opened`).
-  for opener in xdg-open open; do
+  for opener in xdg-open open gio xdg-settings xdg-mime google-chrome google-chrome-stable chromium chromium-browser brave brave-browser brave-browser-stable microsoft-edge microsoft-edge-stable vivaldi vivaldi-stable firefox; do
     printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>%q\n' "$root/opened" >"$root/bin/$opener"
     chmod +x "$root/bin/$opener"
   done
+  unset CHROME_USER_DATA_DIR CHROME_CONFIG_HOME BROWSER
   HOME=${HERDR_APP_SANDBOX_USER_HOME:-$HOME} PATH=$root/bin:$PATH WAYLAND_DISPLAY='' setsid "$bin" >"$root/app.log" 2>&1 </dev/null &
   echo $! >"$root/pid"
   for _ in $(seq 100); do

@@ -101,7 +101,7 @@ for line in sys.stdin:
         if command == "ready":
             print("ok")
             continue
-        if command in ("move", "click", "pixel"):
+        if command in ("move", "click", "ctrl-click", "pixel"):
             x, y = map(int, args[:2])
             if x < 0:
                 x += size.width
@@ -122,12 +122,17 @@ for line in sys.stdin:
             args[:2] = [point.x, point.y]
     elif d.get_input_focus().focus != window:
         sys.exit("Lost debug window focus")
-    if command in ("move", "click"):
+    if command in ("move", "click", "ctrl-click"):
         move(*args[:2])
         time.sleep(0.08)
-        if command == "click":
+        if command in ("click", "ctrl-click"):
+            if command == "ctrl-click":
+                control = d.keysym_to_keycode(XK.string_to_keysym("Control_L"))
+                xtest.fake_input(d, X.KeyPress, control)
             xtest.fake_input(d, X.ButtonPress, 1)
             xtest.fake_input(d, X.ButtonRelease, 1)
+            if command == "ctrl-click":
+                xtest.fake_input(d, X.KeyRelease, control)
             for key in args[2:]:  # Click and type in the same event batch.
                 stroke(key)
     elif command == "clipboard":

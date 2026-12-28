@@ -32,6 +32,7 @@ export default class RichText extends View {
 fn mount_text_view_link(
     cx: &mut TestAppContext,
     source: &str,
+    policy: Policy,
 ) -> (gpui::Entity<ScriptView>, VisualTestContext) {
     let runtime = isolated_runtime(cx);
     let view_type = runtime
@@ -39,7 +40,7 @@ fn mount_text_view_link(
         .expect("load");
     let window = cx.add_window(move |window, cx| {
         let view = runtime
-            .instantiate_view_with_policy(&view_type, Rc::new(Policy::new()), window, cx)
+            .instantiate_view_with_policy(&view_type, Rc::new(policy), window, cx)
             .expect("instantiate");
         RootedScriptView(view)
     });
@@ -99,7 +100,7 @@ export default class RichText extends View {{
             // The last opened URL belongs to the app and persists across clicks.
             for button in [MouseButton::Left, MouseButton::Middle, MouseButton::Right] {
                 let mut app = cx.new_app();
-                let (view, mut context) = mount_text_view_link(&mut app, &source);
+                let (view, mut context) = mount_text_view_link(&mut app, &source, Policy::new());
                 let position = point(px(10.), px(10.));
                 context.simulate_mouse_down(position, button, Modifiers::default());
                 context.simulate_mouse_up(position, button, Modifiers::default());
@@ -121,6 +122,45 @@ export default class RichText extends View {{
                 );
                 app.quit();
             }
+        }
+    }
+}
+
+#[gpui::test]
+fn web_links_use_the_app_opener_with_platform_fallback(cx: &mut TestAppContext) {
+    use gpui::MouseButton;
+    use std::cell::RefCell;
+    for element in [
+        r#"TextView.markdown("url", "[example](https://example.com/)")"#,
+        r#"Link.new("url").href("https://example.com/").child("example")"#,
+        r#"div().id("url").child("example").on_click((_, cx) => cx.open_url("https://example.com/"))"#,
+    ] {
+        for handled in [true, false] {
+            let mut app = cx.new_app();
+            let source = format!(
+                r#"
+                import {{ div, View }} from "gpui-kit";
+                import {{ TextView, Link }} from "gpui-base";
+                export default class LinkTest extends View {{
+                    render() {{ return {element}; }}
+                }}"#
+            );
+            let calls = Rc::new(RefCell::new(Vec::new()));
+            let urls = calls.clone();
+            let policy = Policy::new().with_url_opener(move |url| {
+                urls.borrow_mut().push(url.to_owned());
+                handled
+            });
+            let (_view, mut context) = mount_text_view_link(&mut app, &source, policy);
+            let point = point(px(10.), px(10.));
+            context.simulate_mouse_down(point, MouseButton::Left, Modifiers::default());
+            context.simulate_mouse_up(point, MouseButton::Left, Modifiers::default());
+            assert_eq!(*calls.borrow(), ["https://example.com/"], "{element}");
+            assert_eq!(
+                context.opened_url(),
+                (!handled).then(|| "https://example.com/".into())
+            );
+            app.quit();
         }
     }
 }

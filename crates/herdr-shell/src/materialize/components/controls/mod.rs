@@ -60,6 +60,7 @@ pub(super) fn button(
 pub(super) fn link(
     runtime: &Rc<ShellRuntime>,
     id: String,
+    policy: Rc<crate::Policy>,
     parts: Box<MaterializeParts>,
 ) -> AnyElement {
     let behavior = parts.keyed("Link", &["tab_index", "tab_stop"]);
@@ -76,7 +77,7 @@ pub(super) fn link(
     if let Some(href) = behavior.href.clone() {
         link = link
             .href(href)
-            .open_with(|href, _, _, cx| cx.open_url(href));
+            .open_with(move |href, _, _, cx| policy.open_url(href, cx));
     }
     if let Some(callback) = behavior.on_click {
         let runtime = Rc::downgrade(runtime);
