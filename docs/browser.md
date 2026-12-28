@@ -33,6 +33,8 @@ persistent cookie and local storage surviving a restart of both apps.
 
 **Open Herdr links here** is off by default. Turn it on to send HTTP and
 HTTPS links from terminals and Herdr views to this browser and profile.
+For example, [pinning Profile 2 and enabling links](images/browser/link-routing.png)
+keeps opening links in Profile 2 even if you last used Default in Chrome.
 Custom terminal handlers still go first. File links and other schemes keep
 their existing behavior. All local sessions share your selection and the
 switch. They continue to work after restarting Desktop with the panel closed.
