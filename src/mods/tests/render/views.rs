@@ -322,7 +322,7 @@ fn shipped_layouts_and_keys(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
-fn browser_opens_on_persistent_profile_controls_without_a_preview(cx: &mut TestAppContext) {
+fn browser_opens_on_regular_tab_controls_without_a_preview(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
     let mut values = fixture(true, json!({"selectionField":"browser"}));
@@ -337,7 +337,7 @@ fn browser_opens_on_persistent_profile_controls_without_a_preview(cx: &mut TestA
         "Open Herdr links here",
         "Off",
         "Chrome preview",
-        "Open persistent browser",
+        "WebKit panel",
     ] {
         assert!(tree.contains(label), "{tree}");
     }

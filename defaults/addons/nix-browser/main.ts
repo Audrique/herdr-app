@@ -55,6 +55,7 @@ function isHistoryAction(action: string) {
 }
 
 const nativeOnly = (platform = window()?.platform) => platform === "macos" || platform === "windows";
+const initialSelection = () => (nativeOnly() ? "persistent" : "address");
 
 function context(native = false) {
   if (checking()) {
@@ -145,7 +146,12 @@ export default class Browser extends View {
   init(_props: unknown, cx: AsyncContext) {
     this.launcher = new Launcher(context);
     this.page = cx.focus_handle();
-    this.selected = nativeOnly() || localStorage.getItem("launchMode") === "persistent" ? "persistent" : "address";
+    this.selected = initialSelection();
+    // Older builds saved focus on the embedded profile as the default action.
+    // Retire that hint without touching the profile or the shared browser choice.
+    if (!checking() && window()?.platform === "linux" && localStorage.getItem("launchMode") === "persistent") {
+      localStorage.removeItem("launchMode");
+    }
     this.input = InputState.new({ placeholder: "Website or localhost:3000" });
     this.input.on("focus", (_e, cx) => {
       this.selected = "address";
@@ -174,12 +180,10 @@ export default class Browser extends View {
           this.nav.input(false);
         } else if (command === "native-closed") {
           this.native = false;
+          this.selected = initialSelection();
           this.nav.input(false);
         } else if (this.native && (command === "native-focus" || command === "native-blur")) {
           this.nav.input(command === "native-focus");
-          if (command === "native-focus") {
-            localStorage.setItem("launchMode", "persistent");
-          }
         } else {
           return;
         }
@@ -374,7 +378,6 @@ export default class Browser extends View {
       return;
     }
     this.warning = null;
-    localStorage.removeItem("launchMode");
     const origin = sessionKey(url);
     if (this.session?.owner === owner && this.session.origin === origin) {
       this.focusPage();
@@ -648,7 +651,7 @@ export default class Browser extends View {
         control(
           "go",
           preview ? (s ? "Go" : "Preview") : "Open",
-          preview ? "Open Chrome preview" : "Open in your browser",
+          preview ? "Open Chrome preview" : "Open a tab in your browser",
           available && go,
         ).when(!preview, (el) =>
           el

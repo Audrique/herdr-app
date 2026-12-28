@@ -281,9 +281,10 @@ those files or the generated guide. The app rewrites them on start.
   the utility frame, to type in the terminal. Resize doesn't follow a change
   of selected pane. TYPE sends text to the focused editor or page.
   Ctrl+Space returns to navigation inside the tool. In Browser, use Enter
-  for buttons and `i` on the address or page to type. On Linux, Open
-  launches the person's configured browser and existing profile. Change
-  pins a browser or profile. Open Herdr links here routes web links
+  for buttons and `i` on the address or page to type. On Linux, enter an
+  address and press Enter for a regular tab in the person's configured
+  browser and existing profile. WebKit panel has a separate profile.
+  Change pins a browser or profile. Open Herdr links here routes web links
   there even after a restart with the panel closed. It defaults to off.
   No Chrome setup is needed for an external launch. Check
   `[browser]` in the client TOML file for toolbar changes and

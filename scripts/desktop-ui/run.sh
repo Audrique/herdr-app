@@ -11,6 +11,7 @@ source scripts/desktop-ui/utilities/prs.sh
 source scripts/desktop-ui/utilities/automations.sh
 source scripts/desktop-ui/utilities/artifacts.sh
 source scripts/desktop-ui/browser/launcher.sh
+source scripts/desktop-ui/browser/tab.sh
 source scripts/desktop-ui/browser/preview.sh
 source scripts/desktop-ui/browser/native.sh
 source scripts/desktop-ui/workspaces/close.sh
@@ -44,9 +45,12 @@ if [[ $suite == spaces ]]; then
 fi
 mkdir "$root/bin"
 export PATH="$root/bin:$PATH"
-# Only the explicit preview test may run the installed headless Chrome.
-browsers=(xdg-settings xdg-mime gio chromium chromium-browser brave brave-browser microsoft-edge vivaldi firefox google-chrome-stable)
-if [[ $suite != browser ]]; then browsers+=(google-chrome); fi
+# Only the explicit Chrome tests may run the installed browser.
+browsers=(xdg-settings xdg-mime gio chromium chromium-browser brave brave-browser microsoft-edge vivaldi firefox)
+if [[ $suite != browser-tab ]]; then
+  browsers+=(google-chrome-stable)
+  if [[ $suite != browser ]]; then browsers+=(google-chrome); fi
+fi
 for cmd in gh curl claude codex pi herdr-recap xdg-open open "${browsers[@]}"; do
   printf '#!%s\nprintf "%%s\\n" %q >> %q\nexit 97\n' "$BASH" "$cmd" "$root/unexpected-helper" >"$root/bin/$cmd"
 done
@@ -234,9 +238,10 @@ stop_desktop() {
 start_core
 trap 'failed "$BASH_COMMAND"' ERR
 # Browser tests must never resolve an inherited Chrome data directory.
-if [[ $suite == browser ]]; then unset CHROME_USER_DATA_DIR CHROME_CONFIG_HOME; fi
+unset CHROME_USER_DATA_DIR CHROME_CONFIG_HOME
 start_desktop
 if [[ $suite == upgrade ]]; then prepare_upgrade "$3"; fi
+if [[ $suite == browser-tab ]]; then prepare_browser_tab; fi
 if [[ ! -f $root/original-keys.json ]]; then cp "$keys" "$root/original-keys.json"; fi
 jq -e '.. | objects | select(.id? == "main" and .content.tab? == "active").content.pane |
   select(.border.width == 2 and .selection_outline.whistle_anchor == "whistle-anchor") |
@@ -259,6 +264,7 @@ case $suite in
   automations) test_automations ;;
   artifacts) test_artifacts ;;
   browser-launcher) test_browser_launcher ;;
+  browser-tab) test_browser_tab ;;
   browser) test_browser ;;
   native-browser) test_native_browser ;;
   popup-fixes) test_popup_fixes ;;

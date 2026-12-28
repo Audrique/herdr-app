@@ -425,16 +425,16 @@ The comment popup keeps the selected lines marked behind the draft.
 Press `r` or click **Review** to edit all local comments or send them together.
 Choose an installed agent in a new tab, the visible idle agent beside the
 utility, or a confirmed GitHub review. Agent handoffs keep the drafts.
-In `nix-browser`, Enter from the frame selects a control. On Linux,
-**Open** launches the configured browser with the existing profile.
-Use a blank address to open the browser or enter `localhost:3000` and
-press Enter. **Change** pins a browser or profile. **Open Herdr links
+In `nix-browser` on Linux, Enter from the frame selects the address.
+Press `i`, type `github.com` and press Enter to open a regular tab with the
+existing profile. **Open** with a blank address launches the configured
+browser. **Change** pins a browser or profile. **Open Herdr links
 here** opts into routing HTTP(S) links from views and terminals to it
 after custom handlers pass. Both choices persist in `shared("browser")`
 across local spaces and restarts. No Chrome setup is needed.
 
-**Open persistent browser** (Linux X11, macOS 14+ or Windows with WebView2)
-uses a separate profile inside Herdr shared across local spaces.
+**WebKit panel** on Linux X11 and **Open persistent browser** on macOS 14+
+or Windows with WebView2 use a separate profile inside Herdr shared across local spaces.
 Only the person at the keyboard should interact with the native browser.
 Ctrl+Space returns to Whistle and Done closes the page. Linux reads
 `[browser]` shortcuts from the client file and inherits the active

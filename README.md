@@ -125,13 +125,14 @@ Linux and Windows keep Ctrl+A for the shell. You can bind `terminal.select_all` 
 
 ### Browser
 
-Open **Browser** in a local space with **Shift+U b**. On Linux, **Open**
-launches your configured browser with your existing profile. **Change**
+Open **Browser** in a local space with **Shift+U b**. On Linux, type
+`github.com` in the address field and press **Enter** to open a regular
+tab in your configured browser with your existing profile. **Change**
 pins a specific browser or profile. Turn on **Open Herdr links here** to
 send web links to it, even with the panel closed.
 
-**Open persistent browser** keeps a separate profile inside Herdr with
-WebKit on Linux X11 or macOS 14+ and WebView2 on Windows. Linux also
+**WebKit panel** on Linux X11 and **Open persistent browser** on macOS 14+
+or Windows keep a separate profile inside Herdr. Linux also
 offers disposable Chrome previews. See [setup, shortcuts and profile
 controls](docs/browser.md).
 

@@ -27,10 +27,11 @@ test("native browsing launches only on activation and never hands the preview ad
   await h.command("type");
   expect(h.native).toHaveLength(2);
   await h.lifecycle("closed");
-  expect([...storage]).toEqual([["launchMode", "persistent"]]);
+  expect(h.view.selected).toBe("address");
+  expect(storage.size).toBe(0);
   const restored = harness(false, "linux", storage);
   restored.view.render();
-  expect(restored.view.selected).toBe("persistent");
+  expect(restored.view.selected).toBe("address");
   expect(restored.native).toEqual([]);
   restored.move("first");
   restored.move("right");

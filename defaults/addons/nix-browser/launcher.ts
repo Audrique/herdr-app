@@ -78,7 +78,6 @@ export class Launcher {
         const { openBrowser } = await import("herdr");
         if (owner === this.owner() && !this.picker) {
           openBrowser(url);
-          localStorage.removeItem("launchMode");
         }
       } catch {
         this.warning = "Open Browser in the built-in Desktop layout.";
@@ -256,11 +255,11 @@ export class Launcher {
             .py(6)
             .text_color(t.muted)
             .whitespace_normal()
-            .child("Leave the address blank to open your browser. Choose Change to pin a profile."),
+            .child("Enter an address to open a regular tab in your browser. Leave it blank to open the browser."),
         )
         .child(div().mt(6).px(10).pt(10).border_t(1).border_color(t.border).text_color(t.dim).child("Inside Herdr"))
-        .child(option("persistent", "Open persistent browser", "Separate Herdr profile · X11", "›"))
-        .child(option("preview", "Chrome preview", "Temporary by default · 9 min", "›"));
+        .child(option("persistent", "WebKit panel", "Separate Herdr profile · X11", "›"))
+        .child(option("preview", "Chrome preview", "Temporary or debugging session · 9 min", "›"));
     }
     const root: Element = v_flex().flex_1().min_h(0);
     if (picker) {

@@ -1,4 +1,4 @@
-"""Synthetic site for native-browser.sh, served exclusively on loopback."""
+"""Synthetic site for the WebKit panel and regular Chrome tab tests on loopback."""
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -31,6 +31,18 @@ class Fixture(BaseHTTPRequestHandler):
                     addEventListener(event, markFocus)
                   markFocus()
                 </script></body>""", cookie=True)
+        elif self.path == "/seed":
+            self.page("""<title>Original tab</title><script>
+                localStorage.setItem('test', 'saved')
+                addEventListener('storage', e => {
+                    if (e.key === 'second' && e.newValue === 'opened') fetch('/shared-tab')
+                })
+                fetch('/ready')
+                </script>""", cookie=True)
+        elif self.path == "/tab" and session:
+            self.page("""<title>Second tab</title><script>
+                if (localStorage.getItem('test') === 'saved') localStorage.setItem('second', 'opened')
+                </script>""")
         elif self.path == "/next" and session:
             self.page("""<body style="background:#bddac0">Welcome back
                 <script>if(localStorage.getItem('test')==='saved') fetch('/restored')</script></body>""")
@@ -40,6 +52,8 @@ class Fixture(BaseHTTPRequestHandler):
             self.page("""<script>if(localStorage.getItem('test')===null) fetch('/cleared')</script>""")
         else:
             self.page("Done")
+            if self.path in ("/ready", "/shared-tab") and session:
+                Path(self.path[1:]).touch()
             if self.path == "/restored" and session:
                 Path("restored").touch()
             if self.path == "/cleared" and not session:

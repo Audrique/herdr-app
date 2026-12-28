@@ -43,6 +43,47 @@ fn upgrades_and_retirement_leave_editor_files_in_place() {
 }
 
 #[test]
+fn opening_a_bundled_view_does_not_block_its_next_upgrade() {
+    let scratch = crate::test_home();
+    let home = scratch.path();
+    let mods = home.join("mods");
+    let record = home.join("installed-addons.json");
+    let dir = mods.join("nix-browser");
+    let sync = |files: &[(&str, &[u8])]| {
+        assert!(
+            Bundle::Addon
+                .sync(&mods, &record, files)
+                .unwrap()
+                .is_empty()
+        );
+    };
+    sync(&[
+        ("nix-browser/main.js", b"preview"),
+        ("nix-browser/shared/input/keys.js", br#"import "gpui-kit";"#),
+    ]);
+    herdr_shell::write_type_declarations(&dir, &herdr_shell::Policy::new()).unwrap();
+    let nested = dir.join("shared/input/gpui-kit.d.ts");
+    let types = std::fs::read(&nested).unwrap();
+    sync(&[
+        ("nix-browser/main.js", b"launcher"),
+        ("nix-browser/launcher.js", b"open"),
+    ]);
+    assert_eq!(std::fs::read(dir.join("main.js")).unwrap(), b"launcher");
+    assert_eq!(std::fs::read(dir.join("launcher.js")).unwrap(), b"open");
+    assert!(!dir.join("shared/input/keys.js").exists());
+    assert_eq!(std::fs::read(&nested).unwrap(), types);
+
+    // The old folder now only holds the editor declaration.
+    sync(&[("nix-browser/main.js", b"updated")]);
+    assert_eq!(std::fs::read(dir.join("main.js")).unwrap(), b"updated");
+    let personal = dir.join("shared/input/jsconfig.json");
+    std::fs::write(&personal, b"personal").unwrap();
+    sync(&[("nix-browser/main.js", b"another")]);
+    assert_eq!(std::fs::read(dir.join("main.js")).unwrap(), b"updated");
+    assert_eq!(std::fs::read(personal).unwrap(), b"personal");
+}
+
+#[test]
 fn upgrading_preserves_personal_dotfiles_in_stock_mods() {
     let scratch = crate::test_home();
     let home = scratch.path();

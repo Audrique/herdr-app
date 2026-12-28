@@ -5,10 +5,12 @@ In a **local** space, open **Browser** from the utility strip or press
 
 ## Use your regular browser on Linux
 
-Click **Open** with a blank address to launch your configured browser.
-To visit a page, enter `example.com` or `localhost:3000` and press **Enter**.
-Herdr uses your existing profile. Chrome needs no extensions, debugging
-access or approval. Closing the panel or Desktop leaves the browser open.
+Click the address field, enter `github.com` or `localhost:3000` and press
+**Enter**. In a running Chrome profile this opens a regular tab alongside
+your other tabs. Chrome renders the page and uses its existing sign-ins and
+extensions. No debugging connection or approval is needed. Click **Open**
+with a blank address to launch the browser without a URL. Closing the
+panel or Desktop leaves the browser open.
 
 **Change** lists installed browsers and profiles. Choose **Configured
 browser** to follow [`browser_external`](#open-in-another-browser), which
@@ -31,15 +33,16 @@ Custom terminal handlers still go first. File links and other schemes keep
 their existing behavior. All local sessions share your selection and the
 switch. They continue to work after restarting Desktop with the panel closed.
 
-In Whistle, **Enter** from the frame selects a control. Use **i** on the
-address to type, **h/l** to move between the address and **Open**, and
+In Whistle, press **Enter** from the frame to select the address, then
+**i** or **Enter** to type. Use **h/l** to move between the address and **Open**, and
 **j/k** to move between options. Press **Enter** to activate your selection.
 **Esc** leaves editing or dismisses the profile list.
 
 ## Browse inside Herdr
 
-Choose **Open persistent browser**, then enter an address in the native
-toolbar. This uses a separate Herdr profile. Websites can keep you signed
+Choose **WebKit panel** on Linux or **Open persistent browser** on macOS
+and Windows, then enter an address in the native toolbar. This uses a
+separate Herdr profile. Websites can keep you signed
 in across closing the panel, restarting Desktop and rebooting. A site can
 expire a session, issue only a session cookie or require a new sign-in.
 The embedded browser doesn't import external profiles, save passwords

@@ -180,7 +180,11 @@ session on an existing profile. The shared `browser` preference also applies
 while the panel is closed. Route terminal fallbacks after link handlers
 and shell URLs through the originating window. Exercise the
 [isolated launcher](../scripts/desktop-ui/browser/launcher.sh) with
-`just test-ui --browser-launcher`.
+`just test-ui --browser-launcher`. Keep the regular address selected on
+Linux even when an older installation saved `launchMode` as `persistent`.
+Use `just test-ui --browser-tab` to check a running Chrome profile on
+the private display. The first tab must observe the second tab's storage
+change and the second must receive the first tab's cookie.
 
 Only the app window can place a native view, clip it against the layout
 and keep page input away from mod key handling. Keep `browser.open`

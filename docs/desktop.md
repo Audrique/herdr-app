@@ -946,21 +946,22 @@ and [review thread](images/prs/thread.png) in a sample session. Compare
 ### Browser
 
 In a local session, press **Shift+U b** or click **Browser**. On Linux,
-click **Open** to launch your regular browser with its existing profile,
-or enter a web address and press **Enter**. No Chrome setup is required.
+enter `github.com` in the address field and press **Enter** for a regular
+tab with your existing profile. Click **Open** with a blank address to
+launch the browser. No Chrome setup is required.
 Use **Change** to pin a browser and profile. **Open Herdr links here**
 is off by default. Turn it on to route web links from terminals and views
 to that profile, even after a restart with Browser closed.
 
-**Open persistent browser** uses a separate profile inside Herdr. Desktop
-uses WebKit on X11 or macOS 14+ and WebView2 on Windows. See
+**WebKit panel** on Linux X11 and **Open persistent browser** on macOS 14+
+or Windows use a separate profile inside Herdr. See
 [setup and profile controls](browser.md). In Whistle, **Enter** from the
 frame selects a control. Use **j/k** to move between options and **Enter**
 to activate one. **Ctrl+Space** hands the keyboard back to Whistle.
 
 **Chrome preview (Linux).** Choose **Chrome preview**, then **i** or
-**Enter** to type. Enter `github.com` and press **Enter** or click
-**Preview** to open `https://github.com`. Use **×** to return to the launcher.
+**Enter** to type. Enter `localhost:3000` and press **Enter** or click
+**Preview** to open `http://localhost:3000`. Use **×** to return to the launcher.
 This needs `node` (22 or later) and `google-chrome` on PATH.
 
 **Esc** or **Ctrl+Space** leaves TYPE without leaving Browser. In Whistle,

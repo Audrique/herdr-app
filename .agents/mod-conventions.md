@@ -17,7 +17,11 @@ handler, needs a root in [the bundle graph](../scripts/frontend/bundle.ts). Test
   Herdr rewrites its own [frame screens](../defaults/frame/) (`frame-<name>`)
   without preserving edits.
 - [Managed add-ons](../defaults/ADDONS.md) have a separate `installed-addons.json`.
-  Preserve edited and untracked copies, including symlinks. When renaming
+  Preserve edited and untracked copies, including symlinks. The [editor helper](../crates/herdr-shell/src/typings/editor/mod.rs)
+  creates `gpui-kit.d.ts` beside nested imports and `jsconfig.json` only at
+  the root. Share the [editor file check](../crates/herdr-shell/src/application/watch.rs)
+  across upgrades and reloads so opening a shipped view cannot block
+  the next update. When renaming
   a block, verify [data imports](../src/workspace/install/tests.rs) using
   the complete props of the actual [main layout](../defaults/layouts/main.json).
 - Herdr installs a missing `keys.json` from [Linux defaults](../defaults/keys.json),

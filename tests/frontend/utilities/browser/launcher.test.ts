@@ -1,6 +1,23 @@
 import { expect, test } from "bun:test";
 import { harness } from "./fixtures";
 
+test("upgrading from the embedded browser opens github.com in the regular profile", async () => {
+  const storage = new Map([["launchMode", "persistent"]]);
+  const h = harness(true, "linux", storage);
+  h.view.render();
+  expect(h.view.selected).toBe("address");
+  expect(h.launches).toBeEmpty();
+  h.move("pick");
+  expect(h.host.typing).toBeTrue();
+  h.view.input.set_value("github.com");
+  h.submit();
+  await Bun.sleep(0);
+  expect(h.launches).toEqual(["https://github.com"]);
+  expect(h.native).toBeEmpty();
+  expect(h.calls).toBeEmpty();
+  expect(storage.has("launchMode")).toBeFalse();
+});
+
 test("opening the launcher never starts a browser and submit only passes a web address or an empty launch", async () => {
   const h = harness();
   h.view.render();

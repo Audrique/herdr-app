@@ -6,12 +6,17 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Paths relative to a mod root that the shell may write when opening a view.
+/// Only the root gets a JS config. Declarations can also outlive a nested import.
+pub fn is_editor_file(path: &Path) -> bool {
+    path == Path::new("jsconfig.json")
+        || path.file_name().is_some_and(|name| name == "gpui-kit.d.ts")
+}
+
 /// Whether a path relative to an application root is a relevant source/asset
 /// change. Explicitly imported files are tracked separately, even when ignored.
 pub fn application_file_counts(path: &Path) -> bool {
-    if path == Path::new("jsconfig.json")
-        || path.file_name().is_some_and(|name| name == "gpui-kit.d.ts")
-    {
+    if is_editor_file(path) {
         return false;
     }
     path.components().all(|component| {

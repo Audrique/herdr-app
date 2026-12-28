@@ -173,7 +173,8 @@ In `nix develop .#ui`, run the suites that cover the change.
 
 ```sh
 just test-ui                              # rebuild and run the default suites
-just test-ui --browser-launcher           # synthetic profiles, stub browser, terminal links and restart
+just test-ui --browser-launcher           # add-on upgrade, synthetic profiles, terminal links and restart
+just test-ui --browser-tab                # optional: two real Chrome tabs sharing a disposable profile
 just test-ui --browser                    # optional: Bun, Node 22+, sandboxed google-chrome, fake approval peer
 just test-ui --native-browser             # optional: WebKitGTK, synthetic form, restart, clear and stub external browser
 HERDR_BROWSER_SMOKE=1 bun test tests/frontend/utilities/browser/  # optional: openssl + headless scratch profiles only
