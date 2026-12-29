@@ -287,8 +287,10 @@ those files or the generated guide. The app rewrites them on start.
   and move the divider with `h/l` or, when stacked, `k/j`. Ctrl+Space
   finishes resizing. A different target ends Resize.
   TYPE sends text to the focused editor or page. Ctrl+Space returns to
-  navigation inside the tool. Browser opens its own address bar directly.
-  Use `e` to edit it again. Linux X11 hosts the configured browser using
+  navigation inside the tool. Opening Browser in Whistle keeps panel
+  navigation active. Use `i` to browse or `e` to select the address bar.
+  After Ctrl+Space, `h` and `k` work as on the panel frame.
+  Linux X11 hosts the configured browser using
   the person's existing profile. Switching utilities or spaces preserves
   the tabs for that space. Done closes the embedded window.
   **Settings** below the page selects a browser and profile. **Open links in Herdr** optionally routes

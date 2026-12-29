@@ -137,6 +137,11 @@ impl AppWindow {
     ) {
         #[cfg(target_os = "linux")]
         host.set_keys(cx);
+        // Opening a utility in Whistle selects its frame. Don't let a
+        // delayed first map steal the next movement or resize key.
+        if !self.host.keyboard.navigating() {
+            host.focus(window, cx);
+        }
         owner.copy.send("native-shown");
         let target = owner.clone();
         let task = cx.spawn_in(window, async move |this, cx| {

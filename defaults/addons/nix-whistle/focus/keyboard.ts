@@ -3,7 +3,7 @@ import { fieldAt, fields, terminal, declaredKeys, requestKey, requestOf, TERMINA
 import { blockFor } from "../modes/blocks.js";
 import { sequenceEnd } from "../bindings/sequences.js";
 import { raised } from "../model.js";
-import { selectedPane, targetKind } from "./targets.js";
+import { nativeBrowser, selectedPane, targetKind } from "./targets.js";
 
 export function select(model: Model, world: World, block: string) {
   const f = fieldAt(world.layout, block, model.recent, world.shared);
@@ -74,6 +74,9 @@ export function requestInput(model: Model, world: World, field: Field | null): S
   const target = targetKind(field);
   const input = blockFor(target)?.modes.input;
   const ready = sequenceEnd(model);
+  if (nativeBrowser(target, world)) {
+    return held(ready, world, [{ run: "browser.open", args: {} }]);
+  }
   if (input === "owner" && field) {
     return toField(ready, world, field, "type");
   }

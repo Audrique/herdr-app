@@ -5,7 +5,7 @@ import type { Recipe } from "../modes/blocks.js";
 import { headerKey } from "../shared/projects/selection.js";
 import { extendSelection, startRange } from "../modes/range.js";
 import { ACTIONS } from "../bindings/composition.js";
-import { entryPane, listStep, visibleSpaces, listTarget, managedTarget, targetKind } from "./targets.js";
+import { entryPane, listStep, visibleSpaces, listTarget, managedTarget, nativeBrowser, targetKind } from "./targets.js";
 import { select, selectField, onTerminalPane, type, held, requestInput, runExternal, toField } from "./keyboard.js";
 
 function paneMove(model: Model, world: World, direction: string): Step {
@@ -120,7 +120,7 @@ function managedMove(model: Model, world: World, field: Field | null, dir: strin
       return held(target, world, []);
     }
   }
-  if (field?.kind === PANEL) {
+  if (field?.kind === PANEL || nativeBrowser(cursor, world)) {
     const stacked = panel?.direction === "down";
     if (dir === "up" && !stacked) {
       const strip = fieldAt(world.layout, "utilities", model.recent, world.shared);

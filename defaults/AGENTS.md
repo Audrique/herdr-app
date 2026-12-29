@@ -432,11 +432,11 @@ The comment popup keeps the selected lines marked behind the draft.
 Press `r` or click **Review** to edit all local comments or send them together.
 Choose an installed agent in a new tab, the visible idle agent beside the
 utility, or a confirmed GitHub review. Agent handoffs keep the drafts.
-Opening Browser starts its own address bar immediately. Enter
-`example.com` or `localhost:3000` and press Enter. On Linux X11 the page
+Opening Browser from Whistle keeps navigation active. Press `i` to browse
+or `e` to type `example.com` or `localhost:3000` and press Enter. On Linux X11 the page
 opens inside Herdr with the configured browser's current profile. No
 extension or debugging approval is needed. Ctrl+Space returns to Whistle.
-Press `e` to select the browser's own address bar. Each local space
+Use `h` to return to the terminal (`k` when stacked). Each local space
 keeps its tabs when you switch utilities or spaces. Done closes the
 view. The browser manages its site data across restarts.
 

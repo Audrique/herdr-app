@@ -64,7 +64,7 @@ struct Browser {
     popup: RefCell<Option<String>>,
     input: Rc<mpsc::Receiver<String>>,
     visible: Cell<bool>,
-    first: Cell<bool>,
+    focus_on_show: Cell<bool>,
     focused: Cell<bool>,
 }
 
@@ -126,7 +126,7 @@ pub(super) fn run(
             popup: RefCell::default(),
             input: input.clone(),
             visible: Cell::new(clearing),
-            first: Cell::new(!clearing),
+            focus_on_show: Cell::new(false),
             focused: Cell::new(false),
         });
         browser.install()?;
@@ -287,13 +287,17 @@ impl Browser {
     fn placement(&self) {
         for line in self.input.try_iter() {
             match line.as_str() {
+                "focus" if !self.visible.get() => self.focus_on_show.set(true),
                 "focus" => self.focus(),
                 "edit" => {
                     if self.foreground() {
                         self.toolbar.edit();
                     }
                 }
-                "blur" => self.release(),
+                "blur" => {
+                    self.focus_on_show.set(false);
+                    self.release();
+                }
                 "hide" => {
                     self.release();
                     self.visible.set(false);
@@ -332,7 +336,7 @@ impl Browser {
                     }
                     self.visible.set(true);
                     self.layout();
-                    if self.first.replace(false) {
+                    if self.focus_on_show.replace(false) {
                         self.focus();
                     }
                 }

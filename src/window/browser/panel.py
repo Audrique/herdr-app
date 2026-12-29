@@ -31,7 +31,7 @@ class Ticket:
         self.requested = threading.Event()
         self.claim = threading.Lock()
         self.window = None
-        self.activate = True
+        self.activate = url is not None
         self.deadline = time.monotonic() + 15
         self.cancelled = False
         self.new_tab = url is None
@@ -101,6 +101,7 @@ class Panel:
         self.pending = None
         self.candidates = set()
         self.queue = deque()
+        self.focus_new = False
         self.keys = []
         self.active = None
         self.resume = None
@@ -121,6 +122,9 @@ class Panel:
         self.x.sync()
         try:
             self.pending = Ticket(self.config, self.queue.popleft())
+            if self.pending.new_tab:
+                self.pending.activate = self.focus_new
+                self.focus_new = False
             self.pending.process = subprocess.Popen(
                 self.pending.args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, start_new_session=True,
@@ -264,8 +268,11 @@ class Panel:
                 win.send_event(key, event_mask=X.KeyPressMask if kind == event.KeyPress else X.KeyReleaseMask)
             self.x.flush()
 
-    def blur(self):
-        if self.x.get_input_focus().focus in (self.slot, self.top):
+    def blur(self, *, after_launch=False):
+        # Withdrawing a briefly focused new window can revert X11 focus
+        # to the root. Restore Herdr, but never displace another app.
+        focused = self.x.get_input_focus().focus
+        if focused in (self.slot, self.top) or (after_launch and focused in (self.root, X.NONE, X.PointerRoot)):
             self.parent.set_input_focus(X.RevertToParent, X.CurrentTime)
         self.report(False)
         self.x.flush()
@@ -335,6 +342,8 @@ class Panel:
                 return self.reject()
             if ticket.activate:
                 self.focus(edit=ticket.new_tab)
+            else:
+                self.blur(after_launch=True)
         except error.BadWindow:
             return self.reject()
         ticket.finish(False)
@@ -352,14 +361,23 @@ class Panel:
         elif line.startswith(b"open "):
             self.queue.append(line[5:].decode())
         elif line in (b"focus", b"edit"):
-            self.focus(line == b"edit")
+            # Insert may arrive before the first geometry or while Chrome
+            # is creating its window. Apply it only to that new tab.
+            if self.pending and self.pending.new_tab:
+                self.pending.activate = True
+            elif not self.top and self.queue and self.queue[0] is None:
+                self.focus_new = True
+            else:
+                self.focus(line == b"edit")
         elif line in (b"blur", b"hide"):
             # A tiling WM can briefly collapse the panel while it places the
             # new window, before or after focus. An explicit blur cancels
             # activation, including when leaving the space or utility.
             self.resume = self.top if line == b"hide" and self.active else None
-            if self.pending and line == b"blur":
-                self.pending.activate = False
+            if line == b"blur":
+                self.focus_new = False
+                if self.pending:
+                    self.pending.activate = False
             self.blur()
             if line == b"hide":
                 self.rect = None

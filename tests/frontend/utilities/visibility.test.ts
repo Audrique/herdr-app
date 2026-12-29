@@ -554,6 +554,29 @@ test("a mouse launch returns to Browser in Whistle only on explicit release", ()
   expect(state(leave("utility-release:browser").model, w)).toMatchObject({ mode: "whistle", field: "browser" });
 });
 
+test("a live browser uses panel motion after leaving TYPE and accepts Insert from the frame", () => {
+  const w = world();
+  find(w.layout, "panel").hidden = false;
+  find(w.layout, "panel-body").active = "browser";
+  const live = (direction: "right" | "down") => ({
+    ...w,
+    spaces: [{ id: "s", tabs: [{ id: "t" }] }],
+    spaceRows: ["s"],
+    paneNavigation: { pane: "p", panel: { adjacent: true, direction, nativeBrowser: true } },
+  });
+  const frame = normal("panel");
+  expect(actions(step(frame, { key: "i" }, live("right")))).toEqual(["browser.open"]);
+  const typing = step(frame, { command: "utility-input:browser" }, w).model;
+  const back = step(typing, { command: "utility-release:browser" }, w).model;
+  const move = (key: string, direction: "right" | "down") => step(back, { key }, live(direction)).model.field;
+  expect(move("h", "right")).toBe("main");
+  expect(move("k", "right")).toBe("utilities");
+  expect(move("k", "down")).toBe("main");
+  expect(move("h", "down")).toBe("spaces");
+  // When the native window closes, navigation belongs to the address and settings again.
+  expect(actions(step(back, { key: "h" }, w))).toEqual(["nix-browser.keynav-left"]);
+});
+
 test("Browser TYPE suspends navigation without arming terminal input; blur restores the body", () => {
   const w = world();
   const panel = find(w.layout, "panel");

@@ -87,6 +87,19 @@ SH
   key ctrl+space
   await shared_state '.whistle.field == "browser" and .whistle.resize == null'
   await utility_frame browser-back whistle 536 722
+  # The pointer is still over Chrome. Both the frame and the selection
+  # restored by Ctrl+Space must move without an extra Escape.
+  key h
+  await whistle_pane "$left"
+  key l i
+  input native-ready
+  input native-key ctrl+space
+  await shared_state '.whistle.field == "browser"'
+  key k
+  await shared_state '.whistle.field == "utilities" and ."nix-whistle.selected-utility" == "browser"'
+  key j
+  await shared_state '.whistle.field == "panel"'
+  [[ ! -s $HOME/left.input ]]
   # Fullscreen removes the footer as well as the surrounding workspace.
   # Exercise real address focus even though the terminal has left the tree.
   key f
@@ -209,7 +222,14 @@ open_other_browser() {
   # The tab strip restores the new space's panel after the space changes.
   await whistle_pane "$(app status | jq -er .focused_pane)"
   input browser-slots 0 1
+  if [[ -n ${1:-} ]]; then input defer-browser; fi
   key shift+u b
+  if [[ -n ${1:-} ]]; then input map-browser "$1"; fi
+  input browser-idle
+  await shared_state '.whistle.mode == "whistle" and .whistle.field == "panel"'
+  key r h
+  await shared_state '.whistle.resize == "panel"'
+  key l ctrl+space i
   await shared_state '.whistle.utilityInput == "browser"'
   input native-ready
   input native-text "$tab_origin/navigation"
@@ -233,7 +253,7 @@ switch_browser_tabs() {
 
   second=$(action space.new --name Other --folder "$HOME" --argv "$(argv other 'Other terminal')" | jq -er .space)
   await test -f "$HOME/other.input"
-  open_other_browser
+  open_other_browser "$chrome_pid"
   input native-key ctrl+space
   await shared_state '.whistle.field == "browser"'
   action space.select --id "$first" >/dev/null

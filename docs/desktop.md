@@ -620,9 +620,9 @@ the utility moves below the terminal. Making the window wider restores the
 side-by-side layout. Dismissing the picker over a draft returns typing
 to that editor while it remains visible.
 
-Opening a utility in Normal outlines the whole utility. Browser also
-focuses its own address bar on first launch. Press **Ctrl+Space** to
-navigate again. From the rightmost terminal press **l** to select the
+Opening a utility in Normal outlines the whole utility. In Browser,
+press **i** to browse and **Ctrl+Space** to navigate again.
+From the rightmost terminal press **l** to select the
 utility. **h** goes back and **k**
 selects its toolbar button. When stacked, **j** enters the frame from the
 bottom terminal, **k** returns, and **h** goes to Spaces. A restored utility
@@ -964,7 +964,8 @@ and [review thread](images/prs/thread.png) in a sample session. Compare
 ### Browser
 
 In a local space, press **Shift+U b** or click **Browser**.
-Type `example.com` or `localhost:3000` and press **Enter**. The page
+In Whistle, press **e** to edit the address. Type `example.com` or
+`localhost:3000` and press **Enter**. The page
 opens [in the utility panel](browser.md). On Linux X11, the panel hosts
 a new window of your configured browser using its current profile. Your
 existing windows stay where they are. Chrome needs no setup. Each local
