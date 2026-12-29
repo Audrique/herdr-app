@@ -88,7 +88,7 @@ class Browser:
         self.status = status
         self.external = BROWSERS[external]
         self.buffer = b""
-        self.first = True
+        self.focus_on_show = False
         self.clearing = False
         self.display = display.Display()
         self.parent = self.display.create_resource_object("window", parent)
@@ -377,6 +377,7 @@ class Browser:
         while b"\n" in self.buffer:
             line, self.buffer = self.buffer.split(b"\n", 1)
             if line == b"blur":
+                self.focus_on_show = False
                 self.blur()
             elif line.startswith(b"keys "):
                 self.set_shortcuts(json.loads(line[5:]))
@@ -386,10 +387,13 @@ class Browser:
             elif line.startswith(b"open ") and not self.clearing:
                 target = web_url(line[5:].decode())
                 if target:
+                    self.focus_on_show = not self.window.get_visible()
                     self.address.set_text(target)
                     self.navigate(None)
             elif line == b"focus":
-                if self.display.get_input_focus().focus == self.parent:
+                if not self.window.get_visible():
+                    self.focus_on_show = True
+                elif self.display.get_input_focus().focus == self.parent:
                     self.take_keyboard()
             elif line == b"hide":
                 self.blur()
@@ -408,8 +412,8 @@ class Browser:
                 self.window.get_display().sync()
                 self.child.configure(x=x, y=y, width=width, height=height)
                 self.display.sync()
-                if self.first:
-                    self.first = False
+                if self.focus_on_show:
+                    self.focus_on_show = False
                     if not self.address.get_text():
                         self.select_address()
                     if self.display.get_input_focus().focus == self.parent:

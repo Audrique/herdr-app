@@ -109,14 +109,21 @@ print("ok")
 for line in sys.stdin:
     command, _, value = line.rstrip("\n").partition(" ")
     args = value.split()
-    if command in ("browser-slots", "browser-fullscreen"):
+    if command in ("browser-slots", "browser-fullscreen", "browser-idle"):
         # Inspect only the direct children of the authenticated app window.
         deadline = time.monotonic() + 10
         while True:
             try:
                 slots = [c for c in window.query_tree().children if c.get_wm_name() == "Herdr Browser"]
                 visible = [slot for slot in slots if slot.get_attributes().map_state == X.IsViewable]
-                if command == "browser-fullscreen" and len(visible) == 1:
+                if command == "browser-idle" and len(visible) == 1:
+                    # Wait for the browser itself, not just its empty slot.
+                    if d.get_input_focus().focus == window and any(
+                        c.get_attributes().map_state == X.IsViewable and c.get_full_property(pid_atom, X.AnyPropertyType)
+                        for c in visible[0].query_tree().children
+                    ):
+                        break
+                elif command == "browser-fullscreen" and len(visible) == 1:
                     frame = window.get_geometry()
                     bounds = visible[0].get_geometry()
                     if (bounds.x, bounds.y, bounds.width, bounds.height) == (0, 0, frame.width, frame.height):
@@ -202,6 +209,9 @@ for line in sys.stdin:
             sys.exit("Browser attached before its first map")
         root.change_attributes(event_mask=X.NoEventMask)
         child.map()
+        # A WM can give the new top-level focus before Herdr withdraws it.
+        # Its unmap then reverts focus to the root, not to the app.
+        child.set_input_focus(X.RevertToParent, X.CurrentTime)
         signal.alarm(0)
     elif command == "clipboard":
         # Read only this driver's authenticated Xvfb. Never print the selection.

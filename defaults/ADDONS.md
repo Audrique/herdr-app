@@ -182,7 +182,10 @@ decides when Enter can activate it.
 ## Browser isolation
 
 Explicit activation in the [utility strip](mods/sheet-tabs/panels/strip.ts)
-opens the browser. Restoring a saved panel never launches a browser.
+opens the browser without taking keys from Whistle. Restoring a saved
+panel never launches a browser. Use the live `panel.nativeBrowser` flag
+from `whistlePaneNavigation()` for panel motion and Insert: the same
+block can instead show the launcher's navigable address and settings.
 `addons/nix-browser` owns the fallback address field and the profile and
 link settings. Both the frame and the utility use the same
 Whistle Edit action as Spaces. Keep ordinary text keys in the active

@@ -79,7 +79,12 @@ impl AppWindow {
                 self.go_target(id, direction)
                     .is_none_or(|target| target == "whistle-anchor")
             });
-            Some(json!({ "direction": direction, "adjacent": adjacent }))
+            // The same layout block can show either navigable launcher
+            // controls or a native surface with no internal Whistle rows.
+            Some(json!({
+                "direction": direction, "adjacent": adjacent,
+                "nativeBrowser": self.browser.active().is_some(),
+            }))
         });
         let top_right = tab.shown().top_right_pane().map(|n| &n.id);
         let hover = hover.filter(|id| {

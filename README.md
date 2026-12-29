@@ -127,8 +127,8 @@ Linux and Windows keep Ctrl+A for the shell. You can bind `terminal.select_all` 
 
 In a local space, press **Shift+U b** or click **Browser** to
 [browse inside Herdr](docs/browser.md). On Linux X11 the panel opens
-your configured browser with your existing profile. Type an address
-straight away. Use **Settings** to choose a profile or turn on
+your configured browser with your existing profile. In Whistle, press
+**i** to browse or **e** to type an address. Use **Settings** to choose a profile or turn on
 **Open links in Herdr**. **Ctrl+Space** returns to Whistle, where
 **e** selects the address and **r** resizes the panel.
 

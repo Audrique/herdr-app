@@ -16,6 +16,9 @@ test_native_browser() {
   await whistle_pane "$left"
   key shift+u b
   if action browser.open >/dev/null 2>&1; then fail 'Control commands must not open the profile.'; fi
+  input browser-slots 1 0
+  await shared_state '.whistle.field == "panel"'
+  key i
   await shared_state '.whistle.utilityInput == "browser"'
   input native-ready
   input native-text "$url/"

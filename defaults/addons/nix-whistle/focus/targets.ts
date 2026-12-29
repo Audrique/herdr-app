@@ -125,6 +125,14 @@ export function listTarget(world: World, block: string): Target & { items: Array
   return { kind: group ? "project" : "session", id, items, index, firstSession };
 }
 
+export function nativeBrowser(target: Target | null, world: World) {
+  return (
+    (target?.kind === "frame" || target?.kind === "utility") &&
+    target.id === "browser" &&
+    world.paneNavigation?.panel?.nativeBrowser
+  );
+}
+
 export function managedTarget(field: Field | null, world: World): Target | null {
   const target = targetKind(field);
   if (!target || !field) {

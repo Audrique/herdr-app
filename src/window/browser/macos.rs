@@ -87,7 +87,6 @@ impl Host {
                 let _ = events.try_send(Event::Focus(false));
             }),
         ];
-        focus.focus(window, cx);
         Ok(Self {
             native,
             view,

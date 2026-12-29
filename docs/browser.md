@@ -1,9 +1,11 @@
 # Browser
 
 In a local space, press **Shift+U b** in Whistle or click **Browser**.
-The browser opens [inside Herdr](images/browser/new-tab.png) with
-its address bar ready. Type `example.com` or `localhost:3000` and press
-**Enter**. Returning to a running Browser brings back that space's tabs.
+The browser opens [inside Herdr](images/browser/new-tab.png). Opening
+from Whistle keeps the panel selected. Press **i** to browse or **e** to
+edit the address. Try `example.com` or `localhost:3000` and press **Enter**.
+Clicking Browser from terminal TYPE focuses the new tab directly.
+Returning to a running Browser brings back that space's tabs.
 
 On Linux X11 Herdr hosts a new window of your configured browser. The
 browser renders the page, runs extensions and handles its own tabs.
@@ -166,8 +168,11 @@ In a regular Linux browser, the browser handles its own shortcuts. Herdr
 reserves `desktop.whistle` for leaving it. **e** follows `actions.edit`,
 the same shortcut used in Spaces. In a form, ordinary letters type text.
 
-Click the page or press **i** or **Enter** in Browser navigation to focus
-it again. If the OS reserves Ctrl+Space, click outside the browser.
+After **Ctrl+Space**, **h** moves to the terminal and **k** to the utility
+strip. When Browser sits below the terminal, **k** returns to the terminal
+and **h** goes to Spaces. Press **x** to close the selected panel.
+Click the page or press **i** to focus it again. If the OS reserves
+Ctrl+Space, click outside the browser.
 The built-in WebKit and WebView2 views close when you leave the panel
 or switch spaces.
 On narrow panels, the WebKit toolbar moves under the address. Enlarge the
