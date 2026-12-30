@@ -4,7 +4,8 @@ import type { Context, AsyncContext } from "gpui-kit";
 import type { Click } from "../../frontend.js";
 import { View, div } from "gpui-kit";
 import { DialogKeys, dialogHints, dialogLabel, dialogOutline, managed } from "./shared/input/dialog-keys.js";
-import { listIndex, listMotion } from "./shared/input/selection.js";
+import { rowMotion } from "./shared/input/focus.js";
+import { listIndex, listMotion, neighbor, ListSelection } from "./shared/input/selection.js";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { run, theme } from "herdr";
 
@@ -74,6 +75,11 @@ export default class History extends View {
   declare scroll: Record<string, ScrollHandle>;
   declare at: Record<string, number>;
   declare choice: number;
+  readonly selection = {
+    actions: new ListSelection<Action>((row) => String(row.id)),
+    // Single-terminal layouts offer additional agent actions before Forget.
+    closed: new ListSelection<Closed>((row) => `${row.id}:${row.count}`),
+  };
 
   init(_props: unknown, cx: AsyncContext) {
     this.keys = new DialogKeys(cx, blockOptions().recentlyClosed ? "closed" : "actions");
@@ -94,33 +100,52 @@ export default class History extends View {
     const closed = historyItems(optionsFromHost.closed, isClosed);
     const page = this.keys.field;
     const showingClosed = page === "closed";
-    const items: Array<Action | Closed> = showingClosed ? closed : rows;
-    const available = showingClosed ? closed : rows.filter((row) => row.enabled);
+    const items = showingClosed ? closed : rows;
+    const enabled = rows.filter((row) => row.enabled);
+    this.at.actions = this.selection.actions.reconcile(enabled, this.at.actions);
+    this.at.closed = this.selection.closed.reconcile(closed, this.at.closed);
+    const available = showingClosed ? closed : enabled;
     const selected = available[this.at[page]];
     const options = selected && "count" in selected ? choices(selected) : [];
+    // GPUI can deliver a whole sequence against one frame. Use the live
+    // cursor, including its page, and verify the painted ID before dispatch.
     const onKey = (key: string | undefined, cx: Context) => {
+      const current = this.keys.field;
+      const recent = current === "closed";
+      const entries = recent ? closed : enabled;
+      const at = this.at[current];
       if (key === "next" || key === "previous") {
-        this.switchTo(showingClosed ? "actions" : "closed", cx);
-      } else if (key === "right" && !showingClosed) {
+        this.switchTo(recent ? "actions" : "closed", cx);
+      } else if (key === "right" && !recent) {
         this.switchTo("closed", cx);
-      } else if (key === "left" && showingClosed && !this.choice) {
+      } else if (key === "left" && recent && !this.choice) {
         this.switchTo("actions", cx);
       } else if (key === "enter") {
-        if (!selected) {
+        const live = blockOptions();
+        if (!entries.length) {
           dismiss();
-        } else if (showingClosed) {
-          options[this.choice].click();
+        } else if (recent) {
+          const picked = this.selection.closed.pick(historyItems(live.closed, isClosed), at);
+          if (picked) {
+            choices(picked.item)[this.choice]?.click();
+          }
         } else {
-          undo(selected.id);
+          const picked = this.selection.actions.pick(historyItems(live.rows, isAction), at);
+          if (picked?.item.enabled) {
+            undo(picked.item.id);
+          }
         }
-      } else if (selected && listMotion(key)) {
-        this.at[page] = listIndex(this.at[page], key, available.length);
+      } else if (entries.length && listMotion(key)) {
+        const next = listIndex(at, key, entries.length);
+        this.at[current] = next;
+        // Never carry Forget onto another layout.
         this.choice = 0;
-        this.scroll[page].scroll_to_item(items.indexOf(available[this.at[page]]));
+        this.scroll[current].scroll_to_item(recent ? next : rows.indexOf(enabled[next]));
         cx.notify();
-      } else if (options.length && (key === "left" || key === "right")) {
-        this.choice = Math.max(0, Math.min(options.length - 1, this.choice + (key === "left" ? -1 : 1)));
-        this.scroll.closed.scroll_to_item(this.at.closed);
+      } else if (recent && closed[at] && key && rowMotion(key)) {
+        const ids = choices(closed[at]).map(({ label }) => label);
+        this.choice = ids.indexOf(neighbor([ids], ids[this.choice], key));
+        this.scroll.closed.scroll_to_item(at);
         cx.notify();
       } else {
         return;

@@ -1,3 +1,4 @@
+import { neighbor } from "./shared/input/selection.js";
 import type { AsyncContext, Context, Element } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { View, div } from "gpui-kit";
@@ -188,17 +189,8 @@ export default class Browser extends View {
     if (key === "type") {
       return;
     }
-    if (this.settings) {
-      if (key === "first" || key === "page-up" || key === "up") {
-        this.selected = "profile";
-      } else if (key === "last" || key === "page-down" || key === "down") {
-        this.selected = "links";
-      }
-    } else if (key === "right" || key === "down" || key === "last") {
-      this.selected = "settings";
-    } else if (key === "left" || key === "up" || key === "first") {
-      this.selected = "address";
-    }
+    const rows = this.settings ? [["profile"], ["links"]] : [["address", "settings"]];
+    this.selected = neighbor(rows, this.selected, key === "page-up" ? "first" : key === "page-down" ? "last" : key);
     cx.notify();
   }
 

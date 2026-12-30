@@ -1,3 +1,4 @@
+import { lineTarget } from "../shared/input/focus.js";
 import type { Context } from "gpui-kit";
 import type { SpaceInfo } from "herdr";
 import { layout, spaces, shared, setShared, checking, run, window } from "herdr";
@@ -156,21 +157,15 @@ export class UtilityStrip {
     if (command === "keynav-pick") {
       return this.activate(frame, this.selected, cx);
     }
-    const delta = command === "keynav-left" ? -1 : command === "keynav-right" ? 1 : 0;
+    const motion = command.startsWith("keynav-") ? command.slice("keynav-".length) : "";
     const index = frame.ids.indexOf(this.selected);
-    if (delta < 0 && index === 0) {
+    if (motion === "left" && index === 0) {
       return run("nix-whistle.utilities-left");
     }
     const next =
-      command === "keynav-current"
+      motion === "current"
         ? frame.open
-        : command === "keynav-enter-from-tabs" || command === "keynav-first"
-          ? frame.ids[0]
-          : command === "keynav-last"
-            ? frame.ids.at(-1)
-            : delta
-              ? frame.ids[index + delta]
-              : null;
+        : lineTarget(frame.ids, index, motion === "enter-from-tabs" ? "first" : motion, true);
     if (next && frame.ids.includes(next)) {
       this.select(next);
       cx.notify();

@@ -1,4 +1,4 @@
-import { listMotion, listIndex, neighbor } from "./selection.js";
+import { listMotion, listIndex, FormFocus } from "./selection.js";
 import type { Context, Element, KeyEvent, FocusHandle, ClickEvent } from "gpui-kit";
 import type { InputState, TextareaState } from "gpui-base";
 import { div } from "gpui-kit";
@@ -224,6 +224,7 @@ export class DialogKeys<Initial extends string | null = string> {
   readonly inputs: Inputs = {};
   typing: boolean;
   pendingG: string | null = null;
+  readonly form = new FormFocus();
   readonly controls = new Map<string, ControlAction>();
 
   constructor(cx: Context, field: Initial, inputs: Inputs = {}, onFocus?: (field: string) => void) {
@@ -275,8 +276,8 @@ export class DialogKeys<Initial extends string | null = string> {
       this.move((key === "previous" ? ids.at(-1) : ids[0]) ?? "content", cx);
     } else if (key === "left" || (key === "previous" && at <= 0) || (key === "next" && at === ids.length - 1)) {
       this.move(parent, cx);
-    } else if (listMotion(key) || key === "next" || key === "previous" || key === "right") {
-      const motion = key === "next" || key === "right" ? "down" : key === "previous" ? "up" : key;
+    } else if (listMotion(key) || key === "next" || key === "previous") {
+      const motion = key === "next" ? "down" : key === "previous" ? "up" : key;
       this.move(ids[listIndex(at, motion, ids.length)] ?? "content", cx);
     } else {
       return false;
@@ -390,7 +391,7 @@ export class DialogKeys<Initial extends string | null = string> {
       ) {
         scroll(key, cx);
       } else if (rows && !this.typing && key && this.field !== null) {
-        const next = neighbor(rows, this.field, key);
+        const next = this.form.move(rows, this.field, key);
         if (next !== this.field) {
           this.move(next, cx);
         }
