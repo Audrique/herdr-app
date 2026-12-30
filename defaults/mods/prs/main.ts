@@ -271,7 +271,7 @@ export default class PullRequests extends View {
   show(page: NewPage, cx: Context) {
     if (this.page && this.page !== page) {
       rememberTop(this.page, this.scroll);
-      if (this.page.kind === "list" && page.parent === this.page) {
+      if (this.page.kind === "list" && !this.page.resume && page.parent === this.page) {
         const top = listPosition(this.page, this.cards)?.top;
         if (top) {
           this.page.resume = { key: top, offset: 0 };
