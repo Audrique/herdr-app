@@ -19,11 +19,10 @@ export const caption = (text: string, color: Color) => div().text_size(11).text_
 // between the PR number and status. The row tooltip has the full title.
 export function pullContent(item: PullRow, pr: Detail, t: Theme, status: Element) {
   const title = div().font_semibold().truncate().line_height("16px").child(pr.title);
+  const owner = item.owner && `Session · ${item.owner}`;
   const context = item.position
-    ? pr.headRefName
-    : [pr.author?.login && `by ${pr.author.login}`, item.owner ? `Session · ${item.owner}` : item.tag]
-        .filter(Boolean)
-        .join(" · ");
+    ? owner || pr.headRefName
+    : [pr.author?.login && `by ${pr.author.login}`, owner || item.tag].filter(Boolean).join(" · ");
   const meta = h_flex()
     .items_center()
     .gap(5)

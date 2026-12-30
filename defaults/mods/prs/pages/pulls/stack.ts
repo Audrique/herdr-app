@@ -4,6 +4,7 @@ import { mergeLayers } from "../../github/mutations.js";
 import type { PullAction } from "../../github/mutations.js";
 import { sessionStacks } from "../../review/drafts.js";
 import { urlFor } from "../../shared/projects/checkout.js";
+import type { PullSession } from "../../session/pulls.js";
 import type { RowActions } from "../controls.js";
 import { row } from "../controls.js";
 import { mergeControl } from "../merge/options.js";
@@ -11,22 +12,34 @@ import type { PageOf } from "../navigation.js";
 import { prose, stackCount } from "../text.js";
 import type { Context } from "gpui-kit";
 
-// The badge describes GitHub membership, even when this branch also
-// has suggested additions. Include the PR being read without linking
-// it or revealing any other unlinked layers in the session.
-export function nativeStack(pr: Detail, linked: Array<Detail>, repo: string) {
+// Repository navigation is read-only. Only GitHub membership can
+// group these cards. Branch inference and proposed additions stay local.
+export function repositoryStacks(session: PullSession) {
+  return sessionStacks(
+    session.pulls.filter((pr) => pr.stack && pr.state === "OPEN"),
+    session.review.repo,
+  );
+}
+
+export function nativeStack(pr: Detail, linked: Array<Detail>, session: PullSession) {
   if (!pr.stack) {
     return;
   }
-  const members = linked.filter((layer) => layer.stack?.number === pr.stack?.number && layer.number !== pr.number);
-  return sessionStacks([pr, ...members], repo).get(pr.number);
+  // Linked conversations keep their session-only preview and merge scope.
+  const source = linked.some((layer) => layer.number === pr.number)
+    ? linked
+    : session.pulls.filter((layer) => layer.state === "OPEN");
+  const members = source.filter((layer) => layer.stack?.number === pr.stack?.number && layer.number !== pr.number);
+  return sessionStacks([pr, ...members], session.review.repo).get(pr.number);
 }
 
-export function stackBanner(panel: RowActions, stack: Stack, current?: number) {
+export function stackBanner(panel: RowActions, stack: Stack, from: "session" | "repository" | number) {
+  const current = typeof from === "number" ? from : undefined;
   const title = stack.number && !stack.proposed ? "View stack" : "Preview stack";
   const index = stack.layers.findIndex(({ pr }) => pr.number === current);
   const position = stack.layers[index]?.position;
-  const navigator = !!current && !!stack.number && !stack.proposed;
+  const navigator =
+    from === "repository" ? "repository" : current && stack.number && !stack.proposed ? "badge" : undefined;
   const action = (cx: Context) =>
     panel.show(
       {
@@ -47,7 +60,7 @@ export function stackBanner(panel: RowActions, stack: Stack, current?: number) {
       action,
       stack.base,
       stack.proposed ? `+${stack.proposed} new` : position ? `${position} of ${stack.size}` : stackCount(stack, "PR"),
-      `stack:${stack.key}`,
+      from === "repository" ? `repository-stack:${stack.key}` : `stack:${stack.key}`,
     ),
     banner: stack,
   };
@@ -59,9 +72,11 @@ export function stackRows(panel: RowActions, page: PageOf<"stack">): Array<PullR
   const linked = panel.session.review.rows(panel.session.pulls).flatMap(({ pr }) => (pr ? [pr] : []));
   const repo = panel.session.review.repo;
   const stack =
-    page.navigator && page.parent?.pr
-      ? nativeStack(page.parent.pr, linked, repo)
-      : sessionStacks(linked, repo).get(page.member);
+    page.navigator === "repository"
+      ? repositoryStacks(panel.session).get(page.member)
+      : page.navigator === "badge" && page.parent?.pr
+        ? nativeStack(page.parent.pr, linked, panel.session)
+        : sessionStacks(linked, repo).get(page.member);
   if (!stack || stack.key !== page.key) {
     return [
       prose("This stack changed. Return to the session list to review it again."),
@@ -161,7 +176,15 @@ function mapLayers(
       current: current === pr.number,
     })),
     { id: "trunk", map: true, trunk: stack.base, above: stack.layers[visible - 1].position === 1 },
-    ...(visible < stack.size ? [prose("Only pull requests loaded in this session are shown.")] : []),
+    ...(visible < stack.size
+      ? [
+          prose(
+            source === "navigator"
+              ? "Only loaded pull requests are shown."
+              : "Only pull requests loaded in this session are shown.",
+          ),
+        ]
+      : []),
   ];
 }
 

@@ -15,7 +15,7 @@ export function fileRows(panel: RowActions, page: PageOf<"files">): Array<PullRo
     nativeStack(
       pr,
       review.rows(panel.session.pulls).flatMap(({ pr }) => (pr ? [pr] : [])),
-      review.repo,
+      panel.session,
     );
   const comments = new Map<string, number>();
   for (const group of page.parent.groups ?? []) {

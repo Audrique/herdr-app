@@ -145,7 +145,7 @@ test("the header badge follows GitHub membership independently of session sugges
     panel.navigate("pick", cx);
     const map = visiblePage(panel, "stack");
     const layers = panel.rows(map);
-    expect(layers.filter((r) => r.pr).map((r) => r.pr?.number)).toEqual(tracked ? [11, 10] : [11]);
+    expect(layers.filter((r) => r.pr).map((r) => r.pr?.number)).toEqual([11, 10]);
     expect(layers[0]).toMatchObject({ current: true, position: 2, compact: true });
     expect(layers.some((r) => r.id === "merge-options" || r.id === "extend-stack")).toBeFalse();
     expect(actions).toEqual([]);
