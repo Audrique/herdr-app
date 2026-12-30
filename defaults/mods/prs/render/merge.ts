@@ -15,8 +15,11 @@ export function renderMergePopup(panel: PanelControls, frame: Frame, page: Page,
   // A large selection already uses the virtual list behind the dialog.
   // Use measured rows for long lists of warnings or results.
   const measured = (page.kind === "batch" || page.kind === "confirm-action") && rows.length >= 24 && !!list.cardSizes;
+  // Keep the scope visible while scrolling through methods on a short panel.
+  const scope = rows[0]?.id === "merge-scope" ? rows[0].heading : undefined;
+  const pinned = scope ? 1 : 0;
   if (rows.length && reveal && !measured) {
-    panel.popupScroll.scroll_to_item(active);
+    panel.popupScroll.scroll_to_item(Math.max(0, active - pinned));
     panel.reveal = false;
   }
   const message = page.actionTitle ? "" : page.error || page.note || (page.loading ? "Checking…" : "");
@@ -30,9 +33,9 @@ export function renderMergePopup(panel: PanelControls, frame: Frame, page: Page,
         .track_scroll(panel.popupScroll)
         .p(7)
         .children(
-          rows.map((item, i) => {
+          rows.slice(pinned).map((item, i) => {
             const choice = item.id?.startsWith("method:") ? { ...item, primary: item === preferred } : item;
-            return renderListRow(panel, page, choice, i, t, active === i);
+            return renderListRow(panel, page, choice, i + pinned, t, active === i + pinned);
           }),
         );
   const label = panel.typing
@@ -47,6 +50,19 @@ export function renderMergePopup(panel: PanelControls, frame: Frame, page: Page,
   const content = v_flex()
     .min_h(0)
     .child(renderToolbar(panel, frame, t, true))
+    .when(!!scope, (el) =>
+      el.child(
+        div()
+          .flex_none()
+          .px(14)
+          .pt(6)
+          .text_size(12)
+          .font_semibold()
+          .truncate()
+          .tooltip(scope ?? "")
+          .child(scope ?? ""),
+      ),
+    )
     .when(!!message, (el) =>
       el.child(
         div()

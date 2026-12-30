@@ -88,7 +88,7 @@ test("session and repository headings open the popup and submit a single merge t
     expect(methods.some((row) => row.title === "Cancel")).toBeFalse();
     expect(methods.find((row) => row.title === "Squash and merge…")?.subtitle).toBe("2 squashed commits on master");
     pick(title);
-    expect(currentPage(panel).title).toBe("Merge stack #42 · 2 PRs → master?");
+    expect(currentPage(panel).title).toBe("Merge stack #42?");
     expect(previewCalls).toHaveLength(0);
     expect(panel.rows(currentPage(panel)).some((row) => row.commitField)).toBeFalse();
     expect(viewContext(currentPage(panel))).toMatchObject({ popup: true, row: "toolbar" });

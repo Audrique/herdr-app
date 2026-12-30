@@ -23,7 +23,7 @@ export function mergeTitle(action: Extract<PullAction, { kind: "merge" }>) {
     return `${verb} ${scope}?`;
   }
   const label = stack.position === stack.size ? `stack #${stack.number}` : `through #${target.number}`;
-  return `${verb} ${label} · ${scope} → ${stack.base.ref}?`;
+  return `${verb} ${label}?`;
 }
 
 export function resultTitle(layers: Array<Detail>, status: MergeResult["status"]) {
@@ -61,7 +61,8 @@ export function confirmationRows(panel: RowActions, page: PageOf<"confirm-action
   }
   if (operation.kind === "merge" && mergeParent(page)) {
     const { pulls, effect } = mergePreview(operation.layers);
-    const description = operation.method === "squash" ? pulls + " → " + effect.squash : effect[operation.method];
+    const join = operation.method === "queue" || operation.method === "rebase" ? " · " : " → ";
+    const description = pulls + join + effect[operation.method];
     const edit = row("Edit commit message…", (cx) => {
       page.editMessage = true;
       page.selection.resetList();
