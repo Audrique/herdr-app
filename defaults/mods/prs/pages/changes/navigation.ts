@@ -51,6 +51,26 @@ export class ChangeNavigator {
     }
   }
 
+  // R replaces Conversation and invalidates the file contents. Only the
+  // reading position can follow it, and only for the exact same comparison.
+  restoreAfterRefresh(previous: PageOf<"detail">, next: PageOf<"detail">, pr: Detail) {
+    const before = previous.pr;
+    if (
+      before?.number === pr.number &&
+      before.url === pr.url &&
+      pr.headRefOid &&
+      before.headRefOid === pr.headRefOid &&
+      pr.baseRefOid &&
+      before.baseRefOid === pr.baseRefOid
+    ) {
+      next.positions = previous.positions;
+      const saved = this.last.get(previous);
+      if (saved) {
+        this.last.set(next, saved);
+      }
+    }
+  }
+
   reopen(parent: Page, pr: Detail, cx: Context) {
     const saved = this.last.get(parent);
     this.showBatch(pr, saved?.n ?? 1, cx, saved);

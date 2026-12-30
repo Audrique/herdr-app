@@ -518,7 +518,13 @@ export default class PullRequests extends View {
         regions: current.regions,
       });
     }
-    this.loadReview(page, cx, (api) => readPull(number, api, this.session, () => this.current(page)));
+    this.loadReview(page, cx, async (api) => {
+      const loaded = await readPull(number, api, this.session, () => this.current(page));
+      if (refresh && current && loaded && this.current(page) && this.page?.kind === "detail") {
+        this.changes.restoreAfterRefresh(current, this.page, loaded.pr);
+      }
+      return loaded;
+    });
   }
 
   older(page: PageOf<"detail">, cx: Context) {
