@@ -121,7 +121,7 @@ export class ReviewCache {
 export const POLL_INTERVAL = 30_000;
 
 // Keep just the last fully loaded list for a brief return to the panel.
-// The scope includes the active terminal, cwd, discovered origin and branch,
+// The scope includes the session, checkout folder, discovered origin and branch,
 // current session links, reports and work status. Recheck all of them first.
 export class ListCache {
   private last?: { key: string; at: number; length: number; pulls: Array<Detail> };
