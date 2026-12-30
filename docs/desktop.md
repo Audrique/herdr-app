@@ -698,6 +698,33 @@ You can also click **PRs** in the top bar and then click a PR.
 | [Stack preview](#create-or-extend-a-github-stack) | **G**, **j**, **Enter** | Review the PRs to create or extend a stack |
 | [Conversation with merge options](#merge-options) | **m** | Check available merge methods |
 
+#### Read PRs from an agent
+
+With Desktop running on the main layout, the PR utility can answer
+queries even when its panel is closed. Reads leave focus, selection and
+local notes alone.
+
+```sh
+herdr-app do prs.status
+herdr-app do prs.list --space "$space" --pane "$pane"
+herdr-app do prs.inspect --space "$space" --pane "$pane" --repo "$repo" --number 42 --page 1
+```
+
+- `prs.status` reports the selected native session and pane, local checkout
+  candidates, key bindings and the displayed PR selection or range.
+- `prs.list` reads GitHub and returns `open` and `linked` arrays. A linked
+  PR missing from the open list can still be inspected by number. Choose
+  a pane if the session has multiple working folders.
+- `prs.inspect` accepts `owner/repo`, a PR number and optionally both
+  `head` and `base` commit IDs. It returns the revision, stack, checks,
+  review decision, advisory merge readiness and file count. Add `page`
+  for up to 100 file paths and change counts. `changes.truncated` flags
+  GitHub's 3,000-file limit.
+
+Replies from the utility have `version` 1 and an `ok` flag. Errors return
+a nonzero exit code and an `error` message. Remote sessions are unsupported.
+Offline reads fail explicitly. Missing checks or rules are unknown.
+
 #### List and refresh
 
 Moving between panes in one session keeps the current checkout, scroll

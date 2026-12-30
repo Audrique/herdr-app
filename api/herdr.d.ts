@@ -556,6 +556,19 @@ export function setShared(key: string, value: unknown): null;
  */
 export function nextCommand(): Promise<string>;
 
+/** Wait for a structured Desktop CLI request routed to this exact mod copy.
+ * Only the main PR utility receives these. Keys and run() cannot send them.
+ * The deadline is in Unix milliseconds. Answer before waiting again. */
+export function nextControlRequest(): Promise<{
+  id: string;
+  name: string;
+  args: Record<string, unknown> | null;
+  deadline: number;
+}>;
+
+/** Reply once to this copy's current request. The CLI treats an error field as failure. */
+export function answerControlRequest(id: string, value: Record<string, unknown>): null;
+
 /**
  * Waits for changes under a folder and returns absolute paths in batches.
  * On Linux, Git-ignored directories and Git's object database are skipped; trees

@@ -9,7 +9,7 @@ test_prs() {
   fi
   git init -q -b review "$folder"
   git -C "$folder" remote add origin https://github.com/example/project.git
-  if [[ $suite == prs-merge ]]; then
+  if [[ $suite == prs-merge || $suite == prs-cli ]]; then
     printf '#!%s\n' "$python" >"$root/bin/gh"
     cat "$helpers/utilities/prs-merge-gh.py" >>"$root/bin/gh"
     echo 1 >"$HOME/stack-size"
@@ -53,6 +53,10 @@ if not edges or edges[-1] - edges[0] < height:
 Path(sys.argv[1]).with_suffix(".y").write_text(str((edges[0] + edges[-1]) // 2))
 PY
   }
+  if [[ $suite == prs-cli ]]; then
+    test_prs_cli
+    return
+  fi
   # A toolbar click and a keyboard activation both land on the frame.
   # The visible frame loads the repository without activating a row.
   click 818 27 # PRs, first of five utilities at the fixture's 1280px width

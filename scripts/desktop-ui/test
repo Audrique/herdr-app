@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-suites=(outline fullscreen overlay-feedback dialogs utilities browser-launcher prs prs-merge automations artifacts keyboard-only close reopen targets spaces first-session upgrade input-safety popup-fixes space-forms session-setup)
+suites=(outline fullscreen overlay-feedback dialogs utilities browser-launcher prs prs-merge prs-cli automations artifacts keyboard-only close reopen targets spaces first-session upgrade input-safety popup-fixes space-forms session-setup)
 requested=()
 legacy=''
 keep=no

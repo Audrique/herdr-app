@@ -201,6 +201,10 @@ fn fixture_module(values: BTreeMap<String, Value>, calls: Rc<RefCell<HostState>>
     module = module.async_function("nextCommand", |_| {
         Ok(std::future::pending::<herdr_shell::HostResult>())
     });
+    module = module.async_function("nextControlRequest", |_| {
+        Ok(std::future::pending::<herdr_shell::HostResult>())
+    });
+    module = module.function("answerControlRequest", |_| Ok(HostValue::Null));
     module = module.async_function("nextSystemNotificationClick", |_| {
         Ok(std::future::pending::<herdr_shell::HostResult>())
     });

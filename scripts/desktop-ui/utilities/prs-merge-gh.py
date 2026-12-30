@@ -130,6 +130,10 @@ if path == f"repos/{repo}":
         id=42, full_name=repo, default_branch="main", archived=False, permissions=dict(push=True),
         allow_merge_commit=True, allow_squash_merge=True, allow_rebase_merge=True,
     ))
+if re.fullmatch(r"repos/example/project/pulls/2\d\d/files\?per_page=100&page=1", path):
+    send([dict(filename=name, status="modified", additions=1, deletions=0,
+               patch="@@ -1 +1,2 @@\n first\n+second")
+          for name in ("search.ts", "ranking.ts")])
 if match := re.fullmatch(r"repos/example/project/pulls/(2\d\d)", path):
     i = int(match[1]) - 200
     pr = card(i)

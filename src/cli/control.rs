@@ -12,12 +12,17 @@ use std::time::Duration;
 #[cfg(windows)]
 use uds_windows::{UnixListener, UnixStream};
 
+pub(crate) const PR_TIMEOUT: Duration = Duration::from_secs(120);
+
 fn reply_timeout(cmd: &Value) -> Duration {
     if cmd.get("shot").is_some() {
         return Duration::from_secs(30);
     }
     if let Some(name) = cmd.get("do").and_then(Value::as_str) {
         let action = crate::commands::action_name(name);
+        if action.starts_with("prs.") {
+            return PR_TIMEOUT;
+        }
         if matches!(
             action,
             "space.new" | "tab.new" | "pane.split" | "terminal.open"

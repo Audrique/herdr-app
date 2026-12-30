@@ -85,6 +85,21 @@ const fn cmd(name: &'static str, args: &'static [Arg], about: &'static str) -> C
 }
 
 pub const COMMANDS: &[Command] = &[
+    cmd(
+        "prs.status",
+        &[],
+        "Inspect PR selection, mode, local session checkouts and supported PR commands in the running Desktop.",
+    ),
+    cmd(
+        "prs.list",
+        &[req("space"), opt("pane"), opt("repo")],
+        "List open and session-linked PRs, revisions and stack membership without changing focus. Pass a pane for multiple checkouts.",
+    ),
+    cmd(
+        "prs.inspect",
+        &[req("space"), opt("pane"), req("repo"), req("number"), opt("head"), opt("base"), opt("page")],
+        "Read a PR by number in owner/repo, including revision, checks, merge readiness and optionally a changed-files page. Pass head and base together.",
+    ),
     // What exists.
     cmd(
         "space.new",
