@@ -160,7 +160,7 @@ export default class PullRequests extends View {
     });
     this.commitTitle.on("submit", () => {
       if (this.page?.kind === "confirm-action" && this.current(this.page) && this.typing) {
-        this.commitBody.focus();
+        this.focusCommit("body");
       }
     });
     this.fileInput.on("change", (_e, cx) => {
@@ -484,6 +484,10 @@ export default class PullRequests extends View {
   }
 
   focusCommit(field: keyof MergeMessage) {
+    // A native focus transfer blurs the previous editor synchronously.
+    // Keep ownership across both fields so TYPE cannot be republished
+    // between Escape and the following navigation command.
+    this.commitField = field;
     (field === "title" ? this.commitTitle : this.commitBody).focus();
   }
 

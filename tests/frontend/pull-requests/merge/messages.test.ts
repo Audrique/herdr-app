@@ -57,6 +57,27 @@ test("single-PR confirmation shows GitHub's defaults for the chosen method and d
   expect(calls[1].join(" ")).not.toContain("commit_");
 });
 
+test("commit fields transfer editing ownership before the native blur callback", async () => {
+  const { panel, pick } = await options();
+  pick("Squash and merge…");
+  const transfers: Array<string> = [];
+  for (const [field, editor] of [
+    ["body", panel.commitBody],
+    ["title", panel.commitTitle],
+  ] as const) {
+    Object.assign(editor, {
+      focus() {
+        // The blur handler checks the current editor before releasing TYPE.
+        if (panel.editor() === editor) {
+          transfers.push(field);
+        }
+      },
+    });
+    panel.focusCommit(field);
+  }
+  expect(transfers).toEqual(["body", "title"]);
+});
+
 test("only explicit confirmation freezes raw edits, even if an input changes during the revision check", async () => {
   const { panel, pick, done, calls, focuses, cx } = await options();
   pick("Squash and merge…");
