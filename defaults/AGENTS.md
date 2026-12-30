@@ -106,7 +106,8 @@ In Normal, `u` selects the utility strip. Use `h/l` to choose a tool and
 Enter to toggle it. Enter on its open frame navigates inside.
 `U p` toggles PRs, `U t` opens Scheduled Tasks, `U a` opens Automations
 and `U r` opens Artifacts.
-`U b` toggles Browser. Use `j/k` to move through rows and
+`U b` toggles Browser. In the launcher use `h/l` for Address and Settings.
+Use `j/k` to move through settings and
 `gg` / `G` to jump to the ends. Esc steps back one level without
 closing. `p` returns directly to the terminal. In Whistle, `x` closes the
 active utility from its icon, frame or contents. In TYPE, `x` is text.
@@ -127,7 +128,7 @@ From the terminal's right edge use `l` to reach the open utility, or `j` when th
 it below the terminal in narrow windows without saving new widths.
 A popup owns its own mode and outline; dismissing it restores the visible
 editor underneath. In popup Whistle, `gg`/`G` jump to the first/last choice;
-`0`/`$` jump to the ends of the current row or list. In TYPE these are text.
+`0`/`$` jump to the ends of the current row. In TYPE these are text.
 Use `l` to move from Settings sections into the controls and `h` to return.
 The mode bar stays below the popup content.
 Go to and context menus keep the selected action when results
@@ -365,7 +366,7 @@ pull request** with a number or URL for the origin. Relinking restores drafts.
 After creating a PR, report it from the agent's terminal or helper with
 `hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
 Replace the number and URL. The visible list refreshes on reports, when
-work finishes and every 30 seconds. Use the header icon or `G` then Enter
+work finishes and every 30 seconds. Use the header icon or `R`
 to refresh immediately. **Recent** means the same checkout and session
 reused a list loaded less than 30 seconds ago. GitHub returns stack
 positions with open PRs when available. Herdr checks missing details
@@ -425,8 +426,11 @@ branch rewrite. Herdr uses Git and GitHub CLI in a temporary checkout,
 then pushes all updates together with a lease on each original revision.
 Conflicts or changed branches stop the push. Your local checkout stays
 untouched. **Rebase and merge** merges the PRs.
-Use `h/l` then Enter for Conversation or Files changed. In Conversation, `G` then Enter
-refreshes the PR. Use `[` and `]` or **Prev** and **Next** to change files.
+Use `gg` and `G` for the first and last PR, layer, post or file. Step
+with `j/k` to reach headings and actions. Tab moves from a post or file
+to the tabs. Use `h/l` or `0/$` within the row and Enter to activate.
+Shift+Tab restores the previous region. From the content it reaches the
+toolbar directly. Use `R` in Conversation to refresh the PR. Use `[` and `]` or **Prev** and **Next** to change files.
 Press `f` in Conversation for Files changed. Long lists keep the PR title and tabs
 visible while you scroll through checks, reviews or files. Use Ctrl+D or
 Ctrl+U to page through them and press Enter on a file to open
@@ -436,11 +440,11 @@ the list from above the code to a full-height column beside it. Use `i` to
 filter paths and Esc to navigate matches. Use `h/l` to browse batches of
 100 files. Esc cancels browsing. Use `{` and `}` to jump between
 hunks. Ctrl+D and Ctrl+U move the selection by a page. Returning to
-a file restores the selected line. Pan code with `h/l`. Line numbers
+a file restores the selected line. Pan code with `h/l` or jump to its edges with `0/$`. Line numbers
 stay in place.
 In a narrow panel the header shows the filename. Hover for the full path.
 The left arrow returns to the previous screen. Press Backspace or
-Esc to return, or select the arrow with `k` above row one or `gg` and press Enter.
+Esc to return, or select the arrow with Shift+Tab then `0` and press Enter.
 Press `i` on a PR or diff line to draft locally. For a line range, press
 `v` or `Shift+V`. The diff outline turns purple. Extend with `j/k` and
 press lowercase `c`. Stay on one side of one hunk.

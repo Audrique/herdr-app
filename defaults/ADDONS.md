@@ -55,6 +55,23 @@ selected pane against the focused tab. Closing a terminal must still go
 through native confirmation. Exercise direct keys, menus, invalidated rows
 and custom or unbound mappings in [the router tests](../tests/frontend/input/whistle/).
 
+Use [logical focus targets](shared/input/focus.ts) in display order, including
+offscreen items. Give eligible items stable IDs and row and column spans.
+Vertical motion preserves the preferred column through wide controls.
+Horizontal motion stays on the row. Only explicit region traversal cycles.
+Keep [painted IDs](shared/input/selection.ts) for activation and recheck
+them against current data. A disappearing selection requires fresh movement.
+Use [the installed PR view](../tests/frontend/pull-requests/session/keyboard.test.ts)
+to check complete key sequences with both shipped and remapped bindings.
+
+| Boundary | Regression to check | Desktop suite |
+| --- | --- | --- |
+| Spaces, Tabs, Agents | Skip folded and settled rows, keep Visual Line scoped | `--keyboard-only` |
+| Panes, Resize | Check outline, confirmation scope and surviving terminals | `--targets --close --outline` |
+| Utility frame and contents | Enter explicitly, route TYPE and preserve narrow layout focus | `--utilities --input-safety --browser-launcher` |
+| PRs | Clamp singletons, restore regions, pan code and traverse virtual rows | `--prs` |
+| Dialogs | Keep button columns, recheck History IDs before Enter | `--dialogs --keyboard-only` |
+
 Fullscreen follows the selected pane or open utility across input modes.
 Whistle publishes the pane and tab or the utility and space as `fullscreen`.
 Only the live anchor can change the window. [Desktop](../src/window/fullscreen.rs)

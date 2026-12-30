@@ -55,7 +55,7 @@ enough to reveal it. Passing the first desired row can leave the cursor
 offscreen. Test both ends in a [rendered frame](../scripts/desktop-ui/utilities/prs.sh)
 because shared state can advance even when drawing fails. When two cards
 have the same outline at the same coordinates, wait for a distinct frame
-between them, such as the Back button or list heading after `gg`.
+between them, such as the Back button after Shift+Tab from the content.
 
 For wrapped prose or rows of unknown heights, use `list` with a
 `ScrollHandle`. Give the list a definite height. Use `on_item_click` with

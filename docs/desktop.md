@@ -476,7 +476,7 @@ view and mode.
 
 - In popup **WHISTLE**, **gg** jumps to the first visible choice and **G** to
   the last. **0** or **^** and **$** select the first and last controls on a
-  row (Cancel and Save, for example), or the ends of a list. These jumps don't
+  row (Cancel and Save, for example). A single control stays selected. These jumps don't
   activate anything. In **TYPE**, the same characters are literal.
 - **j/k** move down/up through visible rows; **h/l** move left/right. At the
   bottom, **j** stops. From Save, **h** selects Cancel and **l** returns to
@@ -687,19 +687,21 @@ You can also click **PRs** in the top bar and then click a PR.
 | Where you are | Default keys | What happens |
 | --- | --- | --- |
 | Any main Whistle view | **?** then **/** | Search the shortcuts for this view |
+| PR list or Conversation | **R** | Refresh from GitHub |
+| Inside PRs | **Tab** or **Shift+Tab** | Switch between content, tabs and toolbar |
 | Conversation | **f** | Jump to Files changed |
 | Files changed or a diff | **f** then **i** | [Browse files](images/prs/file-browser.png) and filter paths |
 | Diff | `[` and `]` | Open the previous or next file |
 | Diff with multiple hunks | `{` and `}` | Jump to the previous or next hunk |
 | [PR list](#select-several-pull-requests) | **v**, **j/k**, **m** or **x** | Review merging or closing selected PRs |
 | Code line | **v**, **j/k**, **c** | Select lines and draft a comment |
-| [Stack preview](#create-or-extend-a-github-stack) | **G** then **Enter** | Review the PRs to create or extend a stack |
+| [Stack preview](#create-or-extend-a-github-stack) | **G**, **j**, **Enter** | Review the PRs to create or extend a stack |
 | [Conversation with merge options](#merge-options) | **m** | Check available merge methods |
 
 #### List and refresh
 
 The list includes drafts and contributions from forks. The header
-refresh icon or **G** then **Enter** refreshes the list or Conversation. The
+refresh icon or **R** refreshes the list or Conversation. The
 visible list also updates when an agent finishes work, a PR report arrives
 or 30 seconds pass. Herdr loads stack positions with each page of open
 PRs. It checks linked PRs separately when GitHub omits that information,
@@ -755,8 +757,9 @@ Herdr loads the latest 100 inline comments separately. If a read fails,
 the panel says which part of the conversation is missing.
 
 The title and tabs stay in view. Use **j/k** to move through a long post
-and **Ctrl+D** or **Ctrl+U** to read a page at a time. **G** then **k**
-jumps to the last row below the tabs. Expand **Checks** after the
+and **Ctrl+D** or **Ctrl+U** to read a page at a time. **G** selects the
+last readable post. Continue with **j** to inspect actions and checks.
+Expand **Checks** after the
 discussion to inspect up to 100 results. GitHub’s overall status includes
 any additional checks.
 
@@ -801,7 +804,7 @@ To [extend an existing stack](https://docs.github.com/en/rest/pulls/stacks#add-p
 link its current top PR and the new PRs. The first new PR must target
 the top branch, and each next PR must target the previous one. **Preview
 stack** marks [proposed layers above the existing stack](images/prs/stack-add.png).
-Click **Add to stack** or press **G** then **Enter**. Review the
+Click **Add to stack** or press **G**, **j**, **Enter**. Review the
 [current tip and new layers](images/prs/stack-confirm.png) in order, then
 confirm. Only the additions go to GitHub. If a branch or membership
 changed, refresh and check the new preview.
@@ -884,10 +887,19 @@ before sending the request. Refresh after a push and review any changes.
 
 #### Navigate changed files
 
-Use **j/k** or the arrow keys to move and **Ctrl+D/U** to page. In
-**Conversation** or **Files changed**, **h/l** selects a tab and **Enter** activates it.
-In the diff **h/l** pans the code while the old and new line numbers stay
-visible. Stronger shading marks the changed text in paired lines. Use
+Use **j/k** to move down or up within the current region and **Ctrl+D/U**
+to page. **gg** and **G** select the first and last PR, stack layer, post,
+file or patch row, including those outside the viewport. Folded groups
+hide their contents. Move up from a PR to select its group or stack heading.
+
+Press **Tab** from a post or file to reach the pinned tabs. **h/l** moves
+left or right on the same row. **0** and **$** select its ends. A single
+item stays selected. Press **Enter** to activate the outlined control.
+**Shift+Tab** returns to the previous region and restores your selection.
+From the content, **Shift+Tab** reaches the toolbar directly.
+
+In the diff **h/l** pans the code and **0/$** goes to either edge without
+moving the cursor. The old and new line numbers stay visible. Stronger shading marks the changed text in paired lines. Use
 **Prev** and **Next** or `[` and `]` to step between files. Click a file in
 the scrollable list above the code. Drag the divider to widen the panel
 and see [changed files beside the diff](images/prs/file-column.png).
@@ -920,12 +932,11 @@ or click **↑** or **↓** to jump between them. **Ctrl+D** and **Ctrl+U**
 move the selection by a page of code. Switching files on the same revision
 restores the selected line and its surrounding code. The **← Files**
 button returns to the current file in Files changed. **G** goes to the
-last row. In Conversation, **G** then **Enter** refreshes the PR. On nested pages,
-the back arrow takes you to the previous screen. In a narrow panel the
+last row. On nested pages, the back arrow takes you to the previous screen. In a narrow panel the
 header shows the filename. Hover for the full path. **←** and **→** in the
 file strip replace the Prev and Next labels. Press **Esc** or **Backspace**
-to return directly, or **k** above the first row or **gg** to select the
-arrow, then **Enter** to return.
+to return directly, or **Shift+Tab** to the toolbar, **0** for the back arrow
+and **Enter** to return.
 
 #### Comments and reviews
 

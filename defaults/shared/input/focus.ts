@@ -43,7 +43,7 @@ export function resolveFocus<T extends FocusTarget>(
     const row = region.filter((target) => target.row === here.row);
     const at = row.indexOf(here);
     const target = lineTarget(row, at, key, true);
-    return target && { target, column: row.length === 1 ? preferred ?? target.start : target.start };
+    return target && { target, column: row.length === 1 ? (preferred ?? target.start) : target.start };
   }
   if (key !== "up" && key !== "down") {
     return;
