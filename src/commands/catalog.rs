@@ -138,7 +138,7 @@ pub const COMMANDS: &[Command] = &[
     cmd(
         "prs.preview",
         &[req("space"), opt("pane"), req("repo"), req("action"), opt("number"), opt("head"), opt("base"), opt("id"), opt("targets"), opt("method")],
-        "Preview comment (one draft ID), review or handoff with number/head/base. Create or append with targets from prs.stack. Merge by number or exact targets with method merge, squash, rebase or queue. Five-minute single-use token. No writes.",
+        "Preview comment (one draft ID), review or handoff with number/head/base. Create or append with targets from prs.stack. Close or merge by number or exact targets. Merge requires method merge, squash, rebase or queue. Five-minute single-use token. No writes.",
     ),
     cmd(
         "prs.confirm",

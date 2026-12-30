@@ -834,6 +834,19 @@ cannot establish the result. Automatic deletion of remote branches is
 controlled by GitHub repository settings. These commands do not remove
 local branches.
 
+For independent PRs, pass `--targets` in the intended order. Choose one
+common merge method or close without merging. To close one independent
+PR you can also supply its number and both commits.
+
+```sh
+herdr-app do prs.preview --space "$space" --pane "$pane" --repo "$repo" --action close --targets "$targets"
+```
+
+Inspect `preview.independent` before confirming. Herdr checks the whole
+selection and then each PR before sending. A batch can stop partway
+through. Read each entry in `layers`, including any marked `Not sent`.
+`prs.result` can verify uncertain outcomes but never resumes a batch.
+
 #### List and refresh
 
 Moving between panes in one session keeps the current checkout, scroll

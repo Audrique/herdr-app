@@ -512,7 +512,7 @@ export async function publishBatch(
         return result.status;
       }
       if (result.status !== "enqueued") {
-        throw new Error(("message" in result && result.message) || "GitHub could not queue this pull request.");
+        throw new MergeRejected(("message" in result && result.message) || "GitHub could not queue this pull request.");
       }
     } else {
       const result = await mergeDirect(client, live, method);

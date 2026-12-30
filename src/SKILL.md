@@ -76,6 +76,12 @@ before seeking approval. `queued` and `pending` are incomplete. Read
 `prs.result` to reconcile without sending another write. Only `merged`
 confirms completion. Never infer it from check status.
 
+For independent PRs, preview `--action close` without a method or
+`--action merge` with a common method. Check the order of
+`preview.independent`. Each PR is checked again before sending. If
+execution stops, inspect each result in `layers`. Reading the result
+never continues a batch. Seek fresh approval before any new attempt.
+
 ## Show something when asked
 
 For PRs, use `herdr-app do prs.open --space "$space" --pane "$pane"

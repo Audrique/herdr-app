@@ -1,7 +1,7 @@
 import type { AsyncContext } from "gpui-kit";
 import { answerControlRequest, nextControlRequest } from "herdr";
 import { Confirmations } from "./confirm.js";
-import { merge } from "./merge.js";
+import { pullAction } from "./merge.js";
 import { publication } from "./publication.js";
 import { editStack, inspectStack } from "./stacks.js";
 import type { ReviewPanel } from "./review.js";
@@ -52,8 +52,8 @@ export class Requests {
         if (!scope) {
           throw new Error("Cannot verify the GitHub account and repository.");
         }
-        if (args.action === "merge") {
-          return this.confirmations.offer(id, checkout, await merge(checkout, args, scope), scope);
+        if (args.action === "merge" || args.action === "close") {
+          return this.confirmations.offer(id, checkout, await pullAction(checkout, args, scope), scope);
         }
         if (args.method !== undefined) {
           throw new Error("Only a merge accepts a method.");
