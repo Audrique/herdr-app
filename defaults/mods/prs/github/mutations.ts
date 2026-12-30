@@ -151,7 +151,7 @@ async function mergeAsync(
 
 function mergeOutcome(pr: Detail, result: ReturnType<typeof mergeReport>) {
   if (result.status === "merged") {
-    return `Merged through #${pr.number}.`;
+    return `✓ Merged through #${pr.number}`;
   }
   if (result.status === "enqueued") {
     return `#${pr.number} is in the merge queue.`;
@@ -307,7 +307,7 @@ export async function publishAction(client: Client, action: PullAction, sleep: (
     return mergeOutcome(pr, await mergeAsync(client, pr, action.method, sleep, fields));
   }
   await mergeDirect(client, pr, action.method, fields);
-  return `Merged #${pr.number} into ${pr.baseRefName}.`;
+  return `✓ Merged #${pr.number}`;
 }
 
 async function mergeDirect(client: Client, pr: Detail, method: keyof typeof mergeMethods, fields: Array<string> = []) {

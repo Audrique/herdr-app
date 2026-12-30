@@ -39,14 +39,8 @@ function choices(panel: RowActions, plan: BatchPlan): Array<PullRow> {
   const methods = plan.methods.filter((choice) => choice !== "close");
   const preferred = methods.find((choice) => choice === plan.options?.preferred) ?? methods[0];
   const bases = new Set(plan.pulls.map((pr) => pr.baseRefName));
-  const numbers = plan.pulls.slice(0, 6).map((pr) => `#${pr.number}`);
-  if (plan.pulls.length > numbers.length) {
-    numbers.push(`+${plan.pulls.length - numbers.length} more`);
-  }
   return [
-    row("Cancel", (cx) => panel.back(cx)),
     { heading: bases.size === 1 ? `Into ${plan.pulls[0].baseRefName}` : `Into ${bases.size} branches` },
-    prose(numbers.join(" · ")),
     ...(plan.warnings ?? []).map(prose),
     ...methods.map((method) =>
       methodRow(method, method === preferred, (cx) =>
@@ -57,6 +51,7 @@ function choices(panel: RowActions, plan: BatchPlan): Array<PullRow> {
             parent: panel.page,
             plan,
             method,
+            onBack: true,
             title: `${method === "queue" ? "Queue" : "Merge"} ${plan.pulls.length} PRs?`,
           },
           cx,
@@ -74,22 +69,28 @@ export function batchRows(panel: RowActions, page: PageOf<"batch">): Array<PullR
   if (!method) {
     return choices(panel, plan);
   }
-  const close = method === "close";
-  const count = plan.pulls.length;
-  const label = `${close ? "Close" : method === "queue" ? "Queue" : "Merge"} ${count} PR${count === 1 ? "" : "s"}`;
-  const items = plan.pulls.map((pr, i) =>
-    prose(
-      `${result ? (i < page.done ? "✓ " : i === page.done ? "Check GitHub · " : "Not attempted · ") : ""}#${pr.number} ${pr.title}\n${pr.headRefName} (${pr.headRefOid.slice(0, 7)}) → ${pr.baseRefName} (${pr.baseRefOid.slice(0, 7)})`,
-    ),
-  );
   if (result) {
-    return [row("Refresh pull requests", (cx) => panel.back(cx)), ...items];
+    const refresh = row("Refresh pull requests", (cx) => panel.back(cx));
+    if (!page.failure) {
+      return [refresh];
+    }
+    const verb = method === "close" ? "Closed" : method === "queue" ? "Queued" : "Merged";
+    const outcomes = plan.pulls.map<PullRow>((pr, i) => ({
+      id: `outcome:${pr.number}`,
+      title: `#${pr.number}`,
+      status: i < page.done ? "Passed" : i === page.done ? "Failed" : "Skipped",
+      tag: i < page.done ? verb : undefined,
+      subtitle: i === page.done ? page.failure : undefined,
+    }));
+    return [...outcomes, refresh];
   }
+  if (method !== "close") {
+    return [{ ...row(mergeMethods[method], (cx) => panel.submitBatch(page, cx)), primary: true }];
+  }
+  const count = plan.pulls.length;
   return [
     row("Cancel", (cx) => panel.back(cx)),
-    ...(close ? [prose("Close on GitHub without merging. Local drafts stay here.")] : []),
-    prose("Runs in list order and stops at the first problem. Completed actions stay in effect."),
-    ...items,
-    { ...row(label, (cx) => panel.submitBatch(page, cx), close ? "On GitHub" : mergeMethods[method]), primary: !close },
+    prose(plan.pulls.map((pr) => `#${pr.number}`).join(" · ")),
+    row(`Close ${count} PR${count === 1 ? "" : "s"}`, (cx) => panel.submitBatch(page, cx), "On GitHub"),
   ];
 }

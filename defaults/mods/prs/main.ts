@@ -10,7 +10,14 @@ import { moveCursor, rememberTop, restoreTab, scrollPost } from "./pages/cursor.
 import { pageRows } from "./pages/rows.js";
 import { prepareBatch } from "./pages/merge/batch.js";
 import type { Agent, NewPage, Page, PageOf, PageUpdate } from "./pages/navigation.js";
-import { preparePage, previousPage, publicationKeys, reviewable, viewContext } from "./pages/navigation.js";
+import {
+  mergeParent,
+  preparePage,
+  previousPage,
+  publicationKeys,
+  reviewable,
+  viewContext,
+} from "./pages/navigation.js";
 import { ChangeNavigator } from "./pages/changes/navigation.js";
 import { listRows, updateList } from "./pages/pulls/list.js";
 import { rangeCards, selectPulls } from "./pages/pulls/selection.js";
@@ -29,6 +36,10 @@ import { InputState, ScrollHandle, TextareaState, VirtualListScrollHandle } from
 import type { AsyncContext, Context } from "gpui-kit";
 import { View } from "gpui-kit";
 import { checking, exec, knownAgents, panes, run, setShared, shared, spaces, terminals, theme } from "herdr";
+
+function failureReason(error: unknown) {
+  return (error instanceof Error ? error.message : String(error)).trim() || "GitHub did not confirm the action.";
+}
 
 export default class PullRequests extends View {
   readonly session = new PullSession();
@@ -105,6 +116,7 @@ export default class PullRequests extends View {
           return editor.blur();
         }
         if (kind === "confirm-action") {
+          this.page.onBack = false;
           this.commitField = editor === this.commitTitle ? "title" : "body";
           const at = this.page.selection.indexOf(`commit:${this.commitField}`);
           if (at >= 0) {
@@ -280,7 +292,9 @@ export default class PullRequests extends View {
         }
       } catch (error) {
         if (this.current(page) && (page.kind !== "list" || page.loading || page.refreshing)) {
-          page.error = `${error}${page.kind === "list" ? " Check gh installation and gh auth status." : ""}`;
+          page.error = mergeParent(page)
+            ? failureReason(error)
+            : `${error}${page.kind === "list" ? " Check gh installation and gh auth status." : ""}`;
         }
       } finally {
         // Hidden views can remain mounted without rendering the transition.
@@ -333,6 +347,7 @@ export default class PullRequests extends View {
       kind: "list",
       title: "Pull requests",
       note,
+      warning: previous.kind === "batch" && !!previous.failure,
       at: 0,
       working: visit.space.status === "working",
     });
@@ -460,6 +475,20 @@ export default class PullRequests extends View {
     cx.notify();
   }
 
+  dismissMerge(page: Page, cx: Context) {
+    const list = mergeParent(page);
+    if (!list || !this.current(page) || page.posting) {
+      return;
+    }
+    if (page.kind === "batch" && page.result) {
+      return this.back(cx);
+    }
+    if (this.typing) {
+      this.leaveInput(cx);
+    }
+    this.show(list, cx);
+  }
+
   back(cx: Context) {
     const page = this.page;
     if (page && !this.current(page)) {
@@ -472,7 +501,8 @@ export default class PullRequests extends View {
       this.leaveInput(cx);
     }
     if (page?.kind === "batch" && page.result) {
-      return this.refresh(cx, false, page.result);
+      const failed = page.failure && page.plan?.pulls[page.done];
+      return this.refresh(cx, false, failed ? `#${failed.number} · ${page.failure}` : page.result);
     }
     const parent = page && previousPage(page);
     if (parent) {
@@ -510,7 +540,9 @@ export default class PullRequests extends View {
         }
       } catch (error) {
         if (this.current(page)) {
-          page.error = `${error} Check ${toAgent ? "the agent" : "GitHub"} before retrying.`;
+          page.error = mergeParent(page)
+            ? failureReason(error)
+            : `${error} Check ${toAgent ? "the agent" : "GitHub"} before retrying.`;
         }
       } finally {
         if (!toAgent) {
@@ -683,15 +715,15 @@ export default class PullRequests extends View {
           (ms) => cx.sleep(ms),
         );
         page.done = count;
-        page.result = `${verb} ${count} of ${count} PRs.`;
+        page.result = `${verb} ${count === 1 ? "#" + plan.pulls[0].number : count + " PRs"}`;
       } catch (error) {
-        page.warning = true;
-        page.result = `${verb} ${page.done} of ${count}. Stopped at #${plan.pulls[page.done].number}. ${error} Check GitHub before retrying.`;
+        page.failure = failureReason(error);
+        page.result = `${verb} ${page.done} of ${count} PRs`;
       }
       if (this.current(page)) {
-        page.title = "Batch result";
-        page.note = page.result;
-        page.at = 0;
+        page.title = page.result;
+        page.note = undefined;
+        page.at = page.failure ? page.done : 0;
         page.selection.resetList();
         this.reveal = true;
       }
@@ -699,6 +731,7 @@ export default class PullRequests extends View {
   }
 
   confirmAction(operation: PullAction, cx: Context) {
+    const popup = operation.kind === "merge" && this.page && mergeParent(this.page);
     const message = suggestedMessage(operation);
     if (message) {
       this.commitTitle.set_value(message.title);
@@ -707,8 +740,10 @@ export default class PullRequests extends View {
     this.show(
       {
         kind: "confirm-action",
-        title:
-          operation.kind === "create"
+        onBack: !!popup,
+        title: popup
+          ? `${this.page?.title}?`
+          : operation.kind === "create"
             ? "Create GitHub stack?"
             : operation.kind === "append"
               ? `Add to stack #${operation.stack}?`
@@ -842,6 +877,9 @@ export default class PullRequests extends View {
     const page = this.page;
     if (this.typing || page?.posting || (page && !this.current(page))) {
       return;
+    }
+    if (key === "close-popup" || (key === "pick" && page?.onBack && mergeParent(page))) {
+      return page && this.dismissMerge(page, cx);
     }
     if (key === "close-list") {
       if (page?.kind !== "list") {
@@ -1041,6 +1079,7 @@ export default class PullRequests extends View {
         active?.page !== previous?.page ||
         active?.lines !== previous?.lines ||
         active?.pulls !== previous?.pulls ||
+        active?.popup !== previous?.popup ||
         active?.action !== previous?.action ||
         active?.row !== previous?.row ||
         active?.hunks !== previous?.hunks

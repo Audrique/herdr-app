@@ -127,3 +127,32 @@ test("missing, malformed and stale message previews never supply editable commit
     expect(calls).toHaveLength(0);
   }
 });
+
+test("list confirmation keeps the suggested message collapsed until edited", async () => {
+  const { panel, pick, done, calls, cx } = actionPanel(
+    (args) => (args.includes("PUT") ? { merged: true } : rest(middle)),
+    undefined,
+    undefined,
+    preview,
+  );
+  panel.session.pulls = [middle];
+  const list = visiblePage(panel, "list");
+  const rows = panel.rows(list);
+  list.at = list.selection.reconcile(
+    rows,
+    rows.findIndex((row) => row.pr?.number === middle.number),
+  );
+  panel.navigate("merge-options", cx);
+  await done();
+  pick("Squash and merge…");
+  const page = visiblePage(panel, "confirm-action");
+  expect(panel.rows(page).map((row) => row.title)).toEqual(["Edit commit message…", "Squash and merge"]);
+  panel.navigate("down", cx);
+  pick("Edit commit message…");
+  expect(panel.rows(page).map((row) => row.commitField)).toEqual(["title", "body", undefined]);
+  expect(panel.commitTitle.value()).toBe(preview.squashTitle);
+  panel.commitTitle.set_value("Updated title");
+  pick("Squash and merge");
+  await done();
+  expect(calls.at(-1)).toContain("commit_title=Updated title");
+});

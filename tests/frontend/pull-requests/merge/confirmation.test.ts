@@ -80,7 +80,7 @@ test("Overview requires method and confirmation, pins the head and preserves dra
       "merge_method=squash",
     ],
   ]);
-  expect(refreshed()).toContain("Merged #11 into parent");
+  expect(refreshed()).toBe("✓ Merged #11");
   expect(panel.session.review.drafts(11)).toEqual([draft]);
 });
 

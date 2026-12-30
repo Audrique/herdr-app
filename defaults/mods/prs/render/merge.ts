@@ -1,28 +1,19 @@
 import type { Theme } from "../../../frontend.js";
 import type { Page, PageOf } from "../pages/navigation.js";
+import { dialogHints, withDialogBar } from "../shared/input/dialog-keys.js";
+import { hints, shortcut } from "./controls.js";
 import type { Frame, PanelControls } from "./controls.js";
 import { renderList, renderListRow } from "./list.js";
 import { renderToolbar, sessionPath } from "./toolbar.js";
 import { v_flex } from "gpui-base";
 import { div } from "gpui-kit";
 
-// Only list-initiated merges float over the list. Keep the existing
-// Conversation, stack and close flows, including their back targets.
-export function mergeParent(page: Page) {
-  if (page.kind === "batch" && page.method !== "close" && !page.result) {
-    const parent = page.method ? page.parent?.parent : page.parent;
-    return parent?.kind === "list" ? parent : undefined;
-  }
-  const menu = page.kind === "confirm-action" ? page.parent : page;
-  return menu?.kind === "merge" && menu.parent?.kind === "list" ? menu.parent : undefined;
-}
-
 export function renderMergePopup(panel: PanelControls, frame: Frame, page: Page, list: PageOf<"list">, t: Theme) {
-  const { rows, previous } = frame;
+  const { rows, previous, keys } = frame;
   const active = panel.nav.inside && !panel.typing && !page.onBack ? page.at : -1;
   const reveal = active >= 0 && (panel.reveal || previous !== page.at);
   // A large selection already uses the virtual list behind the dialog.
-  // Keep the measured renderer for long confirmations as well.
+  // Use measured rows for long lists of warnings or results.
   const measured = page.kind === "batch" && rows.length >= 24 && !!list.cardSizes;
   if (rows.length && reveal && !measured) {
     panel.popupScroll.scroll_to_item(active);
@@ -47,18 +38,17 @@ export function renderMergePopup(panel: PanelControls, frame: Frame, page: Page,
             return renderListRow(panel, page, choice, i, t, active === i);
           }),
         );
-  const popup = v_flex()
-    .id("pr-merge-popup")
-    .w_full()
-    .max_w(392)
-    .when(measured, (el) => el.h(410))
-    .max_h_full()
-    .rounded(10)
-    .border_1()
-    .border_color(t.border)
-    .bg(t.raised)
-    .shadow_lg()
-    .overflow_hidden()
+  const label = panel.typing
+    ? dialogHints(["cancel", "Done"])
+    : page.posting
+      ? ""
+      : hints(
+          shortcut(rows.length && !panel.narrow ? keys?.move : undefined, "Move"),
+          shortcut(rows.length ? keys?.pick : undefined, "Select"),
+          shortcut(keys?.close, "Close"),
+        );
+  const content = v_flex()
+    .min_h(0)
     .child(renderToolbar(panel, frame, t, false, false, true))
     .when(!!message, (el) =>
       el.child(
@@ -75,6 +65,18 @@ export function renderMergePopup(panel: PanelControls, frame: Frame, page: Page,
       ),
     )
     .when(!!rows.length, (el) => el.child(body));
+  const popup = withDialogBar(content, { label }, panel.typing)
+    .id("pr-merge-popup")
+    .w_full()
+    .max_w(392)
+    .when(measured, (el) => el.h(410))
+    .max_h_full()
+    .rounded(10)
+    .border_1()
+    .border_color(t.border)
+    .bg(t.raised)
+    .shadow_lg()
+    .overflow_hidden();
 
   // Keep the list and its own scroll handle mounted. Actions on a stale
   // page cannot run while the dialog owns the panel.

@@ -67,16 +67,21 @@ test("PR range skips cards, confirms a method, merges serially and accepts only 
   await done();
   expect(calls).toHaveLength(2);
   pick("Squash and merge…");
-  expect(panel.rows(currentPage(panel))[0].title).toBe("Cancel");
+  const confirm = visiblePage(panel, "batch");
+  expect(confirm.title).toBe("Merge 2 PRs?");
+  expect(viewContext(confirm)).toMatchObject({ popup: true, row: "back" });
+  expect(panel.rows(confirm).map((row) => row.title)).toEqual(["Squash and merge"]);
+  key("last");
   expect(calls.every((args) => !args.includes("PUT"))).toBeTrue();
-  pick("Merge 2 PRs");
+  pick("Squash and merge");
   panel.submitBatch(visiblePage(panel, "batch"), cx);
   await done();
   expect(progress).toEqual(["Merging #10 · 1 / 2", "Merging #12 · 2 / 2"]);
-  expect(visiblePage(panel, "batch").result).toBe("Merged 2 of 2 PRs.");
-  expect(panel.rows(currentPage(panel)).filter((row) => row.text?.startsWith("✓"))).toHaveLength(2);
+  expect(visiblePage(panel, "batch").result).toBe("Merged 2 PRs");
+  expect(currentPage(panel).title).toBe("Merged 2 PRs");
+  expect(panel.rows(currentPage(panel)).map((row) => row.title)).toEqual(["Refresh pull requests"]);
   key("cancel");
-  expect(refreshed()).toBe("Merged 2 of 2 PRs.");
+  expect(refreshed()).toBe("Merged 2 PRs");
 });
 
 test("PR range cancels on reorder, empty ranges and Escape never act on the card underneath", () => {
@@ -114,9 +119,9 @@ test("closing PRs requires confirmation, preserves drafts and stops at the first
   pick("Close 3 PRs");
   await done();
   expect(closed).toEqual([10]);
-  expect(visiblePage(panel, "batch").result).toContain("Closed 1 of 3. Stopped at #11");
+  expect(visiblePage(panel, "batch").result).toBe("Closed 1 of 3 PRs");
   expect(panel.session.review.drafts(10)).toEqual([draft]);
-  expect(panel.rows(currentPage(panel)).at(-1)?.text).toStartWith("Not attempted · #12");
+  expect(panel.rows(currentPage(panel))[2].status).toBe("Skipped");
 });
 
 test("batch preflight rejects conflicts and native stacks; later base changes and hidden visits stop writes", async () => {
@@ -144,7 +149,8 @@ test("batch preflight rejects conflicts and native stacks; later base changes an
       continue;
     }
     pick("Squash and merge…");
-    pick("Merge 3 PRs");
+    key("last");
+    pick("Squash and merge");
     await done();
     expect(writes).toBe(1);
     expect(visiblePage(panel, "batch").result).toContain("Merged 1 of 3");
@@ -169,11 +175,15 @@ test("m on a single painted card or a one-card range uses the regular merge conf
     await done();
     const menu = visiblePage(panel, "merge");
     expect(menu.layers.map((pr) => pr.number)).toEqual([10]);
-    expect(menu.reason).toContain("checks");
+    expect(menu.reason).toBe("Check status");
+    expect(panel.rows(menu).some((row) => row.title === "Cancel")).toBeFalse();
     pick("Squash and merge…");
     expect(currentPage(panel).at).toBe(0);
     expect(calls.some((args) => args.includes("PUT"))).toBeFalse();
-    pick("Confirm squash and merge");
+    expect(currentPage(panel).title).toBe("Merge #10?");
+    expect(currentPage(panel).onBack).toBeTrue();
+    key("down");
+    pick("Squash and merge");
     await done();
     expect(calls.at(-1)).toContain("sha=head-10");
     expect(refreshed()).toContain("Merged #10");
@@ -229,10 +239,12 @@ test("a required review arriving during confirmation blocks the first write even
   expect(visiblePage(panel, "batch").plan?.warnings).toContain("#10 · Checks failed");
   pick("Squash and merge…");
   required = true;
-  pick("Merge 3 PRs");
+  key("last");
+  pick("Squash and merge");
   await done();
   expect(calls.some((args) => args.includes("PUT"))).toBeFalse();
-  expect(visiblePage(panel, "batch").result).toContain("Review required");
+  expect(visiblePage(panel, "batch").failure).toContain("Review required");
+  expect(panel.rows(currentPage(panel))[0].subtitle).toContain("Review required");
 });
 
 test("queue-only PRs offer only the queue and never claim they have merged", async () => {
@@ -245,10 +257,11 @@ test("queue-only PRs offer only the queue and never claim they have merged", asy
   expect(visiblePage(panel, "batch").plan?.methods).toEqual(["queue"]);
   pick("Add to merge queue…");
   expect(calls.some((args) => args.includes("PUT"))).toBeFalse();
-  pick("Queue 3 PRs");
+  key("last");
+  pick("Add to merge queue");
   await done();
   expect(calls.filter((args) => args.includes("merge_action=merge_queue"))).toHaveLength(3);
-  expect(visiblePage(panel, "batch").result).toBe("Queued 3 of 3 PRs.");
+  expect(visiblePage(panel, "batch").result).toBe("Queued 3 PRs");
 });
 
 test("selecting a native stack never adds an unselected lower layer", async () => {
@@ -273,4 +286,46 @@ test("selecting a native stack never adds an unselected lower layer", async () =
   await done();
   expect(visiblePage(panel, "merge").layers.map((layer) => layer.number)).toEqual([10, 11]);
   expect(calls.some((args) => args.includes("PUT"))).toBeFalse();
+});
+
+test("the popup close control and x dismiss the whole merge without a write", async () => {
+  for (const action of ["close-popup", "pick"]) {
+    const { panel, key, list, pick, done, calls } = selectedPulls((_, __, card) => rest(card));
+    key("merge-options");
+    await done();
+    expect(viewContext(currentPage(panel)).popup).toBeTrue();
+    pick("Squash and merge…");
+    key(action);
+    expect(currentPage(panel)).toBe(list);
+    key("close-popup");
+    expect(currentPage(panel)).toBe(list);
+    expect(calls.some((args) => args.includes("PUT"))).toBeFalse();
+  }
+});
+
+test("a partial merge shows the failed PR and reason separately from skipped PRs", async () => {
+  const writes: Array<number> = [];
+  const { panel, pick, key, done } = selectedPulls((args, number, card) => {
+    if (!args.includes("PUT")) {
+      return rest(writes.length ? { ...card, baseRefOid: "merged-10" } : card);
+    }
+    writes.push(number);
+    return number === 10 ? { merged: true, sha: "merged-10" } : { merged: false, message: "Approval required" };
+  });
+  key("merge-options");
+  await done();
+  pick("Squash and merge…");
+  key("last");
+  pick("Squash and merge");
+  await done();
+  const result = visiblePage(panel, "batch");
+  expect(writes).toEqual([10, 11]);
+  expect(result.title).toBe("Merged 1 of 3 PRs");
+  expect(result.at).toBe(1);
+  expect(panel.rows(result).map((row) => [row.title, row.status, row.subtitle])).toEqual([
+    ["#10", "Passed", undefined],
+    ["#11", "Failed", "Approval required"],
+    ["#12", "Skipped", undefined],
+    ["Refresh pull requests", undefined, undefined],
+  ]);
 });

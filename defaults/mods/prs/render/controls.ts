@@ -60,6 +60,7 @@ export interface PanelControls {
   patchWidth?: number;
   current(page: NewPage | null): boolean;
   back(cx: Context): void;
+  dismissMerge(page: Page, cx: Context): void;
   leaveInput(cx: Context): void;
   pick(page: Page, target: string | number, cx: Context): void;
   reviewPage(page: Page, cx: Context): void;

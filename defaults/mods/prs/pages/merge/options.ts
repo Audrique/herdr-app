@@ -89,7 +89,9 @@ export function listMerge(panel: RowActions, parent: PageOf<"list">, selected: A
       }
       const queue = checked.some(({ status }) => status.methods === "queue");
       const reason = checked
-        .flatMap(({ pr, status }) => (status.color === "ansi2" ? [] : [`#${pr.number} · ${status.reason}`]))
+        .flatMap(({ pr, status }) =>
+          status.color === "ansi2" ? [] : [layers.length === 1 ? status.label : `#${pr.number} · ${status.label}`],
+        )
         .join("\n");
       return loadOptions(
         panel,
@@ -97,6 +99,7 @@ export function listMerge(panel: RowActions, parent: PageOf<"list">, selected: A
         checked.map(({ pr }) => pr),
         queue,
         reason,
+        parent,
       );
     },
   );
@@ -108,6 +111,7 @@ async function loadOptions(
   layers: Array<Detail>,
   queueOnly: boolean,
   reason?: string,
+  parent?: PageOf<"list">,
 ) {
   const pr = layers.at(-1);
   if (!pr) {
@@ -121,7 +125,7 @@ async function loadOptions(
   ]);
   options.messages = messages;
   const menu = { layers, queueOnly, reason, options };
-  const at = mergeRows(panel, menu).findIndex((choice) => choice.preferred);
+  const at = mergeRows(panel, { ...menu, parent }).findIndex((choice) => choice.preferred);
   return { ...menu, at: Math.max(0, at) };
 }
 
@@ -136,7 +140,7 @@ export function methodRow(
 
 export function mergeRows(
   panel: RowActions,
-  page: Pick<PageOf<"merge">, "layers" | "options" | "queueOnly" | "reason">,
+  page: Pick<PageOf<"merge">, "layers" | "options" | "queueOnly" | "reason" | "parent">,
 ): Array<PullRow> {
   const { options } = page;
   const target = page.layers.at(-1);
@@ -154,6 +158,7 @@ export function mergeRows(
   const base = target.stack?.base.ref ?? target.baseRefName;
   const open = page.layers.filter((layer) => layer.state === "OPEN");
   const multiple = open.length > 1;
+  const popup = page.parent?.kind === "list";
   const descriptions = {
     merge: multiple ? "Keep all commits and create a merge commit per PR." : "Keep all commits and add a merge commit.",
     squash: multiple ? `One commit per PR · ${open.length} commits in total.` : "Combine all commits into one commit.",
@@ -172,9 +177,9 @@ export function mergeRows(
             ? "GitHub uses a merge queue for this branch."
             : null;
   return [
-    row("Cancel", (cx) => panel.back(cx)),
-    { heading: `Into ${base}`, tag: multiple ? `${open.length} PRs` : `#${target.number}` },
-    ...(multiple ? [prose(open.map((layer) => `#${layer.number}`).join(" → "))] : []),
+    ...(popup ? [] : [row("Cancel", (cx) => panel.back(cx))]),
+    { heading: `Into ${base}`, tag: popup ? undefined : multiple ? `${open.length} PRs` : `#${target.number}` },
+    ...(!popup && multiple ? [prose(open.map((layer) => `#${layer.number}`).join(" → "))] : []),
     ...(page.reason ? [prose(page.reason)] : []),
     ...(notice ? [prose(notice)] : []),
     ...methods.map((method) =>

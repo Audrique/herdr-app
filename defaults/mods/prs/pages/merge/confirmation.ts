@@ -3,6 +3,7 @@ import { mergeMethods, suggestedMessage } from "../../github/mutations.js";
 import { urlFor } from "../../shared/projects/checkout.js";
 import type { RowActions } from "../controls.js";
 import { row } from "../controls.js";
+import { mergeParent } from "../navigation.js";
 import type { PageOf } from "../navigation.js";
 import { prose } from "../text.js";
 
@@ -25,6 +26,18 @@ export function confirmationRows(panel: RowActions, page: PageOf<"confirm-action
   const target = operation.layers.at(-1);
   if (!target) {
     return [row("No layers to publish", (cx) => panel.back(cx))];
+  }
+  if (operation.kind === "merge" && mergeParent(page)) {
+    const edit = row("Edit commit message…", (cx) => {
+      page.editMessage = true;
+      page.selection.resetList();
+      page.at = 0;
+      cx.notify();
+    });
+    return [
+      ...(suggestedMessage(operation) ? (page.editMessage ? messageFields(panel) : [edit]) : []),
+      { ...row(mergeMethods[operation.method], (cx) => panel.publish(page, cx)), primary: true },
+    ];
   }
   const active = operation.layers.filter((pr) => pr.state === "OPEN");
   const create = operation.kind === "create";
@@ -52,16 +65,7 @@ export function confirmationRows(panel: RowActions, page: PageOf<"confirm-action
       ? [prose(`GitHub creates ${active.length} commits, one per pull request.`)]
       : []),
     ...(suggestedMessage(operation)
-      ? (["title", "body"] as const).map<PullRow>((field) => ({
-          ...row(
-            field === "title" ? "Commit message" : "Extended description",
-            () => panel.focusCommit(field),
-            null,
-            null,
-            `commit:${field}`,
-          ),
-          commitField: field,
-        }))
+      ? messageFields(panel)
       : !create && active.length === 1 && (operation.method === "merge" || operation.method === "squash")
         ? [
             row(
@@ -82,4 +86,17 @@ export function confirmationRows(panel: RowActions, page: PageOf<"confirm-action
       primary: true,
     },
   ];
+}
+
+function messageFields(panel: RowActions) {
+  return (["title", "body"] as const).map<PullRow>((field) => ({
+    ...row(
+      field === "title" ? "Commit message" : "Extended description",
+      () => panel.focusCommit(field),
+      null,
+      null,
+      `commit:${field}`,
+    ),
+    commitField: field,
+  }));
 }

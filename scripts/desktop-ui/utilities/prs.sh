@@ -988,7 +988,10 @@ PY
   key j m
   await shared_state '.["nix-whistle.pr-view"].page == "merge"'
   await merge_popup single-merge
-  key Escape
+  key shift+g Return
+  await shared_state '.["nix-whistle.pr-view"].page == "confirm-action" and .["nix-whistle.pr-view"].popup'
+  key x
+  await shared_state '.["nix-whistle.pr-view"].page == "list" and .whistle.field == "prs"'
   await outlined single-merge-return 130 210 200 905 1280 37
   key v shift+g
   await shared_state '.["nix-whistle.pr-view"].pulls == 2'

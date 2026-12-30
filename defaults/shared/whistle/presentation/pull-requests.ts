@@ -38,6 +38,12 @@ export function reviewHelp(
     };
     if (here && action === "progress") {
       add(k.guide ?? "", "Close this guide to see progress");
+    } else if (here && view?.popup) {
+      if (action !== "loading" && action !== "return") {
+        add(k.move, "Move between controls", "move");
+        add(k.pick, "Activate the selected control", "select");
+      }
+      add(k.close, "Close the merge popup", "close");
     } else if (here && row === "missing") {
       add(k.move, "Select a row", "select");
       add(parent, "Go back", "back", back);
@@ -105,7 +111,7 @@ export function reviewHelp(
     add(k.move, "Extend or shrink the PR selection");
     add(k.skip, "Skip or restore the current PR");
     if (view?.pulls !== 0) {
-      add(k.merge, "Review merging selected PRs in list order");
+      add(k.merge, "Review merging selected PRs");
       add(k.close, "Review closing selected PRs on GitHub");
     }
     add(k.cancel, "Cancel selection");
