@@ -105,7 +105,7 @@ if path == "graphql":
     if "mergeQueue(branch:" in query:
         assert fields["branch"] == "main" and fields["ref"] == "refs/heads/main"
         graphql(
-            nameWithOwner=repo, viewerDefaultMergeMethod="SQUASH",
+            id="repo-1", nameWithOwner=repo, viewerDefaultMergeMethod="SQUASH",
             mergeQueue=dict(id="queue") if case == "queue" else None,
             mergeCommitAllowed=True, squashMergeAllowed=True, rebaseMergeAllowed=True,
             ref=dict(refUpdateRule=None, rules=dict(nodes=[], pageInfo=dict(hasNextPage=False))),

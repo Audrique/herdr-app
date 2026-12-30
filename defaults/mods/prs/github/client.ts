@@ -158,7 +158,7 @@ export function github(exec: Execute, repo: string) {
     const query = `query($owner: String!, $name: String!, $branch: String!, $ref: String!) {
       viewer { id }
       repository(owner: $owner, name: $name) {
-        nameWithOwner viewerDefaultMergeMethod
+        id nameWithOwner viewerDefaultMergeMethod
         mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
         mergeQueue(branch: $branch) { id }
         ref(qualifiedName: $ref) {

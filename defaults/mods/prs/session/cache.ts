@@ -16,10 +16,12 @@ class Entries<T> {
 
   private readonly lifetime: number;
   private readonly budget: number;
+  private readonly limit: number;
 
-  constructor(lifetime: number, budget: number) {
+  constructor(lifetime: number, budget: number, limit = 24) {
     this.lifetime = lifetime;
     this.budget = budget;
+    this.limit = limit;
   }
 
   clear() {
@@ -66,7 +68,7 @@ class Entries<T> {
       return;
     }
     for (const oldest of this.items.keys()) {
-      if (this.items.size < 24 && this.size + size <= this.budget) {
+      if (this.items.size < this.limit && this.size + size <= this.budget) {
         break;
       }
       this.remove(oldest);
@@ -124,8 +126,10 @@ const snapshot = (pr: Detail) =>
 // Owned by one PR panel and one checkout visit. These responses never go
 // into the persistent store that holds the user's links and drafts.
 export class ReviewCache {
-  private details = new Entries<Snapshot>(20_000, 512_000);
-  private checks = new Entries<Activity>(20_000, 512_000);
+  // An entire 100-card page can form a stack. Keep the byte budgets
+  // even when a layer has unusually large body or check data.
+  private details = new Entries<Snapshot>(20_000, 512_000, 100);
+  private checks = new Entries<Activity>(20_000, 512_000, 100);
   private posts = new Entries<Timeline>(20_000, 1_000_000);
   private threads = new Entries<Array<Array<Comment>>>(20_000, 1_000_000);
   private patches = new Entries<Array<FileChange>>(300_000, 3_000_000);
@@ -151,7 +155,7 @@ export class ReviewCache {
     this.details.put(String(pr.number), pr);
   }
 
-  // This adapter is used exclusively for Conversation and Files changed reads.
+  // Only for Conversation, Files changed and action previews.
   // Publishing, linking and all mutation preflights use the raw client.
   forPage(api: PageReads, current: Current): PageReads {
     return {

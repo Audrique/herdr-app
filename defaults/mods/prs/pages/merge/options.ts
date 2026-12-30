@@ -70,6 +70,24 @@ function linkGuard(panel: RowActions, source: MergeSource) {
     );
 }
 
+// Only the preview may reuse review reads. Limit concurrent gh processes
+// and keep the result in stack order even when the tip replies first.
+async function previewLayers(panel: RowActions, api: ReturnType<typeof github>, layers: Array<Detail>) {
+  const { page } = panel;
+  const { cache, scope } = panel.session;
+  const active = () => panel.page === page && panel.session.cache === cache && panel.session.scope === scope;
+  const client = scope ? cache.forPage(api, active) : api;
+  const open = layers.filter((layer) => layer.state === "OPEN");
+  const checked = [];
+  for (let i = 0; i < open.length; i += 4) {
+    if (!active()) {
+      throw new Error("Preview cancelled.");
+    }
+    checked.push(...(await Promise.all(open.slice(i, i + 4).map((layer) => selectionStatus(client, layer)))));
+  }
+  return checked;
+}
+
 export function listMerge(
   panel: RowActions,
   parent: PageOf<"list">,
@@ -108,10 +126,7 @@ export function listMerge(
       if (blocked) {
         throw new Error(`#${blocked.number} · ${blocked.isDraft ? "Draft" : "Closed"}`);
       }
-      const checked = [];
-      for (const pr of layers.filter((layer) => layer.state === "OPEN")) {
-        checked.push(await selectionStatus(api, pr));
-      }
+      const checked = await previewLayers(panel, api, layers);
       const live = new Map(checked.map(({ pr }) => [pr.number, pr]));
       const queue = checked.some(({ status }) => status.methods === "queue");
       const reason = checked
@@ -146,12 +161,24 @@ async function loadOptions(
   if (!pr) {
     throw new Error("Select a pull request to merge.");
   }
+  const { scope } = panel.session;
+  const { page } = panel;
   const [options, messages] = await Promise.all([
     mergeOptions(api, pr),
     layers.filter((layer) => layer.state === "OPEN").length === 1 && !queueOnly
       ? api.mergeMessages(pr).catch(() => undefined)
       : undefined,
   ]);
+  if (scope && (scope.viewer !== options.viewer || scope.repository !== options.repository)) {
+    if (panel.page === page && panel.session.scope === scope) {
+      panel.session.invalidateReads();
+    }
+    throw new Error(
+      options.viewer
+        ? "GitHub account or repository changed. Refresh the list."
+        : "Cannot verify merge rules. Refresh to try again.",
+    );
+  }
   options.messages = messages;
   const menu = { layers, queueOnly, reason, options };
   const methods = mergeRows(panel, { ...menu, parent, stackHeading });

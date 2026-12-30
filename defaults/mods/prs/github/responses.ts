@@ -372,6 +372,7 @@ export function checkedMergeRules(data: Json, repo: string) {
     });
   return {
     viewer,
+    repository: text(values.id),
     queue: values.mergeQueue !== null || nodes.some((rule) => rule.type === "MERGE_QUEUE"),
     preferred: preference === "merge" || preference === "squash" || preference === "rebase" ? preference : undefined,
     merge: !linear && permitted("MERGE") && flag(values.mergeCommitAllowed),
