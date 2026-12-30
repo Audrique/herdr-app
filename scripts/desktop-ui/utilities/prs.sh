@@ -1026,7 +1026,7 @@ PY
   batch_moved() {
     shot batch-two-patch
     [[ $(magick "$evidence/batch-two-patch.png" -format \
-      '%[fx:p{914,693}.b>p{914,713}.b && p{935,729}.b<p{980,729}.b]' info:) == 1 ]]
+      '%[fx:p{914,713}.b>p{914,693}.b && p{935,729}.b<p{980,729}.b]' info:) == 1 ]]
   }
   await batch_moved
   key Escape
