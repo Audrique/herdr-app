@@ -113,15 +113,17 @@ test_space_forms() {
   resize 800 520
   key s g g shift+s x
   opened nix-space-remove
-  key Return '$'
+  # Every option is a single row. G moves to the final space and
+  # 0 must leave it there. The checkout radios above share a row.
+  key Return shift+g
   form_shot remove-last whistle field
   key g g
   form_shot remove-first whistle field
-  key '$' Return shift+g
+  key shift+g 0 Return shift+g
   form_shot remove-footer whistle save
   key Return
   closed
-  jq -e 'length == 19 and .[-1].name == "renamed"' "$file" >/dev/null
+  jq -e 'length == 19 and .[0].name == "alpha" and .[-1].name == "renamed"' "$file" >/dev/null
 
   key --delay 45 s g g n a b c d e f g Return
   closed
