@@ -118,10 +118,10 @@ export function reviewHelp(
   });
   group("Session list", (page === "list" && typeof view?.pulls !== "number") || page === "ready", (add) => {
     add(k.move, "Choose a PR, stack or section", "PRs");
-    add(k.pick, "Open a PR, preview a stack or toggle a PR group", "open");
+    add(k.pick, "Open a PR, review a stack or toggle a group", "open");
     add(k.visual, "Select open PRs", "select");
     if (action === "merge") {
-      add(k.merge, "Review merge options for this PR", "merge");
+      add(k.merge, "Review merge options for this PR or stack", "merge");
     }
     add(k.activateLast, "Refresh the list from GitHub", "refresh");
     add(parent, "Return to the panel frame", "back", back);
@@ -167,9 +167,6 @@ export function reviewHelp(
     add(parent, "Return to Conversation", "back", back);
   });
   group("Stack", page === "stack", (add) => {
-    if (page !== "stack" || action === "merge") {
-      add(k.merge, "Review merging the entire stack", "merge stack");
-    }
     if (page !== "stack") {
       add(k.activateLast, "Review creating or extending a stack");
     } else if (action === "extend") {

@@ -14,13 +14,12 @@ export function renderMergePopup(panel: PanelControls, frame: Frame, page: Page,
   const reveal = active >= 0 && (panel.reveal || previous !== page.at);
   // A large selection already uses the virtual list behind the dialog.
   // Use measured rows for long lists of warnings or results.
-  const measured = page.kind === "batch" && rows.length >= 24 && !!list.cardSizes;
+  const measured = (page.kind === "batch" || page.kind === "confirm-action") && rows.length >= 24 && !!list.cardSizes;
   if (rows.length && reveal && !measured) {
     panel.popupScroll.scroll_to_item(active);
     panel.reveal = false;
   }
-  const message =
-    page.error || page.note || (page.loading ? "Checking merge options…" : page.posting ? "Updating GitHub…" : "");
+  const message = page.actionTitle ? "" : page.error || page.note || (page.loading ? "Checking…" : "");
   const preferred = rows.find((item) => item.preferred) ?? rows.find((item) => item.id?.startsWith("method:"));
   const body = measured
     ? renderList(panel, page, rows, t, reveal)
@@ -65,11 +64,10 @@ export function renderMergePopup(panel: PanelControls, frame: Frame, page: Page,
       ),
     )
     .when(!!rows.length, (el) => el.child(body));
-  const popup = withDialogBar(content, { label }, panel.typing)
+  const popup = withDialogBar(content, { label, height: measured ? 410 : undefined }, panel.typing)
     .id("pr-merge-popup")
     .w_full()
     .max_w(392)
-    .when(measured, (el) => el.h(410))
     .max_h_full()
     .rounded(10)
     .border_1()

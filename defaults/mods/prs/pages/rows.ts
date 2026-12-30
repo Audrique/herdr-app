@@ -10,7 +10,8 @@ import { mergeRows } from "./merge/options.js";
 import { fileRows } from "./changes/list.js";
 import { linkRows, listRows } from "./pulls/list.js";
 import { overviewRows } from "./pulls/overview.js";
-import { stackRows } from "./pulls/stack.js";
+import { feedbackRows } from "./merge/feedback.js";
+import { stackRebaseRows, stackRows } from "./pulls/stack.js";
 import { conversationRows } from "./review/conversation.js";
 import { agentRows, deliveryRows } from "./review/delivery.js";
 import { confirmDraftRows, editorRows, reviewRows } from "./review/drafts.js";
@@ -21,11 +22,17 @@ export function pageRows(
   editKey: () => string | undefined,
   recipient: () => Recipient | null,
 ): Array<PullRow> {
+  if ((page.kind === "confirm-action" || page.kind === "batch") && mergeParent(page) && page.actionTitle) {
+    return feedbackRows(panel, page);
+  }
   switch (pageStatus(page)) {
     case "progress":
     case "loading":
       return [];
     case "return":
+      if (page.kind === "merge" && page.stackHeading) {
+        return stackRebaseRows(panel, page);
+      }
       return mergeParent(page) ? [] : [row("Go back", (cx) => panel.back(cx))];
     case "retry":
       return [row("Retry", (cx) => panel.refresh(cx))];
@@ -44,7 +51,7 @@ export function pageRows(
     case "stack":
       return stackRows(panel, page);
     case "merge":
-      return mergeRows(panel, page);
+      return [...mergeRows(panel, page), ...stackRebaseRows(panel, page)];
     case "confirm-action":
       return confirmationRows(panel, page);
     case "link":

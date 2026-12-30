@@ -571,10 +571,15 @@ TOML
   cmp <(printf 'create\n') "$HOME/created"
   key g g j
   await outlined creation-list 125 232 200 905 1280 24
+  merge_popup() {
+    shot "$1"
+    magick "$evidence/$1.png" -crop 350x320+910+250 -depth 8 -format '%c' histogram:info: |
+      awk '/#238636/ { green += $1 } END { exit !(green > 1000) }'
+  }
+  # The newly created stack has a draft tip. Show the blocker in place.
   key Return
-  await outlined creation-result 132 285 200 905 1280 43
-  await shared_state '."nix-whistle.pr-view" == {"page":"stack","lines":0}'
-  key Escape
+  await shared_state '.["nix-whistle.pr-view"].popup and .["nix-whistle.pr-view"].action == "return"'
+  key x
   await shared_state '."nix-whistle.pr-view".page == "list"'
 
   # Switch to an independent fixture with two existing layers. Previewing
@@ -606,36 +611,23 @@ TOML
   await shared_state '."nix-whistle.pr-view".page == "list"'
   await stack_ready
   cmp <(printf 'append\n') "$HOME/appended"
-  # On a later refresh GitHub reports real stack membership. Opening
-  # its map is still local and must not query any other PR.
+  # A confirmed heading opens methods over the list, with no second map.
   touch "$HOME/stacked"
   refresh_stack confirmed-list
-  requests=$(wc -l <"$HOME/requests")
   click 981 "$(<"$evidence/confirmed-list.y")"
-  await outlined confirmed-stack 132 285 200 905 1280 43
-  [[ $(wc -l <"$HOME/requests") == "$requests" ]]
-  await shared_state '."nix-whistle.pr-view".action == "merge"'
-  key m
-  # The fixture prefers squash. Enter reviews exactly that method,
-  # with Cancel focused until the user deliberately confirms.
-  await outlined stack-methods 205 420 200 905 1280 50
+  await shared_state '.["nix-whistle.pr-view"].page == "merge" and .["nix-whistle.pr-view"].popup'
+  await merge_popup stack-methods
   key Return
-  await shared_state '."nix-whistle.pr-view".page == "confirm-action"'
-  await outlined stack-squash 81 155 200
-  key Return Escape
-  await opened_preview
+  await shared_state '.["nix-whistle.pr-view"].page == "confirm-action" and .["nix-whistle.pr-view"].row == "back"'
+  key Return
+  await shared_state '.["nix-whistle.pr-view"].page == "list"'
   [[ ! -e $HOME/merged ]]
-  key Escape
   await outlined confirmed-return 125 232 200 905 1280 24
 
-  # Unlink the middle PR from its Overview inside the map. A new
-  # preview must leave its layer out even while the label is still live.
-  key Return
-  await outlined confirmed-reopen 132 285 200 905 1280 43
-  # Click the next layer and open its native stack navigator. The current
-  # marker belongs to #68 even though it has no description.
-  key j
-  await outlined native-middle 190 342 200 905 1280 44
+  # PR cards remain directly accessible. The badge inside Conversation
+  # still navigates to the current layer, even without a description.
+  key j j
+  await outlined native-middle 190 342 200 905 1280 37
   click 1050 "$(<"$evidence/native-middle.y")"
   await outlined confirmed-layer 163 277 105 905 1280 28
   key k
@@ -650,28 +642,27 @@ TOML
   key g g j
   await outlined partial-list 125 232 200 905 1280 24
   requests=$(wc -l <"$HOME/requests")
-  key Return
-  await outlined partial-stack 132 285 200 905 1280 43
+  key m
+  await shared_state '.["nix-whistle.pr-view"].popup and .["nix-whistle.pr-view"].action == "return"'
   [[ $(wc -l <"$HOME/requests") == "$requests" ]]
-  # Sample the rail just below each badge, clear of the card and ring.
-  # Layer 3 loses its connector, but layer 1 still leads to the base.
-  rail_colors() {
-    local y=$(( $(<"$evidence/$1.y") + 6 ))
-    magick "$evidence/$1.png" -crop "18x9+919+$y" -format '%k' info:
-  }
-  [[ $(rail_colors confirmed-stack) -gt 1 ]]
-  [[ $(rail_colors partial-stack) -eq 1 ]]
-  key j
-  await outlined partial-bottom 166 296 200 905 1280 45
-  [[ $(rail_colors partial-bottom) -gt 1 ]]
-  key Escape
+  key x
   await outlined partial-return 125 232 200 905 1280 24
 
-  # Review the bottom PR through the native stack. Confirming once
-  # must issue one SHA-pinned squash to the fake GitHub CLI.
+  # Sample the rail below the first card's badge. Removing the middle
+  # layer must break the connector between the two remaining cards.
+  rail_colors() {
+    local y=$(( $(<"$evidence/$1.y") + 43 ))
+    magick "$evidence/$1.png" -crop "14x5+921+$y" -format '%k' info:
+  }
+  [[ $(rail_colors confirmed-return) -gt 1 ]]
+  [[ $(rail_colors partial-return) -eq 1 ]]
+  key j
+  await outlined partial-top 150 280 200 905 1280 37
+  key j
+  await outlined partial-bottom 185 330 200 905 1280 37
+  # Review the bottom PR. Confirming once must issue one SHA-pinned
+  # squash to the fake GitHub CLI.
   key Return
-  await outlined merge-stack 132 285 200 905 1280 43
-  key j Return
   await outlined merge-overview 163 277 105 905 1280 28
   await shared_state '."nix-whistle.pr-view".action == "merge"'
   key question
@@ -980,11 +971,6 @@ PY
   await outlined batch-ready 95 160 200
   # The first PR has a pending optional check. Both the single and
   # selection menus should still paint a green merge action in the popup.
-  merge_popup() {
-    shot "$1"
-    magick "$evidence/$1.png" -crop 350x320+910+250 -depth 8 -format '%c' histogram:info: |
-      awk '/#238636/ { green += $1 } END { exit !(green > 1000) }'
-  }
   key j m
   await shared_state '.["nix-whistle.pr-view"].page == "merge"'
   await merge_popup single-merge

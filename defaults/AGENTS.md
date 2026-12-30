@@ -380,9 +380,11 @@ activity** for previous pages. Up to 100 inline comments and 100 checks
 are shown separately. Use `j/k` or Ctrl+D and Ctrl+U to read a long post.
 **Preview stack** groups open session PRs whose branches and revisions
 line up. **Open PRs** and **Other open PRs** also group stacks confirmed
-by GitHub. Choose a repository stack heading to browse all its loaded open
-layers, including any already listed under **This session**. For example,
-opening a 24-PR stack here does not link those PRs to your session.
+by GitHub. Click the stack heading or press Enter or `m` on it to review
+**Stack actions**. The popup shows the stack number and how many open PRs
+will merge. A repository heading covers the whole stack, including layers
+under **This session**. It does not link PRs to your session. An incomplete
+heading cannot merge a partial stack. Choose a PR card to review just that PR.
 The position badge opens the map with the current PR highlighted.
 For a linked PR the map stays limited to linked layers. In either map,
 select a PR and press Enter to open it. Use Ctrl+D and Ctrl+U to page
@@ -396,7 +398,9 @@ restores a card. Press `m` for the selection or `x` to review closing
 those PRs **on GitHub**. A merge always needs a separate confirmation.
 In the popup, `x` or **×** returns to the list. Confirmation starts on
 **×**. Use `G` then Enter to confirm. The same branch rules and warnings
-apply as in Conversation.
+apply as in Conversation. Watch progress on the button. Expand **Pull requests**
+to see each result and select a number to open it on GitHub. A clock means
+queued or pending. A green check confirms success.
 Pending or failing checks alone do not prevent merging when GitHub
 allows it. A selection needs a common method across all target branches.
 Independent PRs run in list order and stop at the first problem. For a
@@ -412,12 +416,15 @@ GitHub’s suggested title or description or press `i` to edit the selected
 field. `Esc` returns to navigation. Check the target branch and every
 listed PR before confirming. Manage automatic remote branch deletion
 in GitHub repository settings.
-A GitHub stack merge includes all open lower layers. From the list’s stack view,
-press `m` or choose **Merge stack** to review all linked layers together.
+A GitHub stack merge includes all open lower layers. For example, on a
+24-PR stack, check the count and target branch before confirming.
 GitHub offers merge commits, squash (one commit per PR), rebase or a
 queue according to repository rules. To update a stack without merging,
-**Rebase stack on GitHub ↗** opens the PR in your browser. Use GitHub's
-Rebase stack button if shown, then refresh and review the new revisions.
+choose **Rebase stack** when behind. Review the target and confirm the
+branch rewrite. Herdr uses Git and GitHub CLI in a temporary checkout,
+then pushes all updates together with a lease on each original revision.
+Conflicts or changed branches stop the push. Your local checkout stays
+untouched. **Rebase and merge** merges the PRs.
 Use `h/l` then Enter for Conversation or Files changed. In Conversation, `G` then Enter
 refreshes the PR. Use `[` and `]` or **Prev** and **Next** to change files.
 Press `f` in Conversation for Files changed. Long lists keep the PR title and tabs

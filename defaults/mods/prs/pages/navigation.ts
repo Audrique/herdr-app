@@ -1,7 +1,7 @@
 import type { knownAgents } from "herdr";
 import type { Shared } from "../../../frontend.js";
 import type { Detail, FileChange, Comment, Anchor, Draft, Activity, Timeline, PullRow } from "../../../types/pulls.js";
-import type { BatchMethod, BatchPlan, MergeOptions, PullAction } from "../github/mutations.js";
+import type { BatchMethod, BatchPlan, MergeOptions, MergeResult, PullAction } from "../github/mutations.js";
 import type { Recipient } from "../review/delivery.js";
 import type { PatchLine } from "../review/patch.js";
 import type { FileBrowser } from "./changes/browser.js";
@@ -44,6 +44,8 @@ interface PageState {
   refreshing?: boolean;
   recent?: boolean;
   posting?: boolean;
+  actionTitle?: string;
+  expanded?: boolean;
   reports?: string;
   nextRefresh?: number;
   working?: boolean;
@@ -81,9 +83,16 @@ export type NewPage = PageState &
         historyError?: string;
         previousCursors?: Set<string>;
       }
-    | { kind: "stack"; member: number; key: string; current?: number; navigator?: "repository" | "badge" }
-    | { kind: "merge"; layers: Array<Detail>; options?: MergeOptions; queueOnly?: boolean; reason?: string }
-    | { kind: "confirm-action"; operation: PullAction; editMessage?: boolean }
+    | { kind: "stack"; member: number; key: string; current?: number; navigator?: boolean }
+    | {
+        kind: "merge";
+        stackHeading?: "session" | "repository";
+        layers: Array<Detail>;
+        options?: MergeOptions;
+        queueOnly?: boolean;
+        reason?: string;
+      }
+    | { kind: "confirm-action"; operation: PullAction; editMessage?: boolean; result?: MergeResult }
     | { kind: "conversation"; pr: Detail; anchor?: Anchor; code?: string }
     | { kind: "files"; parent: Page; pr: Detail; n: number; files: Array<FileChange> }
     | {
@@ -192,7 +201,7 @@ function pageCommands(page: Page, rows: Array<PullRow>): Shared["nix-whistle.pr-
   if (action) {
     return { page: page.kind, action, lines: 0 };
   }
-  if ((page.kind === "detail" || page.kind === "stack") && rows.some((row) => row.id === "merge-options")) {
+  if (page.kind === "detail" && rows.some((row) => row.id === "merge-options")) {
     return { page: page.kind, lines: 0, action: "merge" };
   }
   if (page.kind === "stack") {
@@ -201,11 +210,14 @@ function pageCommands(page: Page, rows: Array<PullRow>): Shared["nix-whistle.pr-
       return { page: "stack", lines: 0, action: action === "extend-stack" ? "extend" : "create" };
     }
   }
-  if (page.kind === "list" && page.range) {
-    return { page: "list", lines: 0, pulls: selectedRows(page.range).length };
-  }
-  if (page.kind === "list" && rows[page.at]?.pr?.state === "OPEN") {
-    return { page: "list", lines: 0, action: "merge" };
+  if (page.kind === "list") {
+    if (page.range) {
+      return { page: "list", lines: 0, pulls: selectedRows(page.range).length };
+    }
+    const selected = rows[page.at];
+    if (selected?.pr?.state === "OPEN" || (selected?.banner?.number && !selected.banner.proposed)) {
+      return { page: "list", lines: 0, action: "merge" };
+    }
   }
   if (page.kind === "batch" && page.plan) {
     return {
@@ -218,6 +230,9 @@ function pageCommands(page: Page, rows: Array<PullRow>): Shared["nix-whistle.pr-
     const selected = rows[page.at];
     const row = selected?.tabs ? "tabs" : selected?.file ? "file" : "heading";
     return { page: "files", lines: 0, row };
+  }
+  if (page.kind === "confirm-action" && page.result) {
+    return { page: page.kind, lines: 0, action: "result" };
   }
   if (page.kind === "confirm-action" && rows[page.at]?.commitField) {
     return { page: page.kind, lines: 0, row: "commit" };

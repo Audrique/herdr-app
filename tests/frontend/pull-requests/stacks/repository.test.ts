@@ -24,14 +24,13 @@ test("the open PR list groups confirmed stacks by GitHub position without linkin
   expect(cards.slice(5, 29).map((row) => row.number)).toEqual(expected);
   expect(cards[29]).toMatchObject({ id: "pr:9" });
   page.at = page.selection.reconcile(cards, 4);
-  panel.navigate("pick", cx);
-  expect(visiblePage(panel, "stack").title).toBe("Stack #80");
-  expect(rows().flatMap((row) => (row.pr ? [row.pr.number] : []))).toEqual(expected);
-  expect(rows().at(-1)?.trunk).toBe("main");
   expect(panel.session.review.rows(panel.session.pulls)).toEqual([]);
   expect(calls).toEqual(["graphql"]);
+  // A click on a stale heading cannot silently switch to a smaller stack.
   panel.session.pulls = panel.session.pulls.slice(0, -3);
-  expect(rows()[0].text).toContain("changed");
+  panel.navigate("pick", cx);
+  expect(currentPage(panel)).toBe(page);
+  expect(calls).toEqual(["graphql"]);
 });
 
 test("a split stack preserves session scope and never connects across a missing card", async () => {
@@ -50,7 +49,8 @@ test("a split stack preserves session scope and never connects across a missing 
   const page = currentPage(panel);
   page.at = page.selection.reconcile(cards, 4);
   panel.navigate("pick", cx);
-  expect(rows().flatMap((row) => (row.pr ? [row.pr.number] : []))).toEqual([83, 82, 81]);
-  expect(rows().some((row) => row.id === "merge-options")).toBeFalse();
+  expect(visiblePage(panel, "merge").layers.map((layer) => layer.number)).toEqual([81, 82, 83]);
+  panel.navigate("close-popup", cx);
+  expect(currentPage(panel)).toBe(page);
   expect(panel.session.review.rows(panel.session.pulls).map((r) => r.number)).toEqual([82]);
 });

@@ -63,6 +63,7 @@ export function methodsFor({ policy, queue }: MergeOptions, queueOnly = false) {
 }
 
 export type PullAction =
+  | { kind: "restack"; layers: Array<Detail>; policy?: MergePolicy }
   | {
       kind: "merge";
       layers: Array<Detail>;
@@ -139,25 +140,37 @@ async function mergeAsync(
   if (result.status === "pending") {
     const uuid = result.uuid;
     if (!uuid || !/^[a-f0-9-]{36}$/i.test(uuid)) {
-      throw new Error("Missing GitHub merge request ID.");
+      return result;
     }
     for (let attempt = 0; attempt < 5 && result.status === "pending"; attempt++) {
       await sleep(1000);
-      result = mergeReport(await client.pullApi(`${path}/${uuid}`));
+      // Losing the status read after GitHub accepted the write leaves
+      // the outcome pending. Never suggest the user submit it again.
+      const report = await client.pullApi(`${path}/${uuid}`).catch(() => null);
+      if (!report) {
+        break;
+      }
+      result = mergeReport(report);
     }
   }
   return result;
 }
 
-function mergeOutcome(pr: Detail, result: ReturnType<typeof mergeReport>) {
+export interface MergeResult {
+  changed?: Array<number>;
+  status: "merged" | "enqueued" | "pending" | "rebased";
+  note: string;
+}
+
+function mergeOutcome(pr: Detail, result: ReturnType<typeof mergeReport>): MergeResult {
   if (result.status === "merged") {
-    return `✓ Merged through #${pr.number}`;
+    return { status: "merged", note: `✓ Merged through #${pr.number}` };
   }
   if (result.status === "enqueued") {
-    return `#${pr.number} is in the merge queue.`;
+    return { status: "enqueued", note: `#${pr.number} is in the merge queue.` };
   }
   if (result.status === "pending") {
-    return `Merge pending for #${pr.number}. Check GitHub for the result.`;
+    return { status: "pending", note: `Merge pending · #${pr.number}` };
   }
   throw new Error(result.message || "GitHub could not merge this pull request.");
 }
@@ -175,7 +188,7 @@ function checkPolicy(options: MergeOptions, current: MergeOptions, method: keyof
   }
 }
 
-function checkPull(pr: Detail, live: Detail) {
+export function checkPull(pr: Detail, live: Detail) {
   if (
     pr.url !== live.url ||
     !pr.headRefOid ||
@@ -202,7 +215,11 @@ function checkMergeStatus(pr: Detail, status: ReturnType<typeof mergeStatus>, me
   }
 }
 
-export async function publishAction(client: Client, action: PullAction, sleep: (ms: number) => Promise<void>) {
+export async function publishAction(
+  client: Client,
+  action: Exclude<PullAction, { kind: "restack" }>,
+  sleep: (ms: number) => Promise<void>,
+) {
   const { layers } = action;
   const target = layers.at(-1);
   if (
@@ -307,7 +324,7 @@ export async function publishAction(client: Client, action: PullAction, sleep: (
     return mergeOutcome(pr, await mergeAsync(client, pr, action.method, sleep, fields));
   }
   await mergeDirect(client, pr, action.method, fields);
-  return `✓ Merged #${pr.number}`;
+  return { status: "merged", note: `✓ Merged #${pr.number}` } as const;
 }
 
 async function mergeDirect(client: Client, pr: Detail, method: keyof typeof mergeMethods, fields: Array<string> = []) {

@@ -1,7 +1,8 @@
 import { viewContext } from "../../../../defaults/mods/prs/pages/navigation.ts";
+import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
 import { actionPanel, queueResponse } from "../fixtures/merge";
 import { currentPage, place, visiblePage } from "../fixtures/panel";
-import { repo, rest } from "../fixtures/pulls";
+import { repo, rest, store } from "../fixtures/pulls";
 import { foundation, middle } from "../fixtures/stacks";
 import { baseLayer, liveTip } from "./publication.test";
 import { expect, test } from "bun:test";
@@ -52,7 +53,7 @@ test("a stale or hidden confirmation can't merge or create a stack under a chang
   }
 });
 
-test("the native stack map offers one atomic merge through the tip for every direct method", async () => {
+test("session and repository headings open the popup and submit a single merge through the tip", async () => {
   for (const [title, method] of [
     ["Squash and merge…", "squash"],
     ["Rebase and merge…", "rebase"],
@@ -66,31 +67,39 @@ test("the native stack map offers one atomic merge through the tip for every dir
       return { ...rest(layer), stack: layer.stack };
     });
     panel.session.pulls = [liveTip, baseLayer];
-    pick("View stack");
-    const map = visiblePage(panel, "stack");
-    const rows = panel.rows(map);
-    expect(rows.at(-1)?.title).toBe("Merge entire stack…");
-    expect(viewContext(map, rows).action).toBe("merge");
-    map.selection.reconcile(rows, 1);
-    panel.navigate("merge-options", cx);
+    if (method === "rebase") {
+      panel.session.checkout = new Review(store(), "s", repo);
+    }
+    const list = visiblePage(panel, "list");
+    const rows = panel.rows(list);
+    list.at = list.selection.reconcile(
+      rows,
+      rows.findIndex((r) => !!r.banner),
+    );
+    expect(viewContext(list, rows).action).toBe("merge");
+    panel.navigate(method === "merge" ? "merge-options" : "pick", cx);
     await done();
-    const methods = panel.rows(currentPage(panel));
-    expect(queueCalls[0]).toContain("ref=refs/heads/master");
-    expect(queueCalls[0]).toContain("branch=master");
-    expect(methods[0].title).toBe("Cancel");
+    const menu = visiblePage(panel, "merge");
+    expect(menu.title).toBe("Stack actions · #42");
+    expect(panel.rows(menu)[0].heading).toBe("2 PRs → master");
+    expect(viewContext(menu).popup).toBeTrue();
+    const methods = panel.rows(menu);
+    const rules = queueCalls.find((args) => args.includes("branch=master"));
+    expect(rules).toContain("ref=refs/heads/master");
+    expect(methods.some((row) => row.title === "Cancel")).toBeFalse();
     expect(methods.find((row) => row.title === "Squash and merge…")?.subtitle).toContain("One commit per PR");
     pick(title);
+    expect(currentPage(panel).title).toBe("Merge stack #42 · 2 PRs → master?");
     expect(previewCalls).toHaveLength(0);
     expect(panel.rows(currentPage(panel)).some((row) => row.commitField)).toBeFalse();
-    expect(calls).toHaveLength(0);
-    pick("Merge 2 PRs");
+    expect(viewContext(currentPage(panel))).toMatchObject({ popup: true, row: "back" });
+    expect(calls.some((args) => args.includes("PUT"))).toBeFalse();
+    panel.navigate("last", cx);
+    pick(title.slice(0, -1));
     await done();
-    expect(calls.map((args) => args[3])).toEqual([
-      `repos/${repo}/pulls/10`,
-      `repos/${repo}/pulls/11`,
-      `repos/${repo}/pulls/11/merge-async`,
-    ]);
-    expect(calls[2].slice(-6)).toEqual([
+    const reads = [`repos/${repo}/pulls/10`, `repos/${repo}/pulls/11`];
+    expect(calls.map((args) => args[3])).toEqual([...reads, ...reads, `repos/${repo}/pulls/11/merge-async`]);
+    expect(calls.at(-1)?.slice(-6)).toEqual([
       "-f",
       "sha=b",
       "-f",
@@ -101,34 +110,249 @@ test("the native stack map offers one atomic merge through the tip for every dir
   }
 });
 
-test("restacking opens the linked PR on GitHub without merging or changing the checkout", () => {
+test("the popup retires the merge button and distinguishes confirmed, queued, pending and refused writes", async () => {
+  for (const [status, title] of [
+    ["merged", "Merged 2 PRs"],
+    ["enqueued", "Queued 2 PRs"],
+    ["pending", "Merge pending · 2 PRs"],
+    ["lost-poll", "Merge pending · 2 PRs"],
+    ["failed", "Merge failed"],
+  ]) {
+    const queue = status === "enqueued";
+    const { panel, pick, done, calls, cx, refreshed } = actionPanel(
+      (args) => {
+        if (args[3].includes("/merge-async")) {
+          if (status === "lost-poll" && !args.includes("PUT")) {
+            throw new Error("Network timeout");
+          }
+          return {
+            status: status === "lost-poll" ? "pending" : status,
+            details: { uuid: "630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42", message: "Approval required" },
+          };
+        }
+        const pr = args[3].endsWith("/10") ? baseLayer : liveTip;
+        return { ...rest(pr), stack: pr.stack };
+      },
+      undefined,
+      () => queueResponse(queue),
+    );
+    panel.session.pulls = [baseLayer, liveTip];
+    pick("Stack actions…");
+    await done();
+    cx.sleep = async () => {};
+    const method = queue ? "Add to merge queue" : "Squash and merge";
+    pick(method + "…");
+    const page = visiblePage(panel, "confirm-action");
+    panel.navigate("last", cx);
+    pick(method);
+    expect(page.posting).toBeTrue();
+    expect(panel.rows(page)[0]).toMatchObject({ id: "merge-progress" });
+    await done();
+    expect(currentPage(panel)).toBe(page);
+    expect(page.title).toBe(title);
+    expect(page.error ?? null).toBe(status === "failed" ? "Approval required" : null);
+    expect(viewContext(page).action).toBe(status === "failed" ? "return" : "result");
+    expect(panel.rows(page).map((row) => row.title)).toEqual([title, "Pull requests"]);
+    expect(panel.rows(page)[1].collapsed).toBeTrue();
+    page.at = page.selection.reconcile(panel.rows(page), page.at);
+    panel.navigate("pick", cx);
+    const outcomes = panel.rows(page).slice(2);
+    expect(outcomes.map((row) => row.title)).toEqual(["#10", "#11"]);
+    expect(outcomes[0].status).toBe(status === "merged" ? "Passed" : status === "failed" ? "Failed" : "Pending");
+    panel.navigate("pick", cx);
+    expect(panel.rows(page)).toHaveLength(2);
+    expect(refreshed()).toBeUndefined();
+    panel.publish(page, cx);
+    panel.pick(page, "action:" + method, cx);
+    await done();
+    expect(calls.filter((args) => args.includes("PUT"))).toHaveLength(1);
+    panel.navigate("close-popup", cx);
+    if (status !== "failed") {
+      expect(refreshed()).toContain("#11");
+    } else {
+      expect(currentPage(panel).kind).toBe("list");
+    }
+  }
+});
+
+test("the stack popup confirms a cascading rebase separately from rebase and merge", async () => {
+  for (const state of ["clean", "behind", "dirty"]) {
+    const { panel, pick, cx, calls, done } = actionPanel((args) => {
+      const pr = args[3].endsWith("/10") ? baseLayer : liveTip;
+      return { ...rest(pr), stack: pr.stack, mergeable_state: pr === baseLayer ? state : "clean" };
+    });
+    const opened: Array<string> = [];
+    cx.open_url = (url) => opened.push(url);
+    if (state === "behind") {
+      panel.session.checkout = new Review(store(), "s", repo);
+    }
+    panel.session.pulls = [baseLayer, liveTip];
+    pick("Stack actions…");
+    await done();
+    const menu = visiblePage(panel, "merge");
+    const rows = panel.rows(menu);
+    expect(rows.some((row) => row.id === "method:rebase")).toBe(state === "clean");
+    const behind = state === "behind";
+    const link = behind ? "rebase-stack:42" : "open-github:11";
+    expect(rows.at(-1)?.id).toBe(link);
+    expect(rows.at(-1)?.title).toBe(behind ? "Rebase stack" : "Open stack on GitHub ↗");
+    if (behind) {
+      expect(rows.flatMap((row) => row.text ?? [])).toEqual(["#10 · Behind"]);
+      expect(rows[menu.at].title).toBe("Rebase stack");
+    }
+    menu.at = menu.selection.reconcile(rows, menu.at);
+    panel.navigate("last", cx);
+    panel.navigate("pick", cx);
+    await done();
+    if (behind) {
+      const confirmation = visiblePage(panel, "confirm-action");
+      expect(confirmation.operation.kind).toBe("restack");
+      expect(confirmation.title).toBe("Rebase stack #42 → master?");
+      expect(confirmation.onBack).toBeTrue();
+      expect(panel.rows(confirmation).at(-1)?.title).toBe("Confirm rebase");
+      expect(opened).toEqual([]);
+      panel.navigate("pick", cx);
+      expect(currentPage(panel).kind).toBe("list");
+    } else {
+      expect(opened).toEqual([`https://github.com/${repo}/pull/11`]);
+      expect(currentPage(panel)).toBe(menu);
+    }
+    expect(calls.some((args) => args.includes("--method"))).toBeFalse();
+    panel.navigate("close-popup", cx);
+    panel.pick(menu, link, cx);
+    expect(opened).toHaveLength(behind ? 0 : 1);
+  }
+});
+
+test("the rebase disclosure links each PR and distinguishes unchanged branches from conflicts", async () => {
+  const { panel, pick, cx, done } = actionPanel((args) => {
+    const pr = args[3].endsWith("/10") ? baseLayer : liveTip;
+    return { ...rest(pr), stack: pr.stack, mergeable_state: pr === liveTip ? "behind" : "clean" };
+  });
+  const opened: Array<string> = [];
+  cx.open_url = (url) => opened.push(url);
+  panel.session.pulls = [baseLayer, liveTip];
+  pick("Stack actions…");
+  await done();
+  pick("Rebase stack");
+  const page = visiblePage(panel, "confirm-action");
+  page.actionTitle = "Rebase stack #42";
+  page.onBack = false;
+  page.title = "Rebased 1 PR";
+  page.result = { status: "rebased", note: page.title, changed: [11] };
+  pick("Pull requests");
+  expect(
+    panel
+      .rows(page)
+      .slice(2)
+      .map((row) => row.tag),
+  ).toEqual(["Unchanged", "Rebased"]);
+  pick("#11");
+  expect(opened).toEqual([`https://github.com/${repo}/pull/11`]);
+  page.result = undefined;
+  page.title = "Rebase failed";
+  page.error = "#11 · Conflict in src/main.rs";
+  const rows = panel.rows(page);
+  expect(rows[0].subtitle).toBeUndefined();
+  expect(rows[2].status).toBe("Skipped");
+  expect(rows[3]).toMatchObject({ status: "Failed", subtitle: "Conflict in src/main.rs" });
+});
+
+test("a clean GitHub status can still have an outdated parent in a stack", async () => {
+  const { panel, pick, done } = actionPanel(
+    (args) => {
+      const pr = args[3].endsWith("/10") ? baseLayer : liveTip;
+      return { ...rest(pr), stack: pr.stack };
+    },
+    undefined,
+    (args) => {
+      if (!args[5].includes("firstChange:")) {
+        return queueResponse(false);
+      }
+      const pr = args.includes("number=10") ? baseLayer : liveTip;
+      const oid = pr.number === 10 ? pr.baseRefOid : "old-parent";
+      return {
+        data: {
+          repository: {
+            pullRequest: { ...pr, firstChange: { nodes: [{ commit: { parents: { nodes: [{ oid }] } } }] } },
+          },
+        },
+      };
+    },
+  );
+  panel.session.pulls = [baseLayer, liveTip];
+  pick("Stack actions…");
+  await done();
+  const menu = visiblePage(panel, "merge");
+  expect(
+    panel
+      .rows(menu)
+      .filter((row) => row.action)
+      .map((row) => row.title),
+  ).toEqual(["Rebase stack"]);
+});
+
+test("Conversation confirms a rebase without opening a browser or touching the checkout", () => {
   const { panel, pick, cx, calls, policyCalls, switchSession } = actionPanel(() => ({}));
   const opened: Array<string> = [];
   cx.open_url = (url: string) => opened.push(url);
   panel.session.pulls = [baseLayer, { ...liveTip, mergeStateStatus: "BEHIND" }];
-  pick("View stack");
-  const map = visiblePage(panel, "stack");
-  pick("Rebase stack on GitHub ↗");
+  const map = place(panel, { kind: "detail", pr: panel.session.pulls[1] });
+  pick("Rebase stack");
+  expect(visiblePage(panel, "confirm-action").operation.kind).toBe("restack");
+  pick("Cancel");
   expect(currentPage(panel)).toBe(map);
-  expect(opened).toEqual([`https://github.com/${repo}/pull/11`]);
   switchSession();
-  panel.pick(map, "rebase-stack:11", cx);
-  expect(opened).toHaveLength(1);
+  panel.pick(map, "rebase-stack:42", cx);
+  expect(opened).toHaveLength(0);
   expect(calls).toHaveLength(0);
   expect(policyCalls).toHaveLength(0);
 });
 
-test("a partial stack or one with a draft cannot be merged from its map", () => {
+test("a partial stack or one with a draft explains the blocker before any request", async () => {
   for (const members of [
     [liveTip],
     [baseLayer],
     [baseLayer, { ...liveTip, isDraft: true }],
     [{ ...baseLayer, isDraft: true }, liveTip],
   ]) {
-    const { panel, pick } = actionPanel(() => ({}));
+    const { panel, pick, done, calls } = actionPanel(() => ({}));
     panel.session.pulls = members;
-    pick("View stack");
-    expect(panel.rows(currentPage(panel)).some((row) => row.id === "merge-options")).toBeFalse();
+    pick("Stack actions…");
+    await done();
+    const page = visiblePage(panel, "merge");
+    expect(page.error).toContain(members.length < 2 ? "Incomplete stack" : "Draft");
+    expect(panel.rows(page).map((row) => row.title)).toEqual(["Open stack on GitHub ↗"]);
+    expect(calls).toEqual([]);
+  }
+});
+
+test("heading confirmation rechecks both stack revisions and session links before any write", async () => {
+  for (const change of ["unlink", "revision"]) {
+    let confirmed = false;
+    const { panel, pick, done, calls, cx } = actionPanel((args) => {
+      const layer = args[3].endsWith("/10") ? baseLayer : liveTip;
+      const response = rest(layer);
+      if (confirmed && change === "revision") {
+        response.head.sha = "changed";
+      }
+      return { ...response, stack: layer.stack };
+    });
+    panel.session.pulls = [liveTip, baseLayer];
+    pick("Stack actions…");
+    await done();
+    pick("Squash and merge…");
+    confirmed = true;
+    if (change === "unlink") {
+      panel.session.review.update(10, (entry) => {
+        entry.reason = "Hidden";
+      });
+    }
+    panel.navigate("last", cx);
+    pick("Squash and merge");
+    await done();
+    expect(currentPage(panel).error).toContain("changed");
+    expect(calls.some((args) => args.includes("PUT"))).toBeFalse();
   }
 });
 

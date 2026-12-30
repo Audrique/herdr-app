@@ -1,6 +1,6 @@
 import { preparePage, rowId } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
-import { currentPage, place, view, visiblePage } from "../fixtures/panel";
+import { currentPage, place, tasks, view, visiblePage } from "../fixtures/panel";
 import { draft, repo, store } from "../fixtures/pulls";
 import { foundation, middle, stackMembers, top } from "../fixtures/stacks";
 import { expect, test } from "bun:test";
@@ -76,9 +76,9 @@ test("a stack preview from Overview starts on the current layer and Back preserv
   expect(detail.tab).toBe(0);
 });
 
-test("a partial GitHub stack keeps the real layer number and hides unlinked PRs, even at the base", () => {
+test("a partial GitHub stack keeps the real layer number and hides unlinked PRs, even at the base", async () => {
   const { panel, actions } = view();
-  const cx = { notify() {} };
+  const { cx, done } = tasks();
   const page = place(panel, { kind: "list" });
 
   panel.session.checkout = new Review(store(), "s", repo);
@@ -88,16 +88,14 @@ test("a partial GitHub stack keeps the real layer number and hides unlinked PRs,
     stack: { number: 31, position: pr.number - 9, size: 3, base: { ref: "master" } },
   }));
   const rows = panel.rows(page);
-  expect(rows[1]).toMatchObject({ title: "View stack", tag: "1 of 3 loaded" });
+  expect(rows[1]).toMatchObject({ title: "Stack actions…", tag: "1 of 3 loaded" });
   expect(rows[2]).toMatchObject({ number: 11, position: 2, above: false, below: false });
   page.at = page.selection.reconcile(rows, 1);
   panel.navigate("pick", cx);
-  expect(currentPage(panel).title).toBe("Stack #31");
-  const map = panel.rows(currentPage(panel));
-  expect(map[0]).toMatchObject({ heading: "GitHub stack", tag: "1 of 3 loaded" });
-  expect(map[1]).toMatchObject({ position: 2, above: false, below: false, pr: { number: 11 } });
-  expect(map[2]).toMatchObject({ trunk: "master", above: false });
-  expect(map[3].text).toContain("this session");
+  await done();
+  expect(visiblePage(panel, "merge").error).toContain("1 of 3");
+  panel.navigate("close-popup", cx);
+  expect(currentPage(panel)).toBe(page);
   expect(actions).toEqual([]);
 });
 

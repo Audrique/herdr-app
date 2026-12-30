@@ -12,6 +12,7 @@ export interface Pull {
 }
 
 export interface Detail extends Pull {
+  stackBehind?: boolean;
   mergeable?: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
   mergeStateStatus?: string;
   createdAt?: string;
@@ -124,6 +125,7 @@ export interface Check {
   status?: string;
 }
 export interface Activity {
+  firstParentOid?: string;
   mergeable?: Detail["mergeable"];
   mergeStateStatus?: string;
   number: number;

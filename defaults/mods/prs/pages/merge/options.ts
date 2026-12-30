@@ -1,6 +1,7 @@
 import type { Context } from "gpui-kit";
 import type { github } from "../../github/client.js";
 import type { Activity, Detail, PullRow, Stack } from "../../../../types/pulls.js";
+import { behind, rebaseAllowed } from "../../github/rebase.js";
 import { mergeStatus } from "../../github/client.js";
 import {
   completePrefix,
@@ -41,14 +42,13 @@ export function mergeControl(panel: RowActions, pr: Detail, stack?: Stack, activ
   const queue = statuses.find((s) => s.methods === "queue");
   const warning = queue ?? statuses.find((s) => s.color !== "ansi2");
   const reason = warning && `#${warning.number} · ${warning.reason}`;
-  const whole = panel.page?.kind === "stack" && stack;
   return row(
-    whole ? "Merge entire stack…" : "Merge pull request…",
+    "Merge pull request…",
     (cx) =>
       panel.load(
         {
           kind: "merge",
-          title: whole ? `Merge stack #${whole.number}` : `Merge #${pr.number}`,
+          title: `Merge #${pr.number}`,
           parent: panel.page,
           layers,
           queueOnly: !!queue,
@@ -65,7 +65,13 @@ export function mergeControl(panel: RowActions, pr: Detail, stack?: Stack, activ
 
 // A list selection must never implicitly merge unselected lower layers.
 // The same merge page handles a single PR or a complete native prefix.
-export function listMerge(panel: RowActions, parent: PageOf<"list">, selected: Array<Detail>, cx: Context) {
+export function listMerge(
+  panel: RowActions,
+  parent: PageOf<"list">,
+  selected: Array<Detail>,
+  cx: Context,
+  heading?: "session" | "repository",
+) {
   const layers = [...selected].sort((a, b) => (a.stack?.position ?? 0) - (b.stack?.position ?? 0));
   const target = layers.at(-1);
   if (!target) {
@@ -75,18 +81,36 @@ export function listMerge(panel: RowActions, parent: PageOf<"list">, selected: A
     {
       kind: "merge",
       parent,
-      title: layers.length === 1 ? `Merge #${target.number}` : `Merge ${layers.length} PRs`,
+      stackHeading: heading,
+      title:
+        heading && target.stack
+          ? `Stack actions · #${target.stack.number}`
+          : layers.length === 1
+            ? `Merge #${target.number}`
+            : `Merge ${layers.length} PRs`,
       layers,
     },
     cx,
     async (api) => {
+      // A prefix is valid for an explicit selection, never for a stack heading.
+      if (heading && (!target.stack || layers.length !== target.stack.size)) {
+        throw new Error(`Incomplete stack. Only ${layers.length} of ${target.stack?.size} layers loaded.`);
+      }
       if (!completePrefix(layers, target)) {
         throw new Error("Select the complete stack from its base, or review the stack in Conversation.");
       }
+      if (target.state !== "OPEN") {
+        throw new Error(`#${target.number} is no longer open.`);
+      }
+      const blocked = layers.find((pr) => pr.state !== "MERGED" && (pr.state !== "OPEN" || pr.isDraft));
+      if (blocked) {
+        throw new Error(`#${blocked.number} · ${blocked.isDraft ? "Draft" : "Closed"}`);
+      }
       const checked = [];
-      for (const pr of layers) {
+      for (const pr of layers.filter((layer) => layer.state === "OPEN")) {
         checked.push(await selectionStatus(api, pr));
       }
+      const live = new Map(checked.map(({ pr }) => [pr.number, pr]));
       const queue = checked.some(({ status }) => status.methods === "queue");
       const reason = checked
         .flatMap(({ pr, status }) =>
@@ -96,10 +120,11 @@ export function listMerge(panel: RowActions, parent: PageOf<"list">, selected: A
       return loadOptions(
         panel,
         api,
-        checked.map(({ pr }) => pr),
+        layers.map((pr) => live.get(pr.number) ?? pr),
         queue,
         reason,
         parent,
+        heading,
       );
     },
   );
@@ -112,6 +137,7 @@ async function loadOptions(
   queueOnly: boolean,
   reason?: string,
   parent?: PageOf<"list">,
+  stackHeading?: PageOf<"merge">["stackHeading"],
 ) {
   const pr = layers.at(-1);
   if (!pr) {
@@ -125,7 +151,11 @@ async function loadOptions(
   ]);
   options.messages = messages;
   const menu = { layers, queueOnly, reason, options };
-  const at = mergeRows(panel, { ...menu, parent }).findIndex((choice) => choice.preferred);
+  const methods = mergeRows(panel, { ...menu, parent, stackHeading });
+  const at =
+    stackHeading && layers.some(behind) && rebaseAllowed(layers, options.policy)
+      ? methods.length
+      : methods.findIndex((choice) => choice.preferred);
   return { ...menu, at: Math.max(0, at) };
 }
 
@@ -140,7 +170,7 @@ export function methodRow(
 
 export function mergeRows(
   panel: RowActions,
-  page: Pick<PageOf<"merge">, "layers" | "options" | "queueOnly" | "reason" | "parent">,
+  page: Pick<PageOf<"merge">, "layers" | "options" | "queueOnly" | "reason" | "parent" | "stackHeading">,
 ): Array<PullRow> {
   const { options } = page;
   const target = page.layers.at(-1);
@@ -171,14 +201,17 @@ export function mergeRows(
       ? "You need write access to merge in this repository."
       : queue === null
         ? "Merge queue status unavailable. Showing repository methods only."
-        : !methods.length
-          ? "No merge method is available. Review the branch rules on GitHub."
-          : queue
+        : !methods.length && !(page.reason && page.queueOnly)
+          ? "No merge method available."
+          : queue && !popup
             ? "GitHub uses a merge queue for this branch."
             : null;
   return [
     ...(popup ? [] : [row("Cancel", (cx) => panel.back(cx))]),
-    { heading: `Into ${base}`, tag: popup ? undefined : multiple ? `${open.length} PRs` : `#${target.number}` },
+    {
+      heading: page.stackHeading ? `${open.length} PR${open.length === 1 ? "" : "s"} → ${base}` : `Into ${base}`,
+      tag: popup ? undefined : multiple ? `${open.length} PRs` : `#${target.number}`,
+    },
     ...(!popup && multiple ? [prose(open.map((layer) => `#${layer.number}`).join(" → "))] : []),
     ...(page.reason ? [prose(page.reason)] : []),
     ...(notice ? [prose(notice)] : []),

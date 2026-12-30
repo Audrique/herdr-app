@@ -2,12 +2,15 @@ import type { Anchor, Detail, Draft, MergeMessage, PullRow } from "../../types/p
 import type { PageReads } from "./session/cache.js";
 import { activeVisit, deliveryHost } from "./checkout.js";
 import { github, linkNumber } from "./github/client.js";
+import { rebaseStack } from "./github/rebase.js";
 import type { PullAction } from "./github/mutations.js";
 import { mergeMethods, publishAction, publishBatch, suggestedMessage } from "./github/mutations.js";
 import type { Request } from "./pages/controls.js";
 import { loadOlder, readPull } from "./pages/pulls/read.js";
 import { moveCursor, rememberTop, restoreTab, scrollPost } from "./pages/cursor.js";
 import { pageRows } from "./pages/rows.js";
+import { affectedPulls } from "./pages/merge/feedback.js";
+import { mergeTitle, resultTitle } from "./pages/merge/confirmation.js";
 import { prepareBatch } from "./pages/merge/batch.js";
 import type { Agent, NewPage, Page, PageOf, PageUpdate } from "./pages/navigation.js";
 import {
@@ -111,7 +114,8 @@ export default class PullRequests extends View {
           this.page?.kind !== kind ||
           !this.current(this.page) ||
           (this.page.kind === "diff" && !this.page.browsing) ||
-          (this.page.kind === "confirm-action" && (this.page.posting || !suggestedMessage(this.page.operation)))
+          (this.page.kind === "confirm-action" &&
+            (this.page.posting || this.page.error || this.page.result || !suggestedMessage(this.page.operation)))
         ) {
           return editor.blur();
         }
@@ -200,7 +204,13 @@ export default class PullRequests extends View {
       }
       // Another copy of this utility may have unlinked a layer since
       // confirmation, even while the preflight reads were in progress.
-      if (page.kind === "confirm-action" && page.operation.layers.length > 1) {
+      // A repository heading explicitly selects the full GitHub stack,
+      // independent of local links. publishAction rechecks every layer.
+      if (
+        page.kind === "confirm-action" &&
+        page.operation.layers.length > 1 &&
+        !(page.parent?.kind === "merge" && page.parent.stackHeading === "repository")
+      ) {
         const linked = new Set(this.session.review.rows(this.session.pulls).map((row) => row.number));
         if (page.operation.layers.some((pr) => !linked.has(pr.number))) {
           throw new Error("Session links changed. Review the stack again.");
@@ -480,7 +490,7 @@ export default class PullRequests extends View {
     if (!list || !this.current(page) || page.posting) {
       return;
     }
-    if (page.kind === "batch" && page.result) {
+    if ((page.kind === "batch" || page.kind === "confirm-action") && page.result) {
       return this.back(cx);
     }
     if (this.typing) {
@@ -499,6 +509,9 @@ export default class PullRequests extends View {
     }
     if (this.typing) {
       this.leaveInput(cx);
+    }
+    if (page?.kind === "confirm-action" && page.result) {
+      return this.refresh(cx, false, page.result.note);
     }
     if (page?.kind === "batch" && page.result) {
       const pr = page.plan?.pulls[page.done];
@@ -531,6 +544,10 @@ export default class PullRequests extends View {
       this.sending.add(key);
     }
     const toAgent = page.kind === "deliver" && page.target;
+    if (mergeParent(page)) {
+      page.actionTitle = page.title?.replace(/\?$/, "");
+      page.note = undefined;
+    }
     page.posting = true;
     cx.notify();
     cx.spawn(async (task) => {
@@ -540,6 +557,14 @@ export default class PullRequests extends View {
         }
       } catch (error) {
         if (this.current(page)) {
+          if (page.kind === "confirm-action" && mergeParent(page)) {
+            page.title =
+              page.operation.kind === "restack"
+                ? "Rebase failed"
+                : page.operation.kind === "merge" && page.operation.method === "queue"
+                  ? "Queue failed"
+                  : "Merge failed";
+          }
           page.error = mergeParent(page)
             ? failureReason(error)
             : `${error} Check ${toAgent ? "the agent" : "GitHub"} before retrying.`;
@@ -552,6 +577,12 @@ export default class PullRequests extends View {
           this.sending.delete(key);
         }
         page.posting = false;
+        if (this.current(page) && (page.kind === "confirm-action" || page.kind === "batch") && mergeParent(page)) {
+          page.onBack = affectedPulls(page).length < 2;
+          page.at = page.onBack ? 0 : 1;
+          page.selection.resetList();
+          this.reveal = true;
+        }
         task.notify();
       }
     });
@@ -732,15 +763,17 @@ export default class PullRequests extends View {
       if (this.current(page)) {
         page.title = page.result;
         page.note = undefined;
-        page.at = page.stopped ? page.done : 0;
-        page.selection.resetList();
-        this.reveal = true;
+        if (method === "close") {
+          page.at = page.stopped ? page.done : 0;
+          page.selection.resetList();
+          this.reveal = true;
+        }
       }
     });
   }
 
   confirmAction(operation: PullAction, cx: Context) {
-    const popup = operation.kind === "merge" && this.page && mergeParent(this.page);
+    const popup = this.page && mergeParent(this.page);
     const message = suggestedMessage(operation);
     if (message) {
       this.commitTitle.set_value(message.title);
@@ -750,13 +783,16 @@ export default class PullRequests extends View {
       {
         kind: "confirm-action",
         onBack: !!popup,
-        title: popup
-          ? `${this.page?.title}?`
-          : operation.kind === "create"
-            ? "Create GitHub stack?"
-            : operation.kind === "append"
-              ? `Add to stack #${operation.stack}?`
-              : `${mergeMethods[operation.method]}?`,
+        title:
+          operation.kind === "restack"
+            ? `Rebase stack #${operation.layers[0].stack?.number} → ${operation.layers[0].stack?.base.ref}?`
+            : popup && operation.kind === "merge"
+              ? mergeTitle(operation)
+              : operation.kind === "create"
+                ? "Create GitHub stack?"
+                : operation.kind === "append"
+                  ? `Add to stack #${operation.stack}?`
+                  : `${mergeMethods[operation.method]}?`,
         parent: this.page,
         operation,
       },
@@ -765,7 +801,7 @@ export default class PullRequests extends View {
   }
 
   publish(page: PageOf<"confirm-action">, cx: Context) {
-    if (!this.current(page) || page.posting) {
+    if (!this.current(page) || page.posting || page.result || page.error) {
       return;
     }
     let operation = page.operation;
@@ -786,10 +822,37 @@ export default class PullRequests extends View {
       }
     }
     this.submit(page, cx, async (_review, cx) => {
-      const note = await publishAction(this.client(page), operation, (ms) => cx.sleep(ms));
-      if (this.current(page)) {
-        this.refresh(cx, false, note);
+      const client = this.client(page);
+      if (operation.kind === "restack") {
+        page.title = `Rebasing stack #${operation.layers[0].stack?.number}`;
       }
+      const result =
+        operation.kind === "restack"
+          ? {
+              status: "rebased" as const,
+              ...(await rebaseStack(
+                client,
+                operation.layers,
+                operation.policy ?? (await client.policy()),
+                this.execFor(page),
+                exec,
+                (label) => {
+                  page.note = label;
+                  cx.notify();
+                },
+              )),
+            }
+          : await publishAction(client, operation, (ms) => cx.sleep(ms));
+      if (!this.current(page)) {
+        return;
+      }
+      if (typeof result === "string" || !mergeParent(page)) {
+        return this.refresh(cx, false, typeof result === "string" ? result : result.note);
+      }
+      // Retire the write control before the next paint, even if a click is queued.
+      page.result = result;
+      page.title = result.status === "rebased" ? result.note : resultTitle(operation.layers, result.status);
+      page.note = undefined;
     });
   }
 
@@ -900,7 +963,14 @@ export default class PullRequests extends View {
       key = "close-selection";
     }
     if (page?.kind === "list" && (key === "visual" || key === "merge-options" || page.range)) {
-      const pulls = selectPulls(page, this.rows(page), key);
+      const rows = this.rows(page);
+      if (key === "merge-options" && !page.range && !page.onBack && !page.loading && !page.error) {
+        const item = page.selection.pick(rows, page.at)?.item;
+        if (item?.banner?.number && !item.banner.proposed) {
+          return item.action?.(cx);
+        }
+      }
+      const pulls = selectPulls(page, rows, key);
       if (pulls) {
         return prepareBatch(this, page, pulls, key === "merge-options", cx);
       }
@@ -913,7 +983,7 @@ export default class PullRequests extends View {
       return;
     }
     if (key === "merge-options") {
-      if ((page?.kind === "detail" || page?.kind === "stack") && !page.loading) {
+      if (page?.kind === "detail" && !page.loading) {
         // A shortcut can open the menu from a comment far above the
         // merge box. Leave focus on that comment when Cancel returns.
         page.selection.pick(this.rows(page), key)?.item.action?.(cx);

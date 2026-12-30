@@ -183,7 +183,7 @@ export function renderList(panel: PanelControls, page: Page, rows: Array<PullRow
   // measure only the visible rows and the small band beside them.
   const activity =
     ["detail", "files", "conversation", "review", "deliver", "confirm"].includes(page.kind) ||
-    (rows.length >= 24 && page.kind === "batch");
+    (rows.length >= 24 && (page.kind === "batch" || page.kind === "confirm-action"));
   page.measuredFrom = activity ? (rows[1]?.tabs ? 2 : 0) : undefined;
   if (page.cardSizes || activity) {
     // A lazy row can only receive one click action. Keep the two tab

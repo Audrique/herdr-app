@@ -87,7 +87,16 @@ test("PR range skips cards, confirms a method, merges serially and accepts only 
   expect(progress).toEqual(["Merging #10 · 1 / 2", "Merging #12 · 2 / 2"]);
   expect(visiblePage(panel, "batch").result).toBe("Merged 2 PRs");
   expect(currentPage(panel).title).toBe("Merged 2 PRs");
-  expect(panel.rows(currentPage(panel))).toEqual([]);
+  expect(panel.rows(confirm)[1].collapsed).toBeTrue();
+  pick("Pull requests");
+  expect(
+    panel
+      .rows(confirm)
+      .slice(2)
+      .map((row) => row.title),
+  ).toEqual(["#10", "#12"]);
+  pick("Pull requests");
+  expect(panel.rows(confirm)).toHaveLength(2);
   key("cancel");
   expect(refreshed()).toBe("Merged 2 PRs");
 });
@@ -194,6 +203,10 @@ test("m on a single painted card or a one-card range uses the regular merge conf
     pick("Squash and merge");
     await done();
     expect(calls.at(-1)).toContain("sha=head-10");
+    expect(currentPage(panel).title).toBe("Merged #10");
+    expect(panel.rows(currentPage(panel)).map((row) => row.status)).toEqual(["Passed"]);
+    expect(refreshed()).toBeUndefined();
+    key("close-popup");
     expect(refreshed()).toContain("Merged #10");
   }
 });
@@ -270,7 +283,14 @@ test("queue-only PRs offer only the queue and never claim they have merged", asy
   await done();
   expect(calls.filter((args) => args.includes("merge_action=merge_queue"))).toHaveLength(3);
   expect(visiblePage(panel, "batch").result).toBe("Queued 3 PRs");
-  expect(panel.rows(currentPage(panel))).toEqual([]);
+  expect(panel.rows(currentPage(panel))[0].status).toBe("Pending");
+  pick("Pull requests");
+  expect(
+    panel
+      .rows(currentPage(panel))
+      .slice(2)
+      .map((row) => row.tag),
+  ).toEqual(["Queued", "Queued", "Queued"]);
 });
 
 test("selecting a native stack never adds an unselected lower layer", async () => {
@@ -331,7 +351,15 @@ test("a partial merge shows the failed PR and reason separately from skipped PRs
   expect(writes).toEqual([10, 11]);
   expect(result.title).toBe("Merged 1 of 3 PRs");
   expect(result.at).toBe(1);
-  expect(panel.rows(result).map((row) => [row.title, row.status, row.subtitle])).toEqual([
+  expect(panel.rows(result)[0].subtitle).toBe("#11 · Approval required");
+  pick("Pull requests");
+  expect(panel.rows(result)[0].subtitle).toBeUndefined();
+  expect(
+    panel
+      .rows(result)
+      .slice(2)
+      .map((row) => [row.title, row.status, row.subtitle]),
+  ).toEqual([
     ["#10", "Passed", undefined],
     ["#11", "Failed", "Approval required"],
     ["#12", "Skipped", undefined],
@@ -384,7 +412,7 @@ test("a new restriction on a later base stops the batch before writing that PR",
   pick("Squash and merge");
   await done();
   expect(writes).toEqual([10]);
-  expect(panel.rows(currentPage(panel))[1].subtitle).toContain("settings changed");
+  expect(panel.rows(currentPage(panel))[0].subtitle).toContain("settings changed");
 });
 
 test("a pending queue request stops polling and dismissing the result never repeats the write", async () => {
@@ -404,8 +432,14 @@ test("a pending queue request stops polling and dismissing the result never repe
   await done();
   const page = visiblePage(panel, "batch");
   expect(calls.filter((args) => args[3].endsWith(uuid))).toHaveLength(5);
-  expect(panel.rows(page).map((row) => [row.title, row.status, row.tag])).toEqual([
-    ["#10", "Passed", "Queued"],
+  pick("Pull requests");
+  expect(
+    panel
+      .rows(page)
+      .slice(2)
+      .map((row) => [row.title, row.status, row.tag]),
+  ).toEqual([
+    ["#10", "Pending", "Queued"],
     ["#11", "Pending", undefined],
     ["#12", "Skipped", undefined],
   ]);
@@ -429,7 +463,8 @@ test("a queue request already merged by GitHub is neither queued nor failed", as
   await done();
   const page = visiblePage(panel, "batch");
   expect(page.title).toBe("Merged #10");
-  expect(panel.rows(page)[0]).toMatchObject({ status: "Passed", tag: "Merged" });
-  expect(panel.rows(page)[1].status).toBe("Skipped");
+  pick("Pull requests");
+  expect(panel.rows(page)[2]).toMatchObject({ status: "Passed", tag: "Merged" });
+  expect(panel.rows(page)[3].status).toBe("Skipped");
   expect(calls.filter((args) => args.includes("PUT"))).toHaveLength(1);
 });

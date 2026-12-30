@@ -232,11 +232,15 @@ export function activityOf({ node, ...live }: ReturnType<typeof snapshot>): Acti
   if (commit && commit.oid !== live.headRefOid) {
     throw new Error("The diff changed. Refresh to see checks.");
   }
+  const first = isObject(node.firstChange) ? array(node.firstChange.nodes)[0] : undefined;
+  const parents = first ? object(object(first).commit).parents : undefined;
+  const firstParentOid = isObject(parents) ? field(array(parents.nodes)[0], "oid") : undefined;
   const rollup = isObject(commit?.statusCheckRollup) ? commit.statusCheckRollup : undefined;
   const contexts = rollup ? object(rollup.contexts) : undefined;
   return {
     ...live,
     ...mergeFields(node),
+    firstParentOid,
     reviewDecision: text(node.reviewDecision),
     statusCheckRollup: contexts ? array(contexts.nodes).map(check) : [],
     checkCount: contexts ? count(contexts.totalCount) : undefined,

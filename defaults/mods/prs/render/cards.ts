@@ -1,7 +1,7 @@
 import type { Element } from "gpui-kit";
 import type { Theme } from "../../../frontend.js";
 import type { Detail, PullRow } from "../../../types/pulls.js";
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { settings } from "herdr";
 import { mergeStatus } from "../github/client.js";
@@ -182,7 +182,17 @@ function mergeButton(line: Element, item: PullRow, t: Theme) {
   const merge = item.id === "merge-options";
   const name = merge ? (item.mergeCount ? "Merge stack" : "Merge pull request") : (item.title ?? "");
   const queue = item.tag === "Queue only";
-  const color = mergeGreen;
+  const busy = item.id === "merge-progress";
+  const feedback = busy || item.id === "merge-feedback";
+  const color = busy
+    ? t.working
+    : item.status === "Failed"
+      ? t.ansi1
+      : item.status === "Pending"
+        ? t.ansi3
+        : feedback
+          ? t.ansi2
+          : mergeGreen;
   const button = h_flex()
     .items_center()
     .justify_center()
@@ -190,8 +200,12 @@ function mergeButton(line: Element, item: PullRow, t: Theme) {
     .py(6)
     .px(10)
     .rounded(6)
-    .bg(color)
-    .text_color("#ffffff")
+    .bg(feedback ? `${color}1c` : color)
+    .text_color(feedback ? color : "#ffffff")
+    .when(busy, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(14).text_color(t.working).spin(900)))
+    .when(feedback && !busy, (el) =>
+      el.child(icon(item.status === "Failed" ? "x" : item.status === "Pending" ? "clock" : "circle-check", color)),
+    )
     .text_size(13)
     .font_semibold()
     .child(
@@ -204,6 +218,24 @@ function mergeButton(line: Element, item: PullRow, t: Theme) {
       el.child(div().px(5).rounded(10).bg(`${t.canvas}28`).child(String(item.mergeCount))),
     )
     .when(merge && !queue, (el) => el.child(icon("chevron-down", "#ffffff")));
+  if (feedback) {
+    return line
+      .gap(7)
+      .py(10)
+      .border_1()
+      .border_color(`${color}80`)
+      .bg(t.raised)
+      .child(h_flex().child(button))
+      .when(!!item.subtitle, (el) =>
+        el.child(
+          div()
+            .text_size(12)
+            .text_color(color)
+            .whitespace_normal()
+            .child(item.subtitle ?? ""),
+        ),
+      );
+  }
   return line
     .gap(7)
     .py(10)
@@ -241,8 +273,43 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
       .whitespace_normal()
       .child(item.thread);
   }
-  if (item.id === "merge-options" || item.primary) {
+  if (item.id === "merge-options" || item.primary || item.id === "merge-progress" || item.id === "merge-feedback") {
     return mergeButton(line, item, t);
+  }
+  if (item.id?.startsWith("rebase-stack:") && title) {
+    return line
+      .py(6)
+      .child(
+        h_flex()
+          .items_center()
+          .child(
+            div()
+              .rounded(6)
+              .border_1()
+              .border_color(t.border)
+              .bg(t.input)
+              .px(12)
+              .py(6)
+              .text_size(13)
+              .font_semibold()
+              .text_color(t.foreground)
+              .child(title),
+          ),
+      );
+  }
+  if (item.id?.startsWith("open-github:") && title) {
+    return line
+      .border_t(1)
+      .border_color(t.border)
+      .py(10)
+      .tooltip("Open the pull request on GitHub")
+      .child(
+        h_flex()
+          .items_center()
+          .gap(7)
+          .child(icon("prs", t.accent))
+          .child(div().min_w(0).text_color(t.accent).whitespace_normal().child(title)),
+      );
   }
   if (item.mapHeader) {
     return mapTitle(line, item, item.mapHeader, t);
@@ -365,7 +432,7 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
   if (badge) {
     body.child(caption(badge, color).flex_none());
   }
-  if (item.action && !file && !heading) {
+  if (item.action && !file && !heading && item.collapsed === undefined) {
     body.child(icon("chevron-right", t.dim));
   }
   line.tooltip([label, file?.status, subtitle].filter(Boolean).join(" · ")).child(body);
