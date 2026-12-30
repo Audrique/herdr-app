@@ -133,9 +133,22 @@ Discard a local draft only if its ID and previous body still match. No GitHub wr
 | `id` | yes |
 | `previous` | yes |
 
+## `prs.stack`
+
+Read ordered GitHub stack membership and a compatible session proposal for create or append, without writing.
+
+| Argument | Required |
+|---|---|
+| `space` | yes |
+| `pane` | no |
+| `repo` | yes |
+| `number` | yes |
+| `head` | no |
+| `base` | no |
+
 ## `prs.preview`
 
-Preview comment (one draft ID), review (all notes) or handoff (visible idle agent). Returns exact content and a five-minute, single-use token. No writes.
+Preview comment (one draft ID), review or handoff with number/head/base. For create or append pass the ordered targets from prs.stack. Returns a five-minute single-use token. No writes.
 
 | Argument | Required |
 |---|---|
@@ -143,10 +156,11 @@ Preview comment (one draft ID), review (all notes) or handoff (visible idle agen
 | `pane` | no |
 | `repo` | yes |
 | `action` | yes |
-| `number` | yes |
-| `head` | yes |
-| `base` | yes |
+| `number` | no |
+| `head` | no |
+| `base` | no |
 | `id` | no |
+| `targets` | no |
 
 ## `prs.confirm`
 

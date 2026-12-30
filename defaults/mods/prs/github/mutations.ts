@@ -223,7 +223,7 @@ export async function publishAction(
   client: Client,
   action: Exclude<PullAction, { kind: "restack" }>,
   sleep: (ms: number) => Promise<void>,
-  beforeMerge: () => Promise<void>,
+  beforeWrite: () => Promise<void>,
 ) {
   const { layers } = action;
   const target = layers.at(-1);
@@ -282,6 +282,7 @@ export async function publishAction(
     ) {
       throw new Error("The current stack tip changed. Refresh and review it again.");
     }
+    await beforeWrite();
     const stack = stackOrder(
       await client.pullApi(
         append ? `stacks/${action.stack}/add` : "stacks",
@@ -299,7 +300,12 @@ export async function publishAction(
       ) {
         throw new Error("GitHub did not confirm the expected stack order.");
       }
-      return `Added ${additions.length} PR${additions.length === 1 ? "" : "s"} to GitHub stack #${stack.number}.`;
+      return {
+        status: "appended" as const,
+        stack: stack.number,
+        added: additions.length,
+        note: `Added ${additions.length} PR${additions.length === 1 ? "" : "s"} to GitHub stack #${stack.number}.`,
+      };
     }
     if (
       stack.members &&
@@ -307,7 +313,12 @@ export async function publishAction(
     ) {
       throw new Error("GitHub did not confirm the expected stack order.");
     }
-    return `Created GitHub stack #${stack.number}.`;
+    return {
+      status: "created" as const,
+      stack: stack.number,
+      added: additions.length,
+      note: `Created GitHub stack #${stack.number}.`,
+    };
   }
   const pr = target;
   if (
@@ -325,7 +336,7 @@ export async function publishAction(
     // Raw fields keep leading @, newlines and shell syntax literal.
     fields.push("-f", `commit_title=${title}`, "-f", `commit_message=${body}`);
   }
-  await beforeMerge();
+  await beforeWrite();
   const result =
     pr.stack || action.method === "queue"
       ? await mergeAsync(client, pr, action.method, sleep, fields)

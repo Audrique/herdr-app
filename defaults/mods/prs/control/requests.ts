@@ -2,6 +2,7 @@ import type { AsyncContext } from "gpui-kit";
 import { answerControlRequest, nextControlRequest } from "herdr";
 import { Confirmations } from "./confirm.js";
 import { publication } from "./publication.js";
+import { editStack, inspectStack } from "./stacks.js";
 import type { ReviewPanel } from "./review.js";
 import { change, drafts } from "./review.js";
 import { open } from "./show.js";
@@ -50,7 +51,11 @@ export class Requests {
         if (!scope) {
           throw new Error("Cannot verify the GitHub account and repository.");
         }
-        return this.confirmations.offer(id, checkout, await publication(checkout, args), scope);
+        const proposal =
+          args.action === "create" || args.action === "append"
+            ? await editStack(checkout, args)
+            : await publication(checkout, args);
+        return this.confirmations.offer(id, checkout, proposal, scope);
       }
       case "prs.confirm":
       case "prs.cancel":
@@ -61,6 +66,9 @@ export class Requests {
         break;
       case "prs.inspect":
         result = await inspect(checkout, args);
+        break;
+      case "prs.stack":
+        result = await inspectStack(checkout, args);
         break;
       case "prs.open":
         result = await open(this.panel, checkout, args, cx);

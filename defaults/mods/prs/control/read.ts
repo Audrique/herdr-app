@@ -100,6 +100,7 @@ export function status(panel: PullRequests) {
       "prs.list",
       "prs.inspect",
       "prs.open",
+      "prs.stack",
       "prs.link",
       "prs.unlink",
       "prs.drafts",
@@ -113,11 +114,16 @@ export function status(panel: PullRequests) {
   };
 }
 
-export async function list(target: Target) {
-  const { api, identity, review } = target;
-  const pulls = await api.openPulls();
+export function projectedLinks(target: Target, pulls: Array<Detail>) {
+  const { identity, review } = target;
   const reports = reported(target.assertCurrent().space, panes(), terminals(), identity.repo);
-  const links = review.rows(pulls, { reports, branch: identity.branch });
+  return review.rows(pulls, { reports, branch: identity.branch });
+}
+
+export async function list(target: Target) {
+  const { api, identity } = target;
+  const pulls = await api.openPulls();
+  const links = projectedLinks(target, pulls);
   const linked = new Set(links.map((link) => link.number));
   return {
     ...identity,

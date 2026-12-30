@@ -59,6 +59,14 @@ five minutes and work once. Read `prs.result` after a lost reply.
 Check the destination before retrying an unconfirmed action. Handing
 off a review preserves the local drafts.
 
+Inspect `prs.stack` by session, pane, repository and PR number. Check
+`github` against `session` and watch for partial membership. For a
+compatible linked chain, pass `proposal.action` (`create` or `append`)
+and the complete JSON `proposal.targets` array to `prs.preview`.
+Review the destination and additions. An append includes the current
+tip for validation and adds only the new layers. Use the same explicit
+confirmation workflow.
+
 ## Show something when asked
 
 For PRs, use `herdr-app do prs.open --space "$space" --pane "$pane"

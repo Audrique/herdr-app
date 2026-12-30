@@ -92,6 +92,22 @@ export function stackBanner(panel: RowActions, stack: Stack, from: "session" | "
   };
 }
 
+export function stackEdit(stack: Stack): Extract<PullAction, { kind: "create" | "append" }> | undefined {
+  if (!stack.number) {
+    return { kind: "create", layers: stack.layers.map(({ pr }) => pr).reverse() };
+  }
+  if (stack.proposed) {
+    return {
+      kind: "append",
+      stack: stack.number,
+      layers: stack.layers
+        .slice(0, stack.proposed + 1)
+        .map(({ pr }) => pr)
+        .reverse(),
+    };
+  }
+}
+
 export function stackRows(panel: RowActions, page: PageOf<"stack">): Array<PullRow> {
   // Re-check membership on activation too. A refresh or unlink can remove
   // a layer while its preview is in the history.
@@ -107,19 +123,10 @@ export function stackRows(panel: RowActions, page: PageOf<"stack">): Array<PullR
       row("Go back", (cx) => panel.back(cx)),
     ];
   }
-  if (page.navigator) {
+  const operation = stackEdit(stack);
+  if (page.navigator || !operation) {
     return mapLayers(panel, stack, { current: page.current, source: "navigator" });
   }
-  const operation: PullAction = stack.number
-    ? {
-        kind: "append",
-        stack: stack.number,
-        layers: stack.layers
-          .slice(0, (stack.proposed ?? 0) + 1)
-          .map(({ pr }) => pr)
-          .reverse(),
-      }
-    : { kind: "create", layers: stack.layers.map(({ pr }) => pr).reverse() };
   return [
     {
       id: "stack-info",

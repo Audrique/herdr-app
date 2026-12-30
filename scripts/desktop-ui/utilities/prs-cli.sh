@@ -117,4 +117,18 @@ test_prs_cli() {
   jq -e '.state == "posted" and .published == 1' "$evidence/posted.json" >/dev/null
   action prs.drafts "${pull[@]}" | jq -e '.drafts == []' >/dev/null
   [[ $(cat "$HOME/writes") == $'comment\nreview' && ! -s $HOME/unexpected && ! -s $HOME/left.input ]]
+  echo 3 >"$HOME/stack-size"
+  echo cli-create >"$HOME/case"
+  action prs.link "${scope[@]}" --number 202 >/dev/null
+  action prs.link "${scope[@]}" --number 203 >/dev/null
+  local plan targets
+  for plan in create append; do
+    echo "cli-$plan" >"$HOME/case"
+    action prs.stack "${scope[@]}" --number 202 >"$evidence/$plan.json"
+    targets=$(jq -cer --arg plan "$plan" '.proposal | select(.action == $plan) | .targets' "$evidence/$plan.json")
+    token=$(action prs.preview "${scope[@]}" --action "$plan" --targets "$targets" | jq -er .token)
+    action prs.confirm "${scope[@]}" --token "$token" --confirm true >"$evidence/$plan-result.json"
+    jq -e --arg plan "$plan" '.stack == 20 and (if $plan == "create" then .state == "created" and .added == 3 else .state == "appended" and .added == 1 end)' "$evidence/$plan-result.json" >/dev/null
+  done
+  [[ $(cat "$HOME/writes") == $'comment\nreview\ncli-create\ncli-append' && ! -s $HOME/unexpected ]]
 }

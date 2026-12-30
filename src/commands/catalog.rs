@@ -131,9 +131,14 @@ pub const COMMANDS: &[Command] = &[
         "Discard a local draft only if its ID and previous body still match. No GitHub writes.",
     ),
     cmd(
+        "prs.stack",
+        &[req("space"), opt("pane"), req("repo"), req("number"), opt("head"), opt("base")],
+        "Read ordered GitHub stack membership and a compatible session proposal for create or append, without writing.",
+    ),
+    cmd(
         "prs.preview",
-        &[req("space"), opt("pane"), req("repo"), req("action"), req("number"), req("head"), req("base"), opt("id")],
-        "Preview comment (one draft ID), review (all notes) or handoff (visible idle agent). Returns exact content and a five-minute, single-use token. No writes.",
+        &[req("space"), opt("pane"), req("repo"), req("action"), opt("number"), opt("head"), opt("base"), opt("id"), opt("targets")],
+        "Preview comment (one draft ID), review or handoff with number/head/base. For create or append pass the ordered targets from prs.stack. Returns a five-minute single-use token. No writes.",
     ),
     cmd(
         "prs.confirm",

@@ -65,7 +65,7 @@ function scenario(put: () => ReturnType<typeof result>, poll = () => result(rece
         }
       },
     );
-    if (typeof outcome === "string") {
+    if ("stack" in outcome) {
       throw new Error("Expected merge receipt");
     }
     return outcome;

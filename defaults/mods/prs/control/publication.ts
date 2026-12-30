@@ -25,6 +25,9 @@ export async function publication(target: Target, args: Args): Promise<Proposal>
   if (action !== "comment" && action !== "review" && action !== "handoff") {
     throw new Error("Expected comment, review or handoff.");
   }
+  if (args.targets !== undefined) {
+    throw new Error("Provide one PR number, head and base for a review action.");
+  }
   if (action !== "comment" && args.id !== undefined) {
     throw new Error("Only comment accepts a single draft ID. Reviews and handoffs include every note.");
   }

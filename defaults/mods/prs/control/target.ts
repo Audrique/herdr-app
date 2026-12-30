@@ -5,6 +5,7 @@ import { sameVisit, visitFor } from "../checkout.js";
 import { github } from "../github/client.js";
 import { Review } from "../review/drafts.js";
 import { discoverCheckout } from "../shared/projects/checkout.js";
+import { isArray, isObject } from "../shared/json.js";
 
 export type Request = Awaited<ReturnType<typeof nextControlRequest>>;
 export type Args = NonNullable<Request["args"]>;
@@ -26,6 +27,29 @@ export function string(value: unknown, name: string) {
 
 export function revisions(pr: Detail) {
   return { number: pr.number, head: pr.headRefOid, base: pr.baseRefOid };
+}
+
+export function pins(args: Args) {
+  if (
+    [args.number, args.head, args.base, args.id].some((value) => value !== undefined) ||
+    !isArray(args.targets) ||
+    !args.targets.length ||
+    args.targets.length > 100
+  ) {
+    throw new Error("Provide only targets, an ordered array of 1–100 pinned PRs.");
+  }
+  const seen = new Set<number>();
+  return args.targets.map((entry) => {
+    if (!isObject(entry) || Object.keys(entry).some((key) => !["number", "head", "base"].includes(key))) {
+      throw new Error("Expected number, head and base for every target.");
+    }
+    const number = positive(entry.number, "PR number");
+    if (seen.has(number)) {
+      throw new Error("Select distinct PRs.");
+    }
+    seen.add(number);
+    return { number, head: string(entry.head, "head commit"), base: string(entry.base, "base commit") };
+  });
 }
 
 export function verifyRevision(args: Args, pr: Detail, required = false) {
