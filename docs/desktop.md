@@ -725,6 +725,23 @@ Replies from the utility have `version` 1 and an `ok` flag. Errors return
 a nonzero exit code and an `error` message. Remote sessions are unsupported.
 Offline reads fail explicitly. Missing checks or rules are unknown.
 
+#### Show a PR or file
+
+`prs.open` explicitly shows a local session and its PR utility. Omit
+`view` for Overview. Pass `changes` to see files or `file` and an exact
+path to open a patch. An optional page limits the file search.
+
+```sh
+herdr-app do prs.open --space "$space" --pane "$pane" --repo "$repo" --number 42 --view changes
+herdr-app do prs.open --space "$space" --pane "$pane" --repo "$repo" --number 42 --view file --path search.ts --head "$head" --base "$base"
+```
+
+Supply both revisions to reject an outdated comparison. Missing files and
+stale revisions fail before switching sessions. Repeating the same request
+returns `changed: false` and keeps the reading position. Finish an edit,
+selection or confirmation before opening another view. This command never
+posts a comment or changes a PR on GitHub.
+
 #### List and refresh
 
 Moving between panes in one session keeps the current checkout, scroll

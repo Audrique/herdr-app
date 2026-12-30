@@ -81,7 +81,10 @@ export function view(host: object = {}) {
     },
     ...host,
   };
-  type Panel = Omit<PullRequests, "changes"> & { changes: Windowless<PullRequests["changes"], TestHost> };
+  type Panel = Omit<PullRequests, "changes" | "requests"> & {
+    changes: Windowless<PullRequests["changes"], TestHost>;
+    requests: Windowless<PullRequests["requests"], TestHost>;
+  };
   const panel = mountInstalled<Panel, TestHost>("mods/prs/main.js", bindings, {
     methods: ["syncVisit", "reset", "navigate", "pick"],
   });

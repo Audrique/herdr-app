@@ -1,6 +1,7 @@
 import type { AsyncContext } from "gpui-kit";
 import { answerControlRequest, nextControlRequest } from "herdr";
-import type { PullRequests } from "./read.js";
+import type { ShowPanel } from "./show.js";
+import { open } from "./show.js";
 import { inspect, list, status } from "./read.js";
 import type { Request } from "./target.js";
 import { target } from "./target.js";
@@ -8,18 +9,18 @@ import { target } from "./target.js";
 // This is the only socket receiver. It also runs while the panel is
 // closed. Discovery must never show the panel or change its selection.
 export class Requests {
-  private readonly panel: PullRequests;
+  private readonly panel: ShowPanel;
 
-  constructor(panel: PullRequests) {
+  constructor(panel: ShowPanel) {
     this.panel = panel;
   }
 
   listen(cx: AsyncContext) {
-    cx.spawn(async () => {
+    cx.spawn(async (task) => {
       for (;;) {
         const request = await nextControlRequest();
         try {
-          const result = await this.execute(request);
+          const result = await this.execute(request, task);
           answerControlRequest(request.id, { version: 1, ok: true, ...result });
         } catch (error) {
           answerControlRequest(request.id, {
@@ -32,7 +33,7 @@ export class Requests {
     });
   }
 
-  async execute({ name, args: input, deadline }: Request) {
+  async execute({ name, args: input, deadline }: Request, cx: AsyncContext) {
     if (name === "prs.status") {
       return status(this.panel);
     }
@@ -45,6 +46,9 @@ export class Requests {
         break;
       case "prs.inspect":
         result = await inspect(checkout, args);
+        break;
+      case "prs.open":
+        result = await open(this.panel, checkout, args, cx);
         break;
       default:
         throw new Error("Unsupported PR request.");

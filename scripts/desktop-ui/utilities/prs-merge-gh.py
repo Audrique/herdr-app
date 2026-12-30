@@ -118,6 +118,8 @@ if path == "graphql":
     if "query HerdrPull(" in query:
         pr = card(int(fields["number"]) - 200)
         pr["id"] = f"pr-{pr['number']}"
+        if "timelineItems(" in query:
+            pr["timelineItems"] = dict(nodes=[], pageInfo=dict(hasPreviousPage=False, startCursor=None))
         if "viewerMergeHeadlineText" in query:
             pr.update(mergeTitle="Merge search", mergeBody="", squashTitle=pr["title"], squashBody="")
         checks = dict(state="SUCCESS", contexts=dict(nodes=[], totalCount=0))
@@ -130,6 +132,8 @@ if path == f"repos/{repo}":
         id=42, full_name=repo, default_branch="main", archived=False, permissions=dict(push=True),
         allow_merge_commit=True, allow_squash_merge=True, allow_rebase_merge=True,
     ))
+if re.fullmatch(r"repos/example/project/pulls/2\d\d/comments\?per_page=100&sort=created&direction=desc", path):
+    send([])
 if re.fullmatch(r"repos/example/project/pulls/2\d\d/files\?per_page=100&page=1", path):
     send([dict(filename=name, status="modified", additions=1, deletions=0,
                patch="@@ -1 +1,2 @@\n first\n+second")

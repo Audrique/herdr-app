@@ -27,7 +27,7 @@ interface ChangeHost {
   loadReview(page: PageOf<"files">, cx: Context, read: (api: PageReads, task: AsyncContext) => PageUpdate): void;
 }
 
-function changesPage(pr: Detail, n: number, parent: Page, overview: Page): PageOf<"files"> {
+export function changesPage(pr: Detail, n: number, parent: Page, overview: Page): PageOf<"files"> {
   return preparePage({
     kind: "files",
     files: [],

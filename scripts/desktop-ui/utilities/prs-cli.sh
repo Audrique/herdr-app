@@ -5,7 +5,7 @@ test_prs_cli() {
   space=$(app status | jq -er .space)
   local -a scope=(--space "$space" --pane "$left" --repo "$repo")
   local -a revision=("${scope[@]}" --number 201 --head commit-1 --base commit-0)
-  app commands | jq -e 'map(.name) | contains(["prs.status","prs.list","prs.inspect"])' >/dev/null
+  app commands | jq -e 'map(.name) | contains(["prs.status","prs.list","prs.inspect","prs.open"])' >/dev/null
   action prs.status >"$evidence/closed.json"
   jq -e --arg left "$left" '.ok and .view == null and .selected.pane == $left' "$evidence/closed.json" >/dev/null
   [[ ! -s $HOME/requests ]]
@@ -34,5 +34,39 @@ test_prs_cli() {
   jq -e '.view.page == "list" and .view.pr.number == 201 and .view.pr.head == "commit-1"' "$evidence/selected.json" >/dev/null
   action prs.inspect "${revision[@]}" >/dev/null
   action prs.status | jq -e --slurpfile previous "$evidence/selected.json" '.view == $previous[0].view' >/dev/null
+  action space.new --name Other --folder "$folder" --argv "$(argv elsewhere 'Another session')" >/dev/null
+  await test -f "$HOME/elsewhere.input"
+  local other
+  other=$(app status | jq -er .focused_pane)
+  await whistle_pane "$other"
+  if action prs.open "${revision[@]}" --view file --path missing.ts >"$evidence/missing.json"; then
+    fail "Missing file accepted"
+  fi
+  jq -e '.error | contains("not found")' "$evidence/missing.json" >/dev/null
+  await whistle_pane "$other"
+  action prs.open "${revision[@]}" >"$evidence/opened.json"
+  jq -e '.changed and .view == "overview"' "$evidence/opened.json" >/dev/null
+  field prs
+  cli_page() {
+    action prs.status | jq -e --arg p "$1" --arg s "$space" '.selected.space == $s and .view.page == $p and .view.pr.number == 201' >/dev/null
+  }
+  await cli_page detail
+  shot cli-overview
+  action prs.open "${revision[@]}" --view changes >"$evidence/changes.json"
+  await cli_page files
+  shot cli-changes
+  action prs.open "${revision[@]}" --view file --path ranking.ts >"$evidence/file.json"
+  await cli_page diff
+  key shift+g
+  action prs.status >"$evidence/last-line.json"
+  jq -e '.view.file == "ranking.ts" and .view.line.line == 2' "$evidence/last-line.json" >/dev/null
+  shot cli-diff
+  action prs.open "${revision[@]}" --view file --path ranking.ts | jq -e '.changed == false' >/dev/null
+  action prs.status | jq -e --slurpfile previous "$evidence/last-line.json" '.view == $previous[0].view' >/dev/null
+  key Escape
+  await cli_page files
+  key Escape
+  await cli_page detail
+  [[ ! -s $HOME/elsewhere.input ]]
   [[ ! -s $HOME/writes && ! -s $HOME/unexpected && ! -s $HOME/left.input && ! -s $HOME/right.input ]]
 }

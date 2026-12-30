@@ -47,6 +47,22 @@ Read a PR by number in owner/repo, including revision, checks, merge readiness a
 | `base` | no |
 | `page` | no |
 
+## `prs.open`
+
+Show overview (default), changes or file by path in the requested session. Repeating the same view keeps its position. No GitHub writes.
+
+| Argument | Required |
+|---|---|
+| `space` | yes |
+| `pane` | no |
+| `repo` | yes |
+| `number` | yes |
+| `head` | no |
+| `base` | no |
+| `view` | no |
+| `path` | no |
+| `page` | no |
+
 ## `space.new`
 
 Make a space: its name (default: none, so it's called after where its first terminal is), the folder its terminals start in (default: the focused terminal's), its first tab's name (default: none, so it's called by its number), optionally an agent (argv) and its first message (task), and the machine it lives on (`hc machine ls`; default the focused space's machine for keys and clicks, this computer for scripts; empty string: this computer; its terminals start in that machine's home unless folder). It is shown at once; focus false keeps the shown space and tab (with no space shown, the new space is shown). A saved local project can pass its root as project, its checkout as folder and optional tabs: [{name?, panes: [argv, ...], split?: 'right' or 'down'}]. Each argv is literal; [] starts a shell.

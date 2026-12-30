@@ -63,7 +63,7 @@ function fixture() {
     },
   });
   const request = (name: string, args: Args = {}, deadline = Date.now() + 60_000) =>
-    panel.requests.execute({ id: "1", name, args, deadline });
+    panel.requests.execute({ id: "1", name, args, deadline }, { notify() {} });
   return { request, host, calls, panel, actions, localStorage };
 }
 

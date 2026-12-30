@@ -1,4 +1,5 @@
 import { withMergeState } from "../../github/client.js";
+import type { Detail } from "../../../../types/pulls.js";
 import type { PageReads } from "../../session/cache.js";
 import type { PullSession } from "../../session/pulls.js";
 import { rememberTop } from "../cursor.js";
@@ -12,22 +13,25 @@ export async function readPull(number: number, api: PageReads, session: PullSess
     return;
   }
   session.remember(pr);
+  const overview = await readOverview(pr, api);
+  if (!active()) {
+    return;
+  }
+  if (overview.pr !== pr) {
+    session.remember(overview.pr);
+    session.cache.remember(overview.pr);
+  }
+  return overview;
+}
+
+export async function readOverview(pr: Detail, api: PageReads) {
   // A token that cannot access checks can still read the discussion.
   const [activity, timeline, groups] = await Promise.all([
     api.activity(pr).catch(() => null),
     api.timeline(pr).catch(() => null),
     api.inline(pr).catch(() => null),
   ]);
-  if (!active()) {
-    return;
-  }
-  const checked = withMergeState(pr, activity);
-  if (checked !== pr) {
-    session.remember(checked);
-    session.cache.remember(checked);
-    return { pr: checked, activity, timeline, groups };
-  }
-  return { pr, activity, timeline, groups };
+  return { pr: withMergeState(pr, activity), activity, timeline, groups };
 }
 
 type DetailPage = PageOf<"detail">;

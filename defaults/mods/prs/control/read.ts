@@ -95,7 +95,7 @@ export function status(panel: PullRequests) {
         branch,
       })),
     })),
-    commands: ["prs.status", "prs.list", "prs.inspect"],
+    commands: ["prs.status", "prs.list", "prs.inspect", "prs.open"],
   };
 }
 
