@@ -867,8 +867,9 @@ The main ones:
   `prs.link` and `prs.unlink` take the same session, pane, repository and
   PR number. Unlinking preserves local notes. `prs.drafts` returns the
   Review tray, optionally filtered by `id`. `prs.draft` takes both commit
-  IDs, a body and optionally a changed path and line. Edit or discard
-  only by ID with the previous body. These operations stay local.
+  IDs, a body and optionally a changed path and line. To edit a note
+  with `prs.draft` or remove one with `prs.discard`, pass its `id` and
+  exact `previous` body. These operations stay local.
   For `prs.preview`, pass the same target, both revisions and `action`.
   Use `comment` with one draft ID, `review` for all notes or `handoff`
   for the idle neighboring agent. Only `prs.confirm` with the original
