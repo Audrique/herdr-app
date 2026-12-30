@@ -168,8 +168,10 @@ test("list confirmation keeps the suggested message collapsed until edited", asy
   pick("Squash and merge…");
   const page = visiblePage(panel, "confirm-action");
   expect(panel.rows(page).map((row) => row.title)).toEqual(["Edit commit message…", "Squash and merge"]);
-  panel.navigate("down", cx);
-  pick("Edit commit message…");
+  expect(page.at).toBe(1);
+  expect(page.control).toBeUndefined();
+  panel.navigate("up", cx);
+  panel.navigate("pick", cx);
   expect(panel.rows(page).map((row) => row.commitField)).toEqual(["title", "body", undefined]);
   expect(panel.commitTitle.value()).toBe(preview.squashTitle);
   panel.commitTitle.set_value("Updated title");

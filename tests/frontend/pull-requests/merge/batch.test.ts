@@ -82,7 +82,8 @@ test("PR range skips cards, confirms a method, merges serially and accepts only 
   pick("Squash and merge…");
   const confirm = visiblePage(panel, "batch");
   expect(confirm.title).toBe("Merge 2 PRs?");
-  expect(viewContext(confirm)).toMatchObject({ popup: true, row: "toolbar" });
+  expect(viewContext(confirm).popup).toBeTrue();
+  expect(confirm.control).toBeUndefined();
   expect(panel.rows(confirm).map((row) => row.title)).toEqual(["Squash and merge"]);
   key("last");
   expect(calls.every((args) => !args.includes("PUT"))).toBeTrue();
@@ -204,9 +205,8 @@ test("m on a single painted card or a one-card range uses the regular merge conf
     expect(currentPage(panel).at).toBe(0);
     expect(calls.some((args) => args.includes("PUT"))).toBeFalse();
     expect(currentPage(panel).title).toBe("Merge #10?");
-    expect(currentPage(panel).control).toBe("close");
-    key("down");
-    pick("Squash and merge");
+    expect(currentPage(panel).control).toBeUndefined();
+    key("pick");
     await done();
     expect(calls.at(-1)).toContain("sha=head-10");
     expect(currentPage(panel).title).toBe("Merged #10");
@@ -330,6 +330,10 @@ test("the popup close control and x dismiss the whole merge without a write", as
     await done();
     expect(viewContext(currentPage(panel)).popup).toBeTrue();
     pick("Squash and merge…");
+    if (action === "pick") {
+      key("up");
+      expect(currentPage(panel).control).toBe("close");
+    }
     key(action);
     expect(currentPage(panel)).toBe(list);
     key("close-popup");

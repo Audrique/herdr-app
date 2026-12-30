@@ -66,7 +66,8 @@ test("click and m show the same effect before and after choosing squash, without
     pick("Squash and merge…");
     const confirm = visiblePage(panel, "confirm-action");
     expect(panel.rows(confirm).at(-1)?.subtitle).toBe("2 PRs → 2 squashed commits on master");
-    expect(confirm.control).toBe("close");
+    expect(confirm.control).toBeUndefined();
+    expect(panel.rows(confirm)[confirm.at].primary).toBeTrue();
     expect(calls.some((args) => args.includes("PUT"))).toBeFalse();
     place(panel, { kind: "detail", pr: baseLayer });
     pick("Merge pull request…");

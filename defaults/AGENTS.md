@@ -399,8 +399,9 @@ On an open PR card, press `m` to review merge options in a popup.
 Use `v` then `j/k` or `G` to select several open PRs. Space skips or
 restores a card. Press `m` for the selection or `x` to review closing
 those PRs **on GitHub**. A merge always needs a separate confirmation.
-In the popup, `x` or **×** returns to the list. Confirmation starts on
-**×**. Use `G` then Enter to confirm. The same branch rules and warnings
+In the popup, `x` or **×** returns to the list. After choosing a merge
+method, review the outlined action and press Enter again to confirm.
+The same branch rules and warnings
 apply as in Conversation. Watch progress on the button. Expand **Pull requests**
 to see each result and select a number to open it on GitHub. A clock means
 queued or pending. A green check confirms success. Use **Refresh result**

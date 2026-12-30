@@ -350,8 +350,9 @@ those files or the generated guide. The app rewrites them on start.
   In the PR list `v` or Shift+V selects open cards. Extend with `j/k`, `gg`
   or `G`, Space to skip/restore. `m` reviews merging clean PRs in list order;
   `x` reviews closing them on GitHub. Both require confirmation, report
-  progress and stop on failure. Keep the panel open. Use Conversation for
-  GitHub stacks and queues.
+  progress and stop on failure. In the list popup, selecting a merge
+  method focuses the final action. Enter confirms it. Use x or × to
+  dismiss. Refresh result checks an uncertain outcome without resubmitting.
   Switching desktop workspaces preserves the popup. Returning never
   confirms an action. Review again if the session or checkout changed.
   Cards show merge status. Refresh if GitHub is still checking or reports

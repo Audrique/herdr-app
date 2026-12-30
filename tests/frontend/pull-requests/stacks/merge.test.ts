@@ -91,7 +91,9 @@ test("session and repository headings open the popup and submit a single merge t
     expect(currentPage(panel).title).toBe("Merge stack #42?");
     expect(previewCalls).toHaveLength(0);
     expect(panel.rows(currentPage(panel)).some((row) => row.commitField)).toBeFalse();
-    expect(viewContext(currentPage(panel))).toMatchObject({ popup: true, row: "toolbar" });
+    expect(viewContext(currentPage(panel)).popup).toBeTrue();
+    expect(currentPage(panel).control).toBeUndefined();
+    expect(panel.rows(currentPage(panel))[currentPage(panel).at].primary).toBeTrue();
     expect(calls.some((args) => args.includes("PUT"))).toBeFalse();
     panel.navigate("last", cx);
     pick(title.slice(0, -1));

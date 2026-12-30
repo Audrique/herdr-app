@@ -205,21 +205,54 @@ test("a native stack skips missing layers and the inert trunk even when only one
   expect(currentPage(panel).kind).toBe("stack");
 });
 
-test("immediate Enter on a list confirmation closes it with zero writes", async () => {
-  const { panel, calls, pick, done, cx } = actionPanel((args) => {
-    const layer = args[3].endsWith("/10") ? baseLayer : liveTip;
-    return { ...rest(layer), stack: layer.stack };
-  });
-  panel.session.pulls = [baseLayer, liveTip];
-  pick("Stack actions…");
-  await done();
-  pick("Squash and merge…");
-  const { press, paint } = keyboard(panel);
-  expect(paint()).toBe("close");
-  press("enter", cx);
-  await done();
-  expect(currentPage(panel).kind).toBe("list");
-  expect(calls.some((args) => args.includes("PUT"))).toBeFalse();
+test("the next Enter confirms the chosen method while x or moving to × sends nothing", async () => {
+  for (const action of ["enter", "x", "close"]) {
+    const { panel, calls, done, cx } = actionPanel((args) => {
+      if (args.includes("PUT")) {
+        expect(panel.rows(currentPage(panel))[0].title).toBe("Merging stack…");
+        return { status: "merged", details: {} };
+      }
+      const layer = args[3].endsWith("/10") ? baseLayer : liveTip;
+      return { ...rest(layer), stack: layer.stack };
+    });
+    panel.session.pulls = [baseLayer, liveTip];
+    const { press, paint } = keyboard(panel);
+    paint();
+    press("gg");
+    press("k");
+    press("m", cx);
+    await done();
+    expect(paint()).toBe("method:merge");
+    press("j");
+    expect(paint()).toBe("method:squash");
+    press("enter", cx);
+    expect(paint()).toBe("action:Squash and merge");
+    const writes = () => calls.filter((args) => args.includes("PUT"));
+    expect(writes()).toHaveLength(0);
+    if (action === "close") {
+      press("k");
+      expect(paint()).toBe("close");
+      press("enter", cx);
+    } else {
+      press(action, cx);
+    }
+    if (action !== "enter") {
+      await done();
+      expect(currentPage(panel).kind).toBe("list");
+      expect(writes()).toHaveLength(0);
+      continue;
+    }
+    const page = visiblePage(panel, "confirm-action");
+    expect(panel.rows(page)[0].title).toBe("Checking stack…");
+    expect(page.actionTitle).toBe("Stack #42 · 2 PRs → master");
+    press("enter", cx);
+    press("x", cx);
+    await done();
+    expect(panel.page).toBe(page);
+    expect(page.result?.status).toBe("merged");
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0]).toContain("merge_method=squash");
+  }
 });
 
 test("returning to a refreshed Conversation follows the same post and disables stale activations", async () => {

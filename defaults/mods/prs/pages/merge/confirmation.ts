@@ -27,6 +27,14 @@ export function mergeTitle(action: Extract<PullAction, { kind: "merge" }>) {
   return `${verb} ${label}?`;
 }
 
+export function progressTitle(layers: Array<Detail>) {
+  const { pulls, destination } = mergePreview(layers);
+  const target = layers.at(-1);
+  return target?.stack
+    ? `Stack #${target.stack.number} · ${pulls} → ${destination}`
+    : `#${target?.number} → ${destination}`;
+}
+
 export function resultTitle(layers: Array<Detail>, result: MergeResult) {
   if (result.status === "rebased") {
     return result.note;

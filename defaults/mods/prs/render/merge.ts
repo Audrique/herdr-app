@@ -3,29 +3,31 @@ import type { Page, PageOf } from "../pages/navigation.js";
 import { dialogHints, withDialogBar } from "../shared/input/dialog-keys.js";
 import { hints, shortcut } from "./controls.js";
 import type { Frame, PanelControls } from "./controls.js";
-import { renderList, renderListRow } from "./list.js";
+import { renderList, renderListRow, renderMeasuredList } from "./list.js";
 import { renderToolbar, sessionPath } from "./toolbar.js";
 import { v_flex } from "gpui-base";
 import { div } from "gpui-kit";
 
 export function renderMergePopup(panel: PanelControls, frame: Frame, page: Page, list: PageOf<"list">, t: Theme) {
   const { rows, previous, keys } = frame;
-  const active = panel.nav.inside && !panel.typing && !page.control ? page.at : -1;
+  const active = panel.nav.inside && !panel.typing && !page.control && !page.posting ? page.at : -1;
   const reveal = active >= 0 && (panel.reveal || previous !== page.at);
   // A large selection already uses the virtual list behind the dialog.
   // Use measured rows for long lists of warnings or results.
   const measured = (page.kind === "batch" || page.kind === "confirm-action") && rows.length >= 24 && !!list.cardSizes;
-  // Keep the scope visible while scrolling through methods on a short panel.
+  // Keep the scope or final status visible above the scrolling choices.
   const scope = rows[0]?.id === "merge-scope" ? rows[0].heading : undefined;
-  const pinned = scope ? 1 : 0;
-  if (rows.length && reveal && !measured) {
-    panel.popupScroll.scroll_to_item(Math.max(0, active - pinned));
+  const feedback = rows.length > 1 && rows[0].id === "merge-feedback";
+  const pinned = scope || feedback ? 1 : 0;
+  page.measuredFrom = measured ? pinned : undefined;
+  if (rows.length && reveal) {
+    (measured ? panel.scroll : panel.popupScroll).scroll_to_item(Math.max(0, active - pinned));
     panel.reveal = false;
   }
   const message = page.actionTitle ? "" : page.error || page.note || (page.loading ? "Checking…" : "");
   const preferred = rows.find((item) => item.preferred) ?? rows.find((item) => item.id?.startsWith("method:"));
   const body = measured
-    ? renderList(panel, page, rows, t, reveal)
+    ? renderMeasuredList(panel, page, rows, t, active, pinned)
     : v_flex()
         .id("pr-merge-options")
         .min_h(0)
@@ -50,6 +52,17 @@ export function renderMergePopup(panel: PanelControls, frame: Frame, page: Page,
   const content = v_flex()
     .min_h(0)
     .child(renderToolbar(panel, frame, t, true))
+    .when(feedback, (el) =>
+      el.child(
+        v_flex()
+          .id("pr-merge-outcome")
+          .max_h(panel.short ? 88 : 144)
+          .overflow_y_scroll()
+          .pt(7)
+          .px(7)
+          .child(renderListRow(panel, page, rows[0], 0, t, active === 0)),
+      ),
+    )
     .when(!!scope, (el) =>
       el.child(
         div()
