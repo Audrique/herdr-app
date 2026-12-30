@@ -79,7 +79,7 @@ export function renderToolbar(
           t,
         )
           .text_color(t.accent)
-          .tooltip(tooltip("Review order", keys?.activateLast)),
+          .tooltip(tooltip("Review order", keys?.stackAction)),
       ),
     )
     .when(!!pr, (el) =>
@@ -104,7 +104,7 @@ export function renderToolbar(
           .text_size(11)
           .text_color(t.muted)
           .child("Recent")
-          .tooltip(tooltip("Loaded within 30 seconds", shortcut(keys?.activateLast, "to refresh"))),
+          .tooltip(tooltip("Loaded within 30 seconds", shortcut(keys?.refresh, "to refresh"))),
       ),
     )
     .when(refresh, (el) =>
@@ -118,7 +118,7 @@ export function renderToolbar(
             .cursor_pointer()
             .text_color(t.muted)
             .hover((el) => el.bg(t.hover).text_color(t.foreground))
-            .tooltip(tooltip("Refresh", keys?.activateLast))
+            .tooltip(tooltip("Refresh", keys?.refresh))
             .on_click((_e, cx) => page && panel.pick(page, "refresh", cx))
             .child(svg("mods/workspace-chrome/refresh.svg").size(15)),
           onRefresh,

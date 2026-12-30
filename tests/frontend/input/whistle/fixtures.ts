@@ -154,7 +154,7 @@ export const tabs = { spaces: [{ id: "s", tabs: [{ id: "a" }, { id: "b" }, { id:
 
 export const inSpaces = { ...start(), mode: "whistle", field: "spaces" } satisfies Model;
 
-export const review = ["V", "C", "c", "[", "]", "{", "}", "f", "m", "r", "backspace"];
+export const review = ["V", "C", "c", "[", "]", "{", "}", "f", "m", "r", "R", "backspace"];
 
 export function utility(child: string) {
   const layout = structuredClone(world.layout);

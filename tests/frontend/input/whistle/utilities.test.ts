@@ -36,6 +36,7 @@ test("navigation enters only the visible utility and leaves the terminal behind 
             "browse-files",
             "merge-options",
             "review",
+            "refresh",
             "back",
           ].map((key) => `prs.keynav-${key}`)
         : [],

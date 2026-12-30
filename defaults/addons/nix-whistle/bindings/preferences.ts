@@ -85,6 +85,7 @@ export const defaults = {
     "browse-files": ["f"],
     "merge-options": ["m"],
     review: ["r"],
+    refresh: ["R"],
     back: ["backspace"],
   },
 };

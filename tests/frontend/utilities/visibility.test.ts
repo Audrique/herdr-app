@@ -700,7 +700,28 @@ test("PR hints follow the current page, file browser and selected diff row", () 
   expect(prLabel("diff", { row: "thread" })).toContain("Enter thread");
   expect(prLabel("diff", { row: "back" })).toContain("Enter back");
   expect(prLabel("diff", { row: "heading" })).not.toContain("select");
-  expect(prLabel("stack", { action: "extend" })).toContain("G Enter add to stack");
+  expect(prLabel("stack", { action: "extend" })).toContain("G j Enter add to stack");
+  expect(
+    prLabel(
+      "stack",
+      { action: "extend" },
+      {
+        configFiles: {
+          defaults: mappings,
+          bindings: '{"movement":{"down":["z"],"pick":["w"]},"normal":{"last":["L"]}}',
+        },
+      },
+    ),
+  ).toContain("L z w add to stack");
+  expect(
+    prLabel(
+      "stack",
+      { action: "extend" },
+      {
+        configFiles: { defaults: mappings, user: '{"map":{"G":null}}' },
+      },
+    ),
+  ).not.toContain("add to stack");
   expect(prLabel("confirm-action")).toContain("Esc cancel");
   expect(prLabel("confirm-action", { row: "commit" })).toContain("i edit");
 });

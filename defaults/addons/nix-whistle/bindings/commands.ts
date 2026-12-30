@@ -56,6 +56,8 @@ const grammar = [
   flag("shortcuts"),
   flag("first"),
   flag("last"),
+  flag("row-start"),
+  flag("row-end"),
   json("resize", (px): px is number => typeof px === "number" && Number.isFinite(px) && px > 0),
   flag("on", ANY_TIME),
   flag("off", ANY_TIME),

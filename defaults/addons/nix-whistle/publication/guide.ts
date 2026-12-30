@@ -67,7 +67,7 @@ function guide(
       }
     };
   };
-  const { declared, own, action, pr } = shortcuts(config, field, world);
+  const { declared, own, action, pr, bound } = shortcuts(config, field, world);
   const vertical = own("down", "up");
   const horizontal = own("left", "right");
   const cancel = own("cancel");
@@ -121,23 +121,27 @@ function guide(
   movement(cancel, "Cancel a sequence or go back inside a utility");
   const focus = group("Jump to a view");
   const edges = group("List navigation");
-  const last: Array<string> = [];
   const kind = model.visual?.kind ?? "session";
   const sessions = group(`${visualBlocks[kind].label} · Visual Line`, selecting);
   sessions(own(...Object.keys(visualBlocks[kind].motion)), "Extend or shrink the selection");
   // The shipped defaults for g and G differ between a terminal and a list.
   // Read the same composed maps that are used for routing in both places.
+  const contentEdges: Array<string> = [];
+  const rowEdges: Array<string> = [];
   const navigation = (map: Bindings, prefix: Array<string> = []) => {
     for (const [k, item] of Object.entries(map)) {
       const path = [...prefix, keyLabel(k)];
       if (isGroup(item)) {
         navigation(item.map, path);
+      } else if (item.source === DEFAULTS && (item.run === "whistle.row-start" || item.run === "whistle.row-end")) {
+        rowEdges.push(path.join(" "));
+        edges(path.join(" "), item.label);
       } else if (item.source === DEFAULTS && (item.run === "whistle.first" || item.run === "whistle.last")) {
         const horizontal =
           !prefix.length &&
           (list.bindings.normal["row-start"].includes(k) || list.bindings.normal["row-end"].includes(k));
-        if (!horizontal && item.run === "whistle.last") {
-          last.push(path.join(" "));
+        if (!horizontal) {
+          contentEdges.push(path.join(" "));
         }
         edges(path.join(" "), item.label + (horizontal ? " in a horizontal row" : " in a list"));
         if (!horizontal || visualBlocks[kind].move !== "vertical") {
@@ -146,8 +150,7 @@ function guide(
       }
     }
   };
-  navigation(list.map);
-  const activateLast = last.length && pick ? `${last.join(" / ")} ${pick}` : "";
+  navigation(inPR ? config.map : list.map);
   sessions(action("skip"), `Skip or restore the current ${kind}`);
   if (!model.visual || selectedRows(model.visual).length) {
     sessions(action("close"), `Review and close selected ${kind}s`);
@@ -159,8 +162,10 @@ function guide(
     ...reviewHelp(
       inPR ? (view ?? { page: "list", lines: 0 }) : undefined,
       {
-        ...reviewKeys(pr),
-        activateLast,
+        ...reviewKeys(pr, config, bound),
+        regions: action("fold", "expand"),
+        contentEdges: contentEdges.join(" / "),
+        rowEdges: rowEdges.join(" / "),
         pick,
         cancel,
         type: own("type"),
@@ -315,7 +320,10 @@ function guide(
         continue;
       }
       const shortcut = path.join(" ");
-      if (binding.source === DEFAULTS && ["whistle.first", "whistle.last"].includes(binding.run)) {
+      if (
+        binding.source === DEFAULTS &&
+        ["whistle.first", "whistle.last", "whistle.row-start", "whistle.row-end"].includes(binding.run)
+      ) {
         continue;
       }
       if (prefix.length) {

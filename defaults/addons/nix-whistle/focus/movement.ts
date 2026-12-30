@@ -1,3 +1,4 @@
+import { lineTarget } from "../shared/input/focus.js";
 import type { Effect, Step, Field, Model, World } from "../model.js";
 import { fieldAt, terminal, neighbour, TERMINAL, STOCK, KEYNAV, PANEL } from "./fields.js";
 import { blockFor, recipe, STOCK_FIELDS } from "../modes/blocks.js";
@@ -97,13 +98,19 @@ function enterPane(model: Model, world: World, pane: string | null | undefined =
 }
 
 export function jumpToEdge(model: Model, world: World, edge: string): Step {
+  if (edge === "row-start" || edge === "row-end") {
+    const field = fieldAt(world.layout, model.field, model.recent, world.shared);
+    return !model.visual && field?.kind === KEYNAV && blockFor(managedTarget(field, world))?.move === "grid"
+      ? toField(model, world, field, edge)
+      : held(model, world, []);
+  }
   if (model.visual) {
     return extendSelection(model, model.visual, edge === "first" ? 0 : model.visual.rows.length - 1);
   }
   const field = fieldAt(world.layout, model.field, model.recent, world.shared);
   const target = managedTarget(field, world);
   if (target?.items && field) {
-    return selectListItem(model, world, field.block, target.items.at(edge === "first" ? 0 : -1));
+    return selectListItem(model, world, field.block, lineTarget(target.items, target.index ?? -1, edge));
   }
   if (field?.kind === KEYNAV && blockFor(target)?.move) {
     return toField(model, world, field, edge);
