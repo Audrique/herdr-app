@@ -1,6 +1,6 @@
 import { mergeOutcome, validReceipt } from "./receipts.js";
 import { mergeReport, stackOrder } from "./responses.js";
-import type { Detail, MergeMessage, MergePolicy, Stack } from "../../../types/pulls.js";
+import type { Activity, Detail, MergeMessage, MergePolicy, Stack } from "../../../types/pulls.js";
 import type { github } from "./client.js";
 import { mergeStatus, withMergeState } from "./client.js";
 
@@ -365,6 +365,10 @@ export async function selectionStatus(client: Pick<Client, "pull" | "activity">,
   const live = await client.pull(selected.number);
   checkPull(selected, live);
   const activity = await client.activity(live).catch(() => null);
+  return previewStatus(live, activity);
+}
+
+export function previewStatus(live: Detail, activity: Activity | null) {
   const pr = withMergeState(live, activity);
   const status = mergeStatus(pr, activity);
   if (status.methods === "none") {

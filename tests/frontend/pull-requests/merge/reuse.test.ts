@@ -16,7 +16,7 @@ function stack(size = 28) {
     stack: { number: 2, position: i + 1, size, base: { ref: "master" } },
   }));
   const counts = { details: 0, checks: 0, policy: 0, rules: 0, writes: 0, peak: 0 };
-  const host = { viewer: "user-1", repository: "repo-1", changed: 0 };
+  const host = { viewer: "user-1", repository: "repo-1", changed: 0, grouped: false, missing: 0, reads: 0 };
   let running = 0;
   const first = Promise.withResolvers<void>();
   const gate = Promise.withResolvers<void>();
@@ -34,6 +34,30 @@ function stack(size = 28) {
         return result(repository);
       }
       if (args[3] === "graphql") {
+        if (args[5].includes("HerdrStackPreview(")) {
+          if (!host.grouped) {
+            return { code: 1, stderr: "Field 'stackEntry' doesn't exist on type 'PullRequest'", stdout: "" };
+          }
+          host.reads++;
+          const projects = Object.fromEntries(
+            [...args[5].matchAll(/p(\d+): pullRequest\(number: (\d+)\)/g)].reverse().map(([, alias, n]) => {
+              const pr = members[Number(n) - 1];
+              const entry = { position: pr.stack.position, stack: { number: 2, size, baseRefName: "master" } };
+              const value = {
+                ...pr,
+                stackEntry: entry,
+                headRefOid: pr.number === host.changed ? "other" : pr.headRefOid,
+              };
+              return ["p" + alias, pr.number === host.missing ? null : value];
+            }),
+          );
+          return result({
+            data: {
+              viewer: { id: host.viewer },
+              repository: { id: host.repository, nameWithOwner: repo, ...projects },
+            },
+          });
+        }
         if (args[5].includes("mergeQueue(branch:")) {
           counts.rules++;
           const response = queueResponse(false, host.viewer);
@@ -75,21 +99,22 @@ function stack(size = 28) {
   return { host, panel, list, cx, done, open, close, first, gate, counts };
 }
 
-test("a large stack reuses previews, rechecks rules, and reads all revisions again before writing", async () => {
-  const { panel, cx, done, open, close, first, gate, counts, host } = stack();
+test("a large stack reuses grouped previews, rechecks rules, and reads all revisions again before writing", async () => {
+  const { panel, cx, done, open, close, gate, counts, host } = stack();
+  host.grouped = true;
   open();
-  await first.promise;
-  expect(counts.details).toBe(4);
   gate.resolve();
   await done();
   const menu = visiblePage(panel, "merge");
   expect(menu.error).toBeFalsy();
   expect(menu.layers.map((pr) => pr.number)).toEqual(Array.from({ length: 28 }, (_, i) => i + 1));
-  expect(counts).toEqual({ details: 28, checks: 28, policy: 1, rules: 1, writes: 0, peak: 4 });
+  expect(host.reads).toBe(2);
+  expect(counts).toEqual({ details: 0, checks: 0, policy: 1, rules: 1, writes: 0, peak: 0 });
   close();
   open();
   await done();
-  expect(counts).toEqual({ details: 28, checks: 28, policy: 2, rules: 2, writes: 0, peak: 4 });
+  expect(host.reads).toBe(2);
+  expect(counts).toEqual({ details: 0, checks: 0, policy: 2, rules: 2, writes: 0, peak: 0 });
   const warm = visiblePage(panel, "merge");
   const rows = panel.rows(warm);
   warm.at = warm.selection.reconcile(
@@ -101,7 +126,20 @@ test("a large stack reuses previews, rechecks rules, and reads all revisions aga
   panel.navigate("pick", cx);
   await done();
   expect(currentPage(panel).error).toContain("#28");
-  expect(counts).toEqual({ details: 56, checks: 28, policy: 3, rules: 3, writes: 0, peak: 4 });
+  expect(counts).toEqual({ details: 28, checks: 0, policy: 3, rules: 3, writes: 0, peak: 1 });
+});
+
+test("a missing or stale layer and a different viewer stop the grouped read without fallback", async () => {
+  for (const change of [{ missing: 4 }, { changed: 2 }, { viewer: "other" }]) {
+    const { panel, done, open, host, counts, gate } = stack(5);
+    Object.assign(host, change, { grouped: true });
+    gate.resolve();
+    open();
+    await done();
+    expect(currentPage(panel).error).toBeTruthy();
+    expect(host.reads).toBe(1);
+    expect(counts).toEqual({ details: 0, checks: 0, policy: 0, rules: 0, writes: 0, peak: 0 });
+  }
 });
 
 test("dismissing a slow preview cancels later groups of requests", async () => {

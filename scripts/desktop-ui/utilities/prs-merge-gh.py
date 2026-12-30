@@ -96,6 +96,11 @@ if path == "graphql":
         graphql(nameWithOwner=repo, **values)
     if "HerdrReadScope(" in query:
         graphql(id="repo-1", nameWithOwner=repo)
+    if "HerdrStackPreview(" in query:
+        numbers = re.findall(r"p(\d+): pullRequest\(number: \1\)", query)
+        assert 1 <= len(numbers) <= 25
+        layers = {"p" + n: card(int(n) - 200) for n in numbers}
+        graphql(id="repo-1", nameWithOwner=repo, **layers)
     if "pullRequests(states:" in query:
         record("lists", size)
         page = dict(hasNextPage=False, endCursor=None)

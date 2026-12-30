@@ -130,6 +130,7 @@ export class ReviewCache {
   // even when a layer has unusually large body or check data.
   private details = new Entries<Snapshot>(20_000, 512_000, 100);
   private checks = new Entries<Activity>(20_000, 512_000, 100);
+  private stacks = new Entries<Awaited<ReturnType<Client["stackPreview"]>>>(20_000, 512_000);
   private posts = new Entries<Timeline>(20_000, 1_000_000);
   private threads = new Entries<Array<Array<Comment>>>(20_000, 1_000_000);
   private patches = new Entries<Array<FileChange>>(300_000, 3_000_000);
@@ -139,6 +140,7 @@ export class ReviewCache {
   reset() {
     this.details.clear();
     this.checks.clear();
+    this.stacks.clear();
     this.posts.clear();
     this.threads.clear();
   }
@@ -149,6 +151,13 @@ export class ReviewCache {
   reconcile(cards: ReadonlyArray<Detail>) {
     const available = new Map(cards.map((pr) => [pr.number, snapshot(pr)]));
     this.details.retain((pr) => !!pr.updatedAt && available.get(pr.number) === snapshot(pr));
+    this.stacks.retain((layers) =>
+      layers.every(({ live }) => !!live.updatedAt && available.get(live.number) === snapshot(live)),
+    );
+  }
+
+  preview(api: Pick<Client, "stackPreview">, layers: Array<Detail>, scope: ReadScope, active: Current) {
+    return this.stacks.read(JSON.stringify(layers.map(snapshot)), active, () => api.stackPreview(layers, scope));
   }
 
   remember(pr: Snapshot) {
