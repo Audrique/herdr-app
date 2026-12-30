@@ -253,7 +253,7 @@ test("the rebase disclosure links each PR and distinguishes unchanged branches f
   page.title = "Rebase failed";
   page.error = "#11 · Conflict in src/main.rs";
   const rows = panel.rows(page);
-  expect(rows[0].subtitle).toBe(page.error);
+  expect(rows[0].subtitle).toBeUndefined();
   expect(rows[2].status).toBe("Skipped");
   expect(rows[3]).toMatchObject({ status: "Failed", subtitle: "Conflict in src/main.rs" });
 });

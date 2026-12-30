@@ -53,7 +53,7 @@ export function feedbackRows(panel: RowActions, page: Popup): Array<PullRow> {
       id: "merge-feedback",
       title: page.title,
       status: error ? "Failed" : waiting ? "Pending" : "Passed",
-      subtitle: error,
+      subtitle: page.expanded && pulls.some((pr) => error?.startsWith(`#${pr.number} · `)) ? undefined : error,
     },
   ];
   if (pulls.length < 2) {

@@ -353,6 +353,7 @@ test("a partial merge shows the failed PR and reason separately from skipped PRs
   expect(result.at).toBe(1);
   expect(panel.rows(result)[0].subtitle).toBe("#11 · Approval required");
   pick("Pull requests");
+  expect(panel.rows(result)[0].subtitle).toBeUndefined();
   expect(
     panel
       .rows(result)
