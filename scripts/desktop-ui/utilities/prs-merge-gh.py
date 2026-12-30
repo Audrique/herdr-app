@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""GitHub CLI double for the isolated PR confirmation suite."""
+import json
+from pathlib import Path
+import re
+import sys
+import time
+
+home = Path.home()
+repo = "example/project"
+uuid = "630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42"
+size = int((home / "stack-size").read_text())
+case = (home / "case").read_text().strip()
+args = sys.argv[1:]
+assert args[:3] == ["api", "--hostname", "github.com"]
+path = args[3]
+fields = dict(arg.split("=", 1) for arg in args[4:] if "=" in arg)
+query = fields.get("query", "")
+
+
+def record(log, value):
+    with (home / log).open("a") as out:
+        print(value, file=out)
+
+
+def send(body, status=None):
+    if status:
+        print(f"HTTP/2.0 {status} Response\nContent-Type: application/json\r\n\r")
+    print(json.dumps(body))
+    sys.exit(1 if status and status >= 400 else 0)
+
+
+def graphql(**data):
+    send({"data": {"viewer": {"id": "user-1"}, "repository": data}})
+
+
+def gate(stage):
+    if case == "keyboard" and (home / "confirmed").exists():
+        (home / stage).touch()
+        until = time.monotonic() + 22
+        while not (home / f"release-{stage}").exists():
+            if time.monotonic() > until:
+                sys.exit(98)
+            time.sleep(0.05)
+
+
+def card(i):
+    number = 200 + i
+    entry = dict(position=i, stack=dict(number=20, size=size, baseRefName="main"))
+    return dict(
+        number=number, title=f"Search rollout, part {i}",
+        url=f"https://github.com/{repo}/pull/{number}",
+        author=dict(login="maya"), headRepository=dict(nameWithOwner=repo),
+        state="OPEN", isDraft=False, changedFiles=2, additions=16, deletions=3,
+        headRefName="review" if i == size else f"layer-{i}",
+        baseRefName="main" if i == 1 else f"layer-{i - 1}",
+        headRefOid=f"commit-{i}", baseRefOid=f"commit-{i - 1}",
+        mergeable="MERGEABLE", mergeStateStatus="CLEAN", updatedAt="2026-09-11T12:00:00Z",
+        stackEntry=entry if size > 1 else None,
+    )
+
+
+record("requests", f"{case} {path}")
+if "--method" in args:
+    record("writes", case)
+    assert case in {"keyboard", "rejection", "interrupted", "lost", "queue"}
+    assert path == f"repos/{repo}/pulls/224/merge-async"
+    assert "--include" in args and "PUT" in args and "sha=commit-24" in args
+    if case == "queue":
+        assert fields["merge_action"] == "merge_queue" and "merge_method" not in fields
+        send(dict(status="enqueued"), 200)
+    assert fields["merge_action"] == "direct_merge" and fields["merge_method"] == "squash"
+    if case == "rejection":
+        send(dict(message="Required review missing"), 422)
+    if case == "lost":
+        sys.exit(1)
+    gate("merging")
+    send(dict(status="pending", details=dict(uuid=uuid, expected_head_sha="commit-24")), 202)
+
+if path.endswith(f"merge-async/{uuid}"):
+    record("polls", case)
+    if case == "interrupted" and not (home / "resolve-interrupted").exists():
+        sys.exit(1)
+    send(dict(status="merged", details=dict(sha="landed")))
+
+if path == "graphql":
+    if "HerdrMergeResult(" in query:
+        record("observations", case)
+        merged = (home / f"resolve-{case}").exists()
+        values = {}
+        for i in range(1, size + 1):
+            pr = card(i)
+            done = merged or (case == "queue" and i == 1)
+            pr.update(state="MERGED" if done else "OPEN", isInMergeQueue=case == "queue" and not done)
+            values[f"p{pr['number']}"] = pr
+        graphql(nameWithOwner=repo, **values)
+    if "pullRequests(states:" in query:
+        record("lists", size)
+        page = dict(hasNextPage=False, endCursor=None)
+        graphql(pullRequests=dict(nodes=[card(i) for i in range(size, 0, -1)], pageInfo=page))
+    if "mergeQueue(branch:" in query:
+        assert fields["branch"] == "main" and fields["ref"] == "refs/heads/main"
+        graphql(
+            nameWithOwner=repo, viewerDefaultMergeMethod="SQUASH",
+            mergeQueue=dict(id="queue") if case == "queue" else None,
+            mergeCommitAllowed=True, squashMergeAllowed=True, rebaseMergeAllowed=True,
+            ref=dict(refUpdateRule=None, rules=dict(nodes=[], pageInfo=dict(hasNextPage=False))),
+        )
+    if "query HerdrPull(" in query:
+        pr = card(int(fields["number"]) - 200)
+        pr["id"] = f"pr-{pr['number']}"
+        if "viewerMergeHeadlineText" in query:
+            pr.update(mergeTitle="Merge search", mergeBody="", squashTitle=pr["title"], squashBody="")
+        checks = dict(state="SUCCESS", contexts=dict(nodes=[], totalCount=0))
+        commit = dict(oid=pr["headRefOid"], statusCheckRollup=checks)
+        pr.update(reviewDecision="APPROVED", commits=dict(nodes=[dict(commit=commit)]))
+        graphql(pullRequest=pr)
+if path == f"repos/{repo}":
+    gate("checking")
+    send(dict(
+        id=42, full_name=repo, default_branch="main", archived=False, permissions=dict(push=True),
+        allow_merge_commit=True, allow_squash_merge=True, allow_rebase_merge=True,
+    ))
+if match := re.fullmatch(r"repos/example/project/pulls/(2\d\d)", path):
+    i = int(match[1]) - 200
+    pr = card(i)
+    if case == "stale" and (home / "confirm-stale").exists():
+        pr["headRefOid"] = "changed"
+    send(dict(
+        number=pr["number"], html_url=pr["url"], title=pr["title"], body="Search results",
+        user=pr["author"], draft=False, merged=False, state="open", mergeable=True,
+        mergeable_state="clean", changed_files=2, additions=16, deletions=3, updated_at=pr["updatedAt"],
+        head=dict(repo=dict(full_name=repo), ref=pr["headRefName"], sha=pr["headRefOid"]),
+        base=dict(ref=pr["baseRefName"], sha=pr["baseRefOid"]),
+        stack=dict(position=i, number=20, size=size, base=dict(ref="main")) if size > 1 else None,
+    ))
+record("unexpected", json.dumps(args))
+sys.exit(98)

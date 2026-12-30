@@ -9,6 +9,7 @@ source scripts/desktop-ui/input/dialogs.sh
 source scripts/desktop-ui/input/keyboard.sh
 source scripts/desktop-ui/utilities/focus.sh
 source scripts/desktop-ui/utilities/prs.sh
+source scripts/desktop-ui/utilities/prs-merge.sh
 source scripts/desktop-ui/utilities/automations.sh
 source scripts/desktop-ui/utilities/artifacts.sh
 source scripts/desktop-ui/browser/launcher.sh
@@ -258,7 +259,7 @@ case $suite in
   session-setup) test_session_setup ;;
   input-safety) test_input_safety ;;
   utilities) test_utilities ;;
-  prs) test_prs ;;
+  prs|prs-merge) test_prs ;;
   automations) test_automations ;;
   artifacts) test_artifacts ;;
   browser-launcher) test_browser_launcher ;;

@@ -181,6 +181,7 @@ just test-ui --fullscreen                 # Whistle pane and utility focus, geom
 just test-ui --automations                 # fixture agent, fake gh, restart and catch-up
 just test-ui --artifacts                   # per-task and global Briefs with keyboard and pointer input
 just test-ui --prs                        # private Git checkout and fake gh; no network
+just test-ui --prs-merge                  # 24-layer stack, delayed replies and interrupted requests
 just test-ui --dialogs --keep-shots       # retain evidence even on success
 just test-ui --input-safety --space-forms --popup-fixes  # drafts, small screens and menus
 just test-ui --session-setup --spaces    # setup failures, retry and real worktree startup
