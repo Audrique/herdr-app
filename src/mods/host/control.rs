@@ -1,6 +1,6 @@
 //! A control-socket request has exactly one recipient and one reply.
 //! It cannot arrive through a key binding, a mod's run(), or a broadcast.
-use crate::mods::{from_host, to_host};
+use crate::mods::{ControlReply, from_host, to_host};
 use herdr_shell::{HostError, HostModule, HostValue};
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -22,7 +22,15 @@ pub(super) struct Control(Rc<RefCell<State>>);
 impl Control {
     // Don't queue behind a long-running operation. In particular a write
     // must not start minutes after the requesting CLI has timed out.
-    pub(super) fn submit(&self, name: &str, args: Value, reply: Sender<Value>) {
+    pub(super) fn submit(&self, name: &str, args: Value, reply: ControlReply) {
+        let ControlReply {
+            channel: reply,
+            deadline,
+        } = reply;
+        if deadline <= SystemTime::now() {
+            let _ = reply.send(json!({"error":"PR request expired."}));
+            return;
+        }
         let mut state = self.0.borrow_mut();
         let State::Waiting(listener) = &*state else {
             let error = if matches!(*state, State::Busy(..)) {
@@ -36,7 +44,6 @@ impl Control {
         // A preview uses this host-assigned ID to correlate its later
         // confirmation. It must not be reused across Desktop restarts.
         let id = crate::model::fresh_id("pr", None);
-        let deadline = SystemTime::now() + crate::cli::control::PR_TIMEOUT;
         let deadline = deadline
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -104,19 +111,49 @@ pub(super) fn bind(module: HostModule, control: Option<Control>) -> HostModule {
 mod tests {
     use super::*;
     use std::sync::mpsc;
+    use std::time::Duration;
+
+    #[test]
+    fn expired_socket_requests_do_not_reach_the_mod() {
+        let control = Control::default();
+        let listener = control.listen().unwrap();
+        let (reply, result) = mpsc::channel();
+        control.submit(
+            "prs.list",
+            Value::Null,
+            ControlReply::new(reply, Duration::ZERO),
+        );
+        assert_eq!(result.try_recv().unwrap()["error"], "PR request expired.");
+        assert!(listener.is_empty());
+        let (reply, _result) = mpsc::channel();
+        control.submit(
+            "prs.list",
+            Value::Null,
+            ControlReply::new(reply, Duration::from_secs(30)),
+        );
+        assert!(listener.try_recv().is_ok());
+    }
 
     #[test]
     fn replies_are_bound_to_one_copy_and_one_invocation() {
         let control = Control::default();
         let listener = control.listen().unwrap();
         let (reply, result) = mpsc::channel();
-        control.submit("prs.list", json!({"space":"s"}), reply);
+        control.submit(
+            "prs.list",
+            json!({"space":"s"}),
+            ControlReply::new(reply, Duration::from_secs(30)),
+        );
         let request = from_host(&listener.try_recv().unwrap());
         let id = request["id"].as_str().unwrap();
         assert_eq!(request["args"]["space"], "s");
         assert!(request["deadline"].as_u64().unwrap() > 0);
         let (second, busy) = mpsc::channel();
-        control.submit("prs.list", Value::Null, second);
+        control.submit(
+            "prs.list",
+            Value::Null,
+            ControlReply::new(second, Duration::from_secs(30)),
+        );
         assert!(busy.try_recv().unwrap()["error"].is_string());
         assert!(control.listen().is_err());
         assert!(Control::default().answer(id, json!({})).is_err());

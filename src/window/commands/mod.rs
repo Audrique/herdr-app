@@ -99,7 +99,7 @@ impl AppWindow {
         name: &str,
         args: Value,
         person: bool,
-        reply: &mut Option<std::sync::mpsc::Sender<Value>>,
+        reply: &mut Option<crate::mods::ControlReply>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Value {
@@ -147,8 +147,8 @@ impl AppWindow {
             else {
                 return json!({"error":"The PR utility is unavailable in this layout."});
             };
-            if let Some(sender) = reply.take() {
-                copy.handle.request(name, args, sender);
+            if let Some(reply) = reply.take() {
+                copy.handle.request(name, args, reply);
             }
             return Value::Null;
         }
@@ -182,7 +182,13 @@ impl AppWindow {
         }
         match self.prepare_launch(name, &args, person, window) {
             Ok(Some(launch)) => {
-                self.start_launch(launch, name, reply.take(), window, cx);
+                self.start_launch(
+                    launch,
+                    name,
+                    reply.take().map(|reply| reply.channel),
+                    window,
+                    cx,
+                );
                 return json!({"ok": true});
             }
             Ok(None) => {}
