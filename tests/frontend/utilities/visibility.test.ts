@@ -384,6 +384,8 @@ for (const node of body.children) {
     const hidden = step(inside.model, { tick: true }, w);
     expect(state(hidden.model, w)).toMatchObject({ field: "main", onTerminal: true, mode: "whistle" });
     expect(actions(hidden)).toEqual([]);
+    const strip = step(hidden.model, { key: "u" }, w);
+    expect(state(step(strip.model, { tick: true }, w).model, w).field).toBe("utilities");
   });
 }
 

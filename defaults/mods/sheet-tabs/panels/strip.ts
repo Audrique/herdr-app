@@ -126,10 +126,9 @@ export class UtilityStrip {
       if (!context) {
         return;
       }
+      // Whistle restores terminal selection as the hidden field disappears.
+      // A second jump can overtake the next key and steal its new selection.
       this.panels.choose(context.space?.id, null, cx);
-      if (shared("whistle")?.mode === "whistle") {
-        run("nix-whistle.field:main");
-      }
       return;
     }
     if (!frame.ids.length || !this.selected) {
