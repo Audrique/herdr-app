@@ -33,7 +33,10 @@ function popup() {
   const list = visiblePage(panel, "list");
   list.resume = { key: "pr:11", offset: 16 };
   const rows = panel.rows(list);
-  list.at = list.selection.reconcile(rows, rows.findIndex((r) => !!r.banner));
+  list.at = list.selection.reconcile(
+    rows,
+    rows.findIndex((r) => !!r.banner),
+  );
   return { ...panelState, hide, restore, writes, list };
 }
 
@@ -55,7 +58,10 @@ test("unmapping preserves loading, method, confirmation, list and focus without 
     await restore();
     expect(panel.page).toBe(menu);
     const rows = panel.rows(menu);
-    menu.at = menu.selection.reconcile(rows, rows.findIndex((r) => r.title === "Rebase and merge…"));
+    menu.at = menu.selection.reconcile(
+      rows,
+      rows.findIndex((r) => r.title === "Rebase and merge…"),
+    );
     const selected = menu.at;
     desktop.active = false;
     panel.tick(cx);
@@ -128,6 +134,7 @@ test("a branch switch while hidden requires a fresh list even when the pane and 
   await tick();
   expect(panel.page).not.toBe(old);
   expect(currentPage(panel).note).toContain("Checkout changed");
+  expect(currentPage(panel).warning).toBeTrue();
   expect(calls).toHaveLength(2);
 });
 

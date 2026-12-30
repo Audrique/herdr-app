@@ -409,6 +409,8 @@ allows it. A selection needs a common method across all target branches.
 Independent PRs run in list order and stop at the first problem. For a
 GitHub stack, select every layer from its base through the desired PR,
 or use Conversation to review the lower layers.
+Switching desktop workspaces keeps a pending popup. Returning checks
+the checkout without submitting anything. Use `x` or **×** to dismiss it.
 Cards show GitHub merge status. **Checking** or **Conflicts** offers a
 refresh instead of a merge. Press `m` or click **Merge pull request** below the checks to
 review merge options. Press `?` for shortcuts specific to the current

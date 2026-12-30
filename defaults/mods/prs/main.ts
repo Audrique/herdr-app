@@ -355,9 +355,12 @@ export default class PullRequests extends View {
       this.returning = undefined;
       return this.refresh(cx, false, page.note);
     }
-    if (this.returning) {
+    if (!this.session.checkout && !page.loading && !page.refreshing) {
+      this.returning = undefined;
+    }
+    if (this.returning && this.session.checkout) {
       const check = this.returning;
-      if (check.checking || page.posting || !this.session.checkout) {
+      if (check.checking || page.posting) {
         return;
       }
       check.checking = true;
@@ -390,7 +393,14 @@ export default class PullRequests extends View {
 
   refresh(cx: Context, automatic = false, note?: string) {
     const visit = activeVisit(this.visit);
-    if (!presented() || !visit || !sameVisit(this.visit, visit) || !this.page || this.page.refreshing || this.page.loading) {
+    if (
+      !presented() ||
+      !visit ||
+      !sameVisit(this.visit, visit) ||
+      !this.page ||
+      this.page.refreshing ||
+      this.page.loading
+    ) {
       return;
     }
     const previous = this.page;
@@ -398,7 +408,9 @@ export default class PullRequests extends View {
       kind: "list",
       title: "Pull requests",
       note,
-      warning: previous.kind === "batch" && !!previous.stopped && previous.stopped.status !== "Merged",
+      warning:
+        (previous.kind === "ready" && !!note) ||
+        (previous.kind === "batch" && !!previous.stopped && previous.stopped.status !== "Merged"),
       at: 0,
       working: visit.space.status === "working",
     });
@@ -1014,7 +1026,12 @@ export default class PullRequests extends View {
   // Click and Enter use the same validated toolbar action. Never let a
   // hidden or replaced control fall through to the underlying list cursor.
   activateControl(page: Page, id: PageControl, cx: Context) {
-    if (!presented() || !this.current(page) || page.posting || !pageTargets(page).some((target) => target.control === id)) {
+    if (
+      !presented() ||
+      !this.current(page) ||
+      page.posting ||
+      !pageTargets(page).some((target) => target.control === id)
+    ) {
       return;
     }
     switch (id) {

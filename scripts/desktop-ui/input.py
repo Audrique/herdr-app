@@ -109,6 +109,21 @@ print("ok")
 for line in sys.stdin:
     command, _, value = line.rstrip("\n").partition(" ")
     args = value.split()
+    if command in ("workspace-away", "workspace-back"):
+        # Simulate the unmap/map pair used by X11 workspace managers.
+        # Only touch the authenticated fixture window identified above.
+        if command == "workspace-away":
+            window.unmap()
+            expected = X.IsUnmapped
+        else:
+            window.map()
+            window.set_input_focus(X.RevertToParent, X.CurrentTime)
+            expected = X.IsViewable
+        d.sync()
+        if window.get_attributes().map_state != expected:
+            sys.exit(f"Window did not change visibility for {command}")
+        print("ok")
+        continue
     if command in ("browser-slots", "browser-fullscreen", "browser-idle"):
         # Inspect only the direct children of the authenticated app window.
         deadline = time.monotonic() + 10

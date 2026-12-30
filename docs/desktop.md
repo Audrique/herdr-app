@@ -705,6 +705,10 @@ position and selection. To review a different checkout, focus its terminal
 and press **R** in PRs. Herdr opens that checkout's list. Return to the
 reviewed checkout before confirming an action.
 
+Switching desktop workspaces keeps your merge popup, selection and
+scroll position. Returning never submits an action. If the session or
+checkout changed, review the new list before confirming again.
+
 The list includes drafts and contributions from forks. The header
 refresh icon or **R** refreshes the list or Conversation. The
 visible list also updates when an agent finishes work, a PR report arrives

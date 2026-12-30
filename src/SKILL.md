@@ -352,6 +352,8 @@ those files or the generated guide. The app rewrites them on start.
   `x` reviews closing them on GitHub. Both require confirmation, report
   progress and stop on failure. Keep the panel open. Use Conversation for
   GitHub stacks and queues.
+  Switching desktop workspaces preserves the popup. Returning never
+  confirms an action. Review again if the session or checkout changed.
   Cards show merge status. Refresh if GitHub is still checking or reports
   conflicts. Press m or choose Merge pull request below the checks to review available methods.
   Press ? in a stack preview, Conversation or a diff for its own shortcuts.

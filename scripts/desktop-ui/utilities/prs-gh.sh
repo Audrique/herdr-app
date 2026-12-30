@@ -9,6 +9,14 @@ settings() {
 }
 case "$*" in
   'api --hostname github.com repos/example/project'"$version")
+    if [[ -f $HOME/hold-options ]]; then
+      touch "$HOME/options-started"
+      for _ in {1..100}; do
+        [[ ! -f $HOME/hold-options ]] && break
+        sleep .1
+      done
+      [[ ! -f $HOME/hold-options ]] || exit 98
+    fi
     settings
     echo policy >>"$HOME/policy"; exit ;;
   'api --hostname github.com graphql -f query=query('*'mergeQueue(branch: $branch)'*' -f owner=example -f name=project -f branch=main')
