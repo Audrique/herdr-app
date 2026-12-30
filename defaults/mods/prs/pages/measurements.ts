@@ -1,4 +1,5 @@
 import type { PullRow } from "../../../types/pulls.js";
+import type { VirtualListScrollHandle } from "gpui-base";
 
 // Keep short lists at their natural height. On longer lists the script
 // must only build the cards on screen, even for a single cursor move.
@@ -49,3 +50,27 @@ export function cardStep(sizes: Array<number>, at: number, height: number, direc
 }
 
 export const FILE_HEIGHT = 24;
+
+// A virtual "top" request only reveals a hidden card. If an insertion
+// pushed our anchor down into the viewport, center a later row instead.
+export function restoreCard(
+  cards: Pick<VirtualListScrollHandle, "offset" | "viewport_size" | "scroll_to_item">,
+  sizes: Array<number>,
+  index: number,
+) {
+  const y = sizes.slice(0, index).reduce((sum, h) => sum + h, 0);
+  const current = cards.offset().y;
+  if (current >= y) {
+    if (current >= y + sizes[index]) {
+      cards.scroll_to_item(index);
+    }
+    return;
+  }
+  let distance = cards.viewport_size().height / 2;
+  for (let i = index; i < sizes.length; i++) {
+    if (sizes[i] / 2 >= distance || i === sizes.length - 1) {
+      return cards.scroll_to_item(i, "center");
+    }
+    distance -= sizes[i];
+  }
+}

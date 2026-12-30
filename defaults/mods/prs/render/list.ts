@@ -2,7 +2,7 @@ import type { Theme } from "../../../frontend.js";
 import type { PullRow } from "../../../types/pulls.js";
 import { prIcon } from "./stack.js";
 import { paintRow } from "./cards.js";
-import { cardSizes } from "../pages/measurements.js";
+import { cardSizes, restoreCard } from "../pages/measurements.js";
 import type { Page } from "../pages/navigation.js";
 import { rowId } from "../pages/navigation.js";
 import { fieldOutline } from "../shared/input/field-outline.js";
@@ -197,7 +197,7 @@ export function renderList(panel: PanelControls, page: Page, rows: Array<PullRow
     page.resume = undefined;
     if (resume && index >= pinned && index < rows.length) {
       if (page.cardSizes) {
-        panel.cards.scroll_to_item(index - pinned);
+        restoreCard(panel.cards, page.cardSizes, index - pinned);
       } else {
         panel.scroll.scroll_to_item(index - pinned, resume.offset);
       }

@@ -1,4 +1,5 @@
 import type { Detail } from "../../../../defaults/types/pulls.ts";
+import { restoreCard } from "../../../../defaults/mods/prs/pages/measurements.ts";
 import { ReviewCache } from "../../../../defaults/mods/prs/session/cache.ts";
 import { listing } from "../fixtures/listing";
 import { currentPage, fakeClient, required, visiblePage } from "../fixtures/panel";
@@ -37,6 +38,24 @@ test("a verified reopen restores the selected card, viewport, fold and recent re
   expect(panel.session.cache).toBe(old);
   expect(await old.forPage(fakeClient({}), () => true).pull(11)).toBe(pr);
   expect(calls).toEqual(["graphql", "identity"]);
+});
+
+test("a virtual list keeps a partial card, then compensates for insertions and removals above it", () => {
+  const sizes = Array.from({ length: 60 }, () => 40);
+  const calls: Array<[number, string | undefined]> = [];
+  const handle = {
+    offset: () => ({ x: 0, y: 40 * 26 + 7 }),
+    viewport_size: () => ({ width: 360, height: 680 }),
+    scroll_to_item: (index: number, strategy?: string) => calls.push([index, strategy]),
+  };
+  restoreCard(handle, sizes, 26);
+  expect(calls).toHaveLength(0);
+  restoreCard(handle, sizes, 27);
+  restoreCard(handle, sizes, 25);
+  expect(calls).toEqual([
+    [35, "center"],
+    [25, undefined],
+  ]);
 });
 
 test("a poll that prepends cards anchors the first visible card by identity", async () => {
