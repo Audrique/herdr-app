@@ -1,3 +1,4 @@
+import { withMergeState } from "../../github/client.js";
 import type { PageReads } from "../../session/cache.js";
 import type { PullSession } from "../../session/pulls.js";
 import { rememberTop } from "../cursor.js";
@@ -20,18 +21,8 @@ export async function readPull(number: number, api: PageReads, session: PullSess
   if (!active()) {
     return;
   }
-  // GitHub may finish computing mergeability after the initial REST read.
-  if (
-    activity?.mergeable &&
-    activity.mergeable !== "UNKNOWN" &&
-    (pr.mergeable !== activity.mergeable ||
-      (activity.mergeStateStatus && pr.mergeStateStatus !== activity.mergeStateStatus))
-  ) {
-    const checked = {
-      ...pr,
-      mergeable: activity.mergeable,
-      mergeStateStatus: activity.mergeStateStatus ?? pr.mergeStateStatus,
-    };
+  const checked = withMergeState(pr, activity);
+  if (checked !== pr) {
     session.remember(checked);
     session.cache.remember(checked);
     return { pr: checked, activity, timeline, groups };

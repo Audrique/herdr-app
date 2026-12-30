@@ -35,12 +35,23 @@ case "$*" in
     [[ $* == *'number url id headRefOid baseRefOid'* && $* == *' -f owner=example -f name=project -F number='* ]] || exit 98
     number=${12}
     number=${number#number=}
+    if [[ -f $HOME/batch && ( $number == 501 || $number == 502 ) ]]; then
+      base=abcdef0
+      if [[ -s $HOME/batch-writes ]]; then base=merged501; fi
+      jq -n --argjson n "$number" --arg base "$base" '{data:{repository:{pullRequest:{
+        number:$n,url:"https://github.com/example/project/pull/\($n)",headRefOid:"head\($n)",baseRefOid:$base,
+        commits:{nodes:[{commit:{oid:"head\($n)",statusCheckRollup:{
+          state:(if $n==501 then "PENDING" else "SUCCESS" end),contexts:{nodes:[],totalCount:0}
+        }}}]}
+      }}}}'
+      exit
+    fi
     [[ $number == 99 || $number == 42 || $number == 68 ]] || exit 98 ;;
   'api --hostname github.com repos/example/project/pulls/50'[12]"$version")
     number=${4##*/}
     base=abcdef0
     if [[ -s $HOME/batch-writes ]]; then base=merged501; fi
-    jq --argjson n "$number" --arg base "$base" '{number:$n,html_url:"https://github.com/example/project/pull/\($n)",title,draft:false,changed_files:.changedFiles,additions,deletions,state:"open",mergeable:true,mergeable_state:"clean",head:{repo:{full_name:"example/project"},ref:"batch-\($n)",sha:"head\($n)"},base:{ref:"main",sha:$base}}' <<<"$pr"
+    jq --argjson n "$number" --arg base "$base" '{number:$n,html_url:"https://github.com/example/project/pull/\($n)",title:(if $n==501 then .title else "Remember recent filters" end),draft:false,changed_files:.changedFiles,additions,deletions,state:"open",mergeable:true,mergeable_state:(if $n==501 then "unstable" else "clean" end),head:{repo:{full_name:"example/project"},ref:"batch-\($n)",sha:"head\($n)"},base:{ref:"main",sha:$base}}' <<<"$pr"
     exit ;;
   'api --hostname github.com repos/example/project/pulls/50'[12]'/merge'"$version"' --method PUT -f sha=head50'[12]' -f merge_method=squash')
     number=${4%/merge}; number=${number##*/}
@@ -51,9 +62,9 @@ case "$*" in
   'api --hostname github.com graphql '*)
     if [[ -f $HOME/batch ]]; then
       jq '{data:{repository:{pullRequests:{nodes:[(501,502) as $n | {
-        number:$n,url:"https://github.com/example/project/pull/\($n)",title,author,headRepository,state,
+        number:$n,url:"https://github.com/example/project/pull/\($n)",title:(if $n==501 then .title else "Remember recent filters" end),author,headRepository,state,
         headRefName:"batch-\($n)",headRefOid:"head\($n)",baseRefName,baseRefOid,stackEntry:null,
-        mergeable:"MERGEABLE",mergeStateStatus:"CLEAN",isDraft:false,updatedAt,additions,deletions,changedFiles
+        mergeable:"MERGEABLE",mergeStateStatus:(if $n==501 then "UNSTABLE" else "CLEAN" end),isDraft:false,updatedAt,additions,deletions,changedFiles
       }],pageInfo:{hasNextPage:false,endCursor:null}}}}}' <<<"$pr"
       exit
     fi

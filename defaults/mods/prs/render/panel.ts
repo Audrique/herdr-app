@@ -8,7 +8,8 @@ import { renderDiff } from "./diff/files.js";
 import { patchHeight } from "./diff/geometry.js";
 import { renderDiffHints, renderFileStrip } from "./diff/navigation.js";
 import { renderList } from "./list.js";
-import { renderToolbar } from "./toolbar.js";
+import { mergeParent, renderMergePopup } from "./merge.js";
+import { renderToolbar, sessionPath } from "./toolbar.js";
 import { Input, v_flex } from "gpui-base";
 import type { Context } from "gpui-kit";
 import { div } from "gpui-kit";
@@ -45,8 +46,12 @@ export function renderPanel(panel: PanelControls, frame: Frame, t: Theme) {
         normal(e, cx);
         cx.stop_propagation();
       }
-    })
-    .child(renderToolbar(panel, frame, t, refresh, onRefresh));
+    });
+  const list = page && mergeParent(page);
+  if (list && page) {
+    return panel.nav.frame(root.child(renderMergePopup(panel, frame, page, list, t)));
+  }
+  root.child(renderToolbar(panel, frame, t, refresh, onRefresh));
   if (!page) {
     return panel.nav.frame(
       root.child(div().p(14).text_color(t.muted).child("Select a local session and terminal to review pull requests.")),
@@ -56,16 +61,7 @@ export function renderPanel(panel: PanelControls, frame: Frame, t: Theme) {
   if (page.kind === "diff") {
     root.child(renderFileStrip(panel, page, t, keys));
   } else if (visit && panel.session.checkout && !composing && page.kind === "list") {
-    root.child(
-      div()
-        .px(12)
-        .py(5)
-        .flex_none()
-        .truncate()
-        .text_color(t.muted)
-        .text_size(11)
-        .child(`${visit.space.name}  /  ${panel.session.checkout.repo}`),
-    );
+    root.child(sessionPath(frame, panel.session.checkout.repo, t));
   }
   if (page.kind === "ready" || page.loading || page.posting || (page.refreshing && !rows.length)) {
     root.child(

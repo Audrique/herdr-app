@@ -1,9 +1,11 @@
 import type { Context } from "gpui-kit";
 import type { Detail, PullRow } from "../../../../types/pulls.js";
+import type { BatchPlan } from "../../github/mutations.js";
 import { mergeMethods, planBatch } from "../../github/mutations.js";
 import type { RowActions } from "../controls.js";
 import { row } from "../controls.js";
 import type { PageOf } from "../navigation.js";
+import { listMerge, methodRow } from "./options.js";
 import { prose } from "../text.js";
 
 export function prepareBatch(
@@ -13,17 +15,55 @@ export function prepareBatch(
   merge: boolean,
   cx: Context,
 ) {
+  if (merge && (pulls.length === 1 || pulls.every((pr) => pr.stack))) {
+    return listMerge(panel, parent, pulls, cx);
+  }
   panel.load(
     {
       kind: "batch",
       done: 0,
-      title: merge ? "Merge selected PRs" : "Close PRs on GitHub?",
+      title: merge ? `Merge ${pulls.length} PRs` : "Close PRs on GitHub?",
       parent,
       method: merge ? undefined : "close",
     },
     cx,
-    async (api) => ({ plan: await planBatch(api, pulls, merge) }),
+    async (api) => {
+      const plan = await planBatch(api, pulls, merge);
+      const at = merge ? choices(panel, plan).findIndex((item) => item.preferred) : 0;
+      return { plan, at: Math.max(0, at) };
+    },
   );
+}
+
+function choices(panel: RowActions, plan: BatchPlan): Array<PullRow> {
+  const methods = plan.methods.filter((choice) => choice !== "close");
+  const preferred = methods.find((choice) => choice === plan.options?.preferred) ?? methods[0];
+  const bases = new Set(plan.pulls.map((pr) => pr.baseRefName));
+  const numbers = plan.pulls.slice(0, 6).map((pr) => `#${pr.number}`);
+  if (plan.pulls.length > numbers.length) {
+    numbers.push(`+${plan.pulls.length - numbers.length} more`);
+  }
+  return [
+    row("Cancel", (cx) => panel.back(cx)),
+    { heading: bases.size === 1 ? `Into ${plan.pulls[0].baseRefName}` : `Into ${bases.size} branches` },
+    prose(numbers.join(" · ")),
+    ...(plan.warnings ?? []).map(prose),
+    ...methods.map((method) =>
+      methodRow(method, method === preferred, (cx) =>
+        panel.show(
+          {
+            kind: "batch",
+            done: 0,
+            parent: panel.page,
+            plan,
+            method,
+            title: `${method === "queue" ? "Queue" : "Merge"} ${plan.pulls.length} PRs?`,
+          },
+          cx,
+        ),
+      ),
+    ),
+  ];
 }
 
 export function batchRows(panel: RowActions, page: PageOf<"batch">): Array<PullRow> {
@@ -31,9 +71,12 @@ export function batchRows(panel: RowActions, page: PageOf<"batch">): Array<PullR
   if (!plan) {
     return [];
   }
+  if (!method) {
+    return choices(panel, plan);
+  }
   const close = method === "close";
   const count = plan.pulls.length;
-  const label = `${close ? "Close" : "Merge"} ${count} PR${count === 1 ? "" : "s"}`;
+  const label = `${close ? "Close" : method === "queue" ? "Queue" : "Merge"} ${count} PR${count === 1 ? "" : "s"}`;
   const items = plan.pulls.map((pr, i) =>
     prose(
       `${result ? (i < page.done ? "✓ " : i === page.done ? "Check GitHub · " : "Not attempted · ") : ""}#${pr.number} ${pr.title}\n${pr.headRefName} (${pr.headRefOid.slice(0, 7)}) → ${pr.baseRefName} (${pr.baseRefOid.slice(0, 7)})`,
@@ -45,16 +88,8 @@ export function batchRows(panel: RowActions, page: PageOf<"batch">): Array<PullR
   return [
     row("Cancel", (cx) => panel.back(cx)),
     ...(close ? [prose("Close on GitHub without merging. Local drafts stay here.")] : []),
-    prose("In list order. Stops at the first problem; completed actions cannot be undone here."),
+    prose("Runs in list order and stops at the first problem. Completed actions stay in effect."),
     ...items,
-    ...(method
-      ? [row(label, (cx) => panel.submitBatch(page, cx), close ? "On GitHub" : mergeMethods[method])]
-      : plan.methods
-          .filter((choice) => choice !== "close")
-          .map((choice) =>
-            row(`${mergeMethods[choice]}…`, (cx) =>
-              panel.show({ kind: "batch", done: 0, parent: page, plan, method: choice, title: `${label}?` }, cx),
-            ),
-          )),
+    { ...row(label, (cx) => panel.submitBatch(page, cx), close ? "On GitHub" : mergeMethods[method]), primary: !close },
   ];
 }

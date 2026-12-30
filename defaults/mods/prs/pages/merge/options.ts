@@ -1,6 +1,15 @@
+import type { Context } from "gpui-kit";
+import type { github } from "../../github/client.js";
 import type { Activity, Detail, PullRow, Stack } from "../../../../types/pulls.js";
 import { mergeStatus } from "../../github/client.js";
-import { mergeLayers, mergeMethods, mergeOptions, methodsFor } from "../../github/mutations.js";
+import {
+  completePrefix,
+  mergeLayers,
+  mergeMethods,
+  mergeOptions,
+  methodsFor,
+  selectionStatus,
+} from "../../github/mutations.js";
 import type { RowActions } from "../controls.js";
 import { row } from "../controls.js";
 import type { PageOf } from "../navigation.js";
@@ -46,23 +55,83 @@ export function mergeControl(panel: RowActions, pr: Detail, stack?: Stack, activ
           reason,
         },
         cx,
-        async (api) => {
-          const [options, messages] = await Promise.all([
-            mergeOptions(api, pr),
-            statuses.length === 1 && !queue ? api.mergeMessages(pr).catch(() => undefined) : undefined,
-          ]);
-          options.messages = messages;
-          const choices = mergeRows(panel, { layers, queueOnly: !!queue, reason, options });
-          // Enter on a method only opens confirmation. Keep Cancel
-          // focused on the following page, before any write is possible.
-          const at = choices.findIndex((choice) => choice.preferred);
-          return { options, at: Math.max(0, at) };
-        },
+        (api) => loadOptions(panel, api, layers, !!queue, reason),
       ),
     reason ?? `Choose a method · ${pr.stack?.base.ref ?? pr.baseRefName}`,
     queue ? "Queue only" : null,
     "merge-options",
   );
+}
+
+// A list selection must never implicitly merge unselected lower layers.
+// The same merge page handles a single PR or a complete native prefix.
+export function listMerge(panel: RowActions, parent: PageOf<"list">, selected: Array<Detail>, cx: Context) {
+  const layers = [...selected].sort((a, b) => (a.stack?.position ?? 0) - (b.stack?.position ?? 0));
+  const target = layers.at(-1);
+  if (!target) {
+    return;
+  }
+  panel.load(
+    {
+      kind: "merge",
+      parent,
+      title: layers.length === 1 ? `Merge #${target.number}` : `Merge ${layers.length} PRs`,
+      layers,
+    },
+    cx,
+    async (api) => {
+      if (!completePrefix(layers, target)) {
+        throw new Error("Select the complete stack from its base, or review the stack in Conversation.");
+      }
+      const checked = [];
+      for (const pr of layers) {
+        checked.push(await selectionStatus(api, pr));
+      }
+      const queue = checked.some(({ status }) => status.methods === "queue");
+      const reason = checked
+        .flatMap(({ pr, status }) => (status.color === "ansi2" ? [] : [`#${pr.number} · ${status.reason}`]))
+        .join("\n");
+      return loadOptions(
+        panel,
+        api,
+        checked.map(({ pr }) => pr),
+        queue,
+        reason,
+      );
+    },
+  );
+}
+
+async function loadOptions(
+  panel: RowActions,
+  api: ReturnType<typeof github>,
+  layers: Array<Detail>,
+  queueOnly: boolean,
+  reason?: string,
+) {
+  const pr = layers.at(-1);
+  if (!pr) {
+    throw new Error("Select a pull request to merge.");
+  }
+  const [options, messages] = await Promise.all([
+    mergeOptions(api, pr),
+    layers.filter((layer) => layer.state === "OPEN").length === 1 && !queueOnly
+      ? api.mergeMessages(pr).catch(() => undefined)
+      : undefined,
+  ]);
+  options.messages = messages;
+  const menu = { layers, queueOnly, reason, options };
+  const at = mergeRows(panel, menu).findIndex((choice) => choice.preferred);
+  return { ...menu, at: Math.max(0, at) };
+}
+
+export function methodRow(
+  method: keyof typeof mergeMethods,
+  preferred: boolean,
+  action: (cx: Context) => void,
+  subtitle?: string,
+) {
+  return { ...row(`${mergeMethods[method]}…`, action, subtitle, null, `method:${method}`), preferred };
 }
 
 export function mergeRows(
@@ -108,15 +177,13 @@ export function mergeRows(
     ...(multiple ? [prose(open.map((layer) => `#${layer.number}`).join(" → "))] : []),
     ...(page.reason ? [prose(page.reason)] : []),
     ...(notice ? [prose(notice)] : []),
-    ...methods.map((method) => ({
-      preferred: method === preferred,
-      ...row(
-        `${mergeMethods[method]}…`,
+    ...methods.map((method) =>
+      methodRow(
+        method,
+        method === preferred,
         (cx) => panel.confirmAction({ kind: "merge", layers: page.layers, method, options }, cx),
         descriptions[method],
-        null,
-        `method:${method}`,
       ),
-    })),
+    ),
   ];
 }

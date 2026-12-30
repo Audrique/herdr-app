@@ -6,7 +6,14 @@ import { actionButton, shortcut, tooltip } from "./controls.js";
 import { h_flex } from "gpui-base";
 import { div, svg } from "gpui-kit";
 
-export function renderToolbar(panel: PanelControls, frame: Frame, t: Theme, refresh: boolean, onRefresh: boolean) {
+export function renderToolbar(
+  panel: PanelControls,
+  frame: Frame,
+  t: Theme,
+  refresh: boolean,
+  onRefresh: boolean,
+  popup = false,
+) {
   const { page, visit, view, keys, sessionColor } = frame;
   const pr = reviewable(page);
   const parent = page && previousPage(page);
@@ -42,7 +49,7 @@ export function renderToolbar(panel: PanelControls, frame: Frame, t: Theme, refr
         ),
       ),
     )
-    .when(!panel.narrow && !reading, (el) =>
+    .when(!popup && !panel.narrow && !reading, (el) =>
       el.child(
         svg("mods/workspace-chrome/prs.svg")
           .size(14)
@@ -115,17 +122,30 @@ export function renderToolbar(panel: PanelControls, frame: Frame, t: Theme, refr
         ),
       ),
     )
-    .child(
-      actionButton(
-        panel,
-        "pr-close",
-        "×",
-        () => {
-          if (page === panel.page && visit?.key === activeVisit()?.key) {
-            panel.nav.close();
-          }
-        },
-        t,
+    .when(!popup, (el) =>
+      el.child(
+        actionButton(
+          panel,
+          "pr-close",
+          "×",
+          () => {
+            if (page === panel.page && visit?.key === activeVisit()?.key) {
+              panel.nav.close();
+            }
+          },
+          t,
+        ),
       ),
     );
+}
+
+export function sessionPath(frame: Frame, repo: string, t: Theme) {
+  return div()
+    .px(12)
+    .py(5)
+    .flex_none()
+    .truncate()
+    .text_color(t.muted)
+    .text_size(11)
+    .child(`${frame.visit?.space.name}  /  ${repo}`);
 }

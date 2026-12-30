@@ -26,6 +26,10 @@ export function selectPulls(page: PageOf<"list">, rows: Array<PullRow>, key: str
   }
   const range = page.range;
   if (!range) {
+    if (key === "merge-options") {
+      const pr = !page.onBack && page.selection.pick(rows, page.at)?.item.pr;
+      return pr && pr.state === "OPEN" ? [pr] : undefined;
+    }
     if (key !== "visual" || !page.selection.matches(rows)) {
       return;
     }

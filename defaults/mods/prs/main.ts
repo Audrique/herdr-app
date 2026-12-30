@@ -43,6 +43,7 @@ export default class PullRequests extends View {
   declare typing?: boolean;
 
   declare scroll: ScrollHandle;
+  declare popupScroll: ScrollHandle;
 
   declare cards: VirtualListScrollHandle;
 
@@ -78,6 +79,7 @@ export default class PullRequests extends View {
       cx.timer.every(200, (cx) => this.tick(cx));
     }
     this.scroll = ScrollHandle.new();
+    this.popupScroll = ScrollHandle.new();
     this.cards = VirtualListScrollHandle.new();
     this.lines = VirtualListScrollHandle.new();
     this.fileScroll = VirtualListScrollHandle.new();
@@ -666,7 +668,8 @@ export default class PullRequests extends View {
     }
     this.submit(page, cx, async (_review, cx) => {
       const count = plan.pulls.length;
-      const verb = method === "close" ? "Closed" : "Merged";
+      const verb = method === "close" ? "Closed" : method === "queue" ? "Queued" : "Merged";
+      const progress = method === "close" ? "Closing" : method === "queue" ? "Queueing" : "Merging";
       try {
         await publishBatch(
           this.client(page),
@@ -674,7 +677,7 @@ export default class PullRequests extends View {
           method,
           (index) => {
             page.done = index;
-            page.note = `${method === "close" ? "Closing" : "Merging"} #${plan.pulls[index].number} · ${index + 1} / ${count}`;
+            page.note = `${progress} #${plan.pulls[index].number} · ${index + 1} / ${count}`;
             cx.notify();
           },
           (ms) => cx.sleep(ms),
@@ -849,7 +852,7 @@ export default class PullRequests extends View {
       }
       key = "close-selection";
     }
-    if (page?.kind === "list" && (key === "visual" || page.range)) {
+    if (page?.kind === "list" && (key === "visual" || key === "merge-options" || page.range)) {
       const pulls = selectPulls(page, this.rows(page), key);
       if (pulls) {
         return prepareBatch(this, page, pulls, key === "merge-options", cx);

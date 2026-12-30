@@ -114,6 +114,9 @@ export function reviewHelp(
     add(k.move, "Choose a PR, stack or section", "PRs");
     add(k.pick, "Open a PR, preview a stack or toggle a PR group", "open");
     add(k.visual, "Select open PRs", "select");
+    if (action === "merge") {
+      add(k.merge, "Review merge options for this PR", "merge");
+    }
     add(k.activateLast, "Refresh the list from GitHub", "refresh");
     add(parent, "Return to the panel frame", "back", back);
   });

@@ -183,6 +183,9 @@ function pageCommands(page: Page, rows: Array<PullRow>): Shared["nix-whistle.pr-
   if (page.kind === "list" && page.range) {
     return { page: "list", lines: 0, pulls: selectedRows(page.range).length };
   }
+  if (page.kind === "list" && rows[page.at]?.pr?.state === "OPEN") {
+    return { page: "list", lines: 0, action: "merge" };
+  }
   if (page.kind === "batch" && page.plan) {
     return {
       page: "batch",

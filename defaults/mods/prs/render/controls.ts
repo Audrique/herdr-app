@@ -46,6 +46,8 @@ export interface PanelControls {
   readonly lines: VirtualListScrollHandle;
   readonly fileScroll: VirtualListScrollHandle;
   readonly scroll: ScrollHandle;
+  readonly popupScroll: ScrollHandle;
+  rows(page: Page): Array<PullRow>;
   readonly input: TextareaState;
   readonly commitTitle: InputState;
   readonly commitBody: TextareaState;
