@@ -70,7 +70,8 @@ export function banner(line: Element, stack: Stack, item: PullRow, t: Theme) {
         )
         .child(caption(item.tag ?? "", t.muted).flex_none())
         .child(caption(stack.base, t.accent).text_ellipsis_middle().flex_1().min_w(0).text_right())
-        .child(icon("chevron-right", t.muted)),
+        .when(!!confirmed, (el) => el.child(caption("Merge", t.accent).flex_none().font_semibold()))
+        .child(icon(confirmed ? "chevron-down" : "chevron-right", t.muted)),
     );
 }
 

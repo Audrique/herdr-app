@@ -200,7 +200,13 @@ export default class PullRequests extends View {
       }
       // Another copy of this utility may have unlinked a layer since
       // confirmation, even while the preflight reads were in progress.
-      if (page.kind === "confirm-action" && page.operation.layers.length > 1) {
+      // A repository heading explicitly selects the full GitHub stack,
+      // independent of local links. publishAction rechecks every layer.
+      if (
+        page.kind === "confirm-action" &&
+        page.operation.layers.length > 1 &&
+        !(page.operation.kind === "merge" && page.parent?.kind === "merge" && page.parent.repositoryStack)
+      ) {
         const linked = new Set(this.session.review.rows(this.session.pulls).map((row) => row.number));
         if (page.operation.layers.some((pr) => !linked.has(pr.number))) {
           throw new Error("Session links changed. Review the stack again.");
@@ -900,7 +906,14 @@ export default class PullRequests extends View {
       key = "close-selection";
     }
     if (page?.kind === "list" && (key === "visual" || key === "merge-options" || page.range)) {
-      const pulls = selectPulls(page, this.rows(page), key);
+      const rows = this.rows(page);
+      if (key === "merge-options" && !page.range && !page.onBack && !page.loading && !page.error) {
+        const item = page.selection.pick(rows, page.at)?.item;
+        if (item?.banner?.number && !item.banner.proposed) {
+          return item.action?.(cx);
+        }
+      }
+      const pulls = selectPulls(page, rows, key);
       if (pulls) {
         return prepareBatch(this, page, pulls, key === "merge-options", cx);
       }
@@ -913,7 +926,7 @@ export default class PullRequests extends View {
       return;
     }
     if (key === "merge-options") {
-      if ((page?.kind === "detail" || page?.kind === "stack") && !page.loading) {
+      if (page?.kind === "detail" && !page.loading) {
         // A shortcut can open the menu from a comment far above the
         // merge box. Leave focus on that comment when Cancel returns.
         page.selection.pick(this.rows(page), key)?.item.action?.(cx);

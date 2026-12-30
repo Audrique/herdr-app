@@ -41,14 +41,13 @@ export function mergeControl(panel: RowActions, pr: Detail, stack?: Stack, activ
   const queue = statuses.find((s) => s.methods === "queue");
   const warning = queue ?? statuses.find((s) => s.color !== "ansi2");
   const reason = warning && `#${warning.number} · ${warning.reason}`;
-  const whole = panel.page?.kind === "stack" && stack;
   return row(
-    whole ? "Merge entire stack…" : "Merge pull request…",
+    "Merge pull request…",
     (cx) =>
       panel.load(
         {
           kind: "merge",
-          title: whole ? `Merge stack #${whole.number}` : `Merge #${pr.number}`,
+          title: `Merge #${pr.number}`,
           parent: panel.page,
           layers,
           queueOnly: !!queue,
@@ -65,28 +64,53 @@ export function mergeControl(panel: RowActions, pr: Detail, stack?: Stack, activ
 
 // A list selection must never implicitly merge unselected lower layers.
 // The same merge page handles a single PR or a complete native prefix.
-export function listMerge(panel: RowActions, parent: PageOf<"list">, selected: Array<Detail>, cx: Context) {
+export function listMerge(
+  panel: RowActions,
+  parent: PageOf<"list">,
+  selected: Array<Detail>,
+  cx: Context,
+  heading?: "session" | "repository",
+) {
   const layers = [...selected].sort((a, b) => (a.stack?.position ?? 0) - (b.stack?.position ?? 0));
   const target = layers.at(-1);
   if (!target) {
     return;
   }
+  const open = layers.filter((pr) => pr.state === "OPEN");
   panel.load(
     {
       kind: "merge",
       parent,
-      title: layers.length === 1 ? `Merge #${target.number}` : `Merge ${layers.length} PRs`,
+      repositoryStack: heading === "repository",
+      title:
+        heading && target.stack
+          ? `Merge stack #${target.stack.number} · ${open.length} PR${open.length === 1 ? "" : "s"}`
+          : layers.length === 1
+            ? `Merge #${target.number}`
+            : `Merge ${layers.length} PRs`,
       layers,
     },
     cx,
     async (api) => {
+      // A prefix is valid for an explicit selection, never for a stack heading.
+      if (heading && (!target.stack || layers.length !== target.stack.size)) {
+        throw new Error(`Incomplete stack. Only ${layers.length} of ${target.stack?.size} layers loaded.`);
+      }
       if (!completePrefix(layers, target)) {
         throw new Error("Select the complete stack from its base, or review the stack in Conversation.");
       }
+      if (target.state !== "OPEN") {
+        throw new Error(`#${target.number} is no longer open.`);
+      }
+      const blocked = layers.find((pr) => pr.state !== "MERGED" && (pr.state !== "OPEN" || pr.isDraft));
+      if (blocked) {
+        throw new Error(`#${blocked.number} · ${blocked.isDraft ? "Draft" : "Closed"}`);
+      }
       const checked = [];
-      for (const pr of layers) {
+      for (const pr of open) {
         checked.push(await selectionStatus(api, pr));
       }
+      const live = new Map(checked.map(({ pr }) => [pr.number, pr]));
       const queue = checked.some(({ status }) => status.methods === "queue");
       const reason = checked
         .flatMap(({ pr, status }) =>
@@ -96,7 +120,7 @@ export function listMerge(panel: RowActions, parent: PageOf<"list">, selected: A
       return loadOptions(
         panel,
         api,
-        checked.map(({ pr }) => pr),
+        layers.map((pr) => live.get(pr.number) ?? pr),
         queue,
         reason,
         parent,

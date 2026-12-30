@@ -1,7 +1,8 @@
 import { viewContext } from "../../../../defaults/mods/prs/pages/navigation.ts";
+import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
 import { actionPanel, queueResponse } from "../fixtures/merge";
 import { currentPage, place, visiblePage } from "../fixtures/panel";
-import { repo, rest } from "../fixtures/pulls";
+import { repo, rest, store } from "../fixtures/pulls";
 import { foundation, middle } from "../fixtures/stacks";
 import { baseLayer, liveTip } from "./publication.test";
 import { expect, test } from "bun:test";
@@ -52,7 +53,7 @@ test("a stale or hidden confirmation can't merge or create a stack under a chang
   }
 });
 
-test("the native stack map offers one atomic merge through the tip for every direct method", async () => {
+test("session and repository headings open the popup and submit a single merge through the tip", async () => {
   for (const [title, method] of [
     ["Squash and merge…", "squash"],
     ["Rebase and merge…", "rebase"],
@@ -66,31 +67,37 @@ test("the native stack map offers one atomic merge through the tip for every dir
       return { ...rest(layer), stack: layer.stack };
     });
     panel.session.pulls = [liveTip, baseLayer];
-    pick("View stack");
-    const map = visiblePage(panel, "stack");
-    const rows = panel.rows(map);
-    expect(rows.at(-1)?.title).toBe("Merge entire stack…");
-    expect(viewContext(map, rows).action).toBe("merge");
-    map.selection.reconcile(rows, 1);
-    panel.navigate("merge-options", cx);
+    if (method === "rebase") {
+      panel.session.checkout = new Review(store(), "s", repo);
+    }
+    const list = visiblePage(panel, "list");
+    const rows = panel.rows(list);
+    list.at = list.selection.reconcile(
+      rows,
+      rows.findIndex((r) => !!r.banner),
+    );
+    expect(viewContext(list, rows).action).toBe("merge");
+    panel.navigate(method === "merge" ? "merge-options" : "pick", cx);
     await done();
-    const methods = panel.rows(currentPage(panel));
-    expect(queueCalls[0]).toContain("ref=refs/heads/master");
-    expect(queueCalls[0]).toContain("branch=master");
-    expect(methods[0].title).toBe("Cancel");
+    const menu = visiblePage(panel, "merge");
+    expect(menu.title).toBe("Merge stack #42 · 2 PRs");
+    expect(viewContext(menu).popup).toBeTrue();
+    const methods = panel.rows(menu);
+    const rules = queueCalls.find((args) => args.includes("branch=master"));
+    expect(rules).toContain("ref=refs/heads/master");
+    expect(methods.some((row) => row.title === "Cancel")).toBeFalse();
     expect(methods.find((row) => row.title === "Squash and merge…")?.subtitle).toContain("One commit per PR");
     pick(title);
     expect(previewCalls).toHaveLength(0);
     expect(panel.rows(currentPage(panel)).some((row) => row.commitField)).toBeFalse();
-    expect(calls).toHaveLength(0);
-    pick("Merge 2 PRs");
+    expect(viewContext(currentPage(panel))).toMatchObject({ popup: true, row: "back" });
+    expect(calls.some((args) => args.includes("PUT"))).toBeFalse();
+    panel.navigate("last", cx);
+    pick(title.slice(0, -1));
     await done();
-    expect(calls.map((args) => args[3])).toEqual([
-      `repos/${repo}/pulls/10`,
-      `repos/${repo}/pulls/11`,
-      `repos/${repo}/pulls/11/merge-async`,
-    ]);
-    expect(calls[2].slice(-6)).toEqual([
+    const reads = [`repos/${repo}/pulls/10`, `repos/${repo}/pulls/11`];
+    expect(calls.map((args) => args[3])).toEqual([...reads, ...reads, `repos/${repo}/pulls/11/merge-async`]);
+    expect(calls.at(-1)?.slice(-6)).toEqual([
       "-f",
       "sha=b",
       "-f",
@@ -106,8 +113,7 @@ test("restacking opens the linked PR on GitHub without merging or changing the c
   const opened: Array<string> = [];
   cx.open_url = (url: string) => opened.push(url);
   panel.session.pulls = [baseLayer, { ...liveTip, mergeStateStatus: "BEHIND" }];
-  pick("View stack");
-  const map = visiblePage(panel, "stack");
+  const map = place(panel, { kind: "detail", pr: panel.session.pulls[1] });
   pick("Rebase stack on GitHub ↗");
   expect(currentPage(panel)).toBe(map);
   expect(opened).toEqual([`https://github.com/${repo}/pull/11`]);
@@ -118,17 +124,50 @@ test("restacking opens the linked PR on GitHub without merging or changing the c
   expect(policyCalls).toHaveLength(0);
 });
 
-test("a partial stack or one with a draft cannot be merged from its map", () => {
+test("a partial stack or one with a draft explains the blocker before any request", async () => {
   for (const members of [
     [liveTip],
     [baseLayer],
     [baseLayer, { ...liveTip, isDraft: true }],
     [{ ...baseLayer, isDraft: true }, liveTip],
   ]) {
-    const { panel, pick } = actionPanel(() => ({}));
+    const { panel, pick, done, calls } = actionPanel(() => ({}));
     panel.session.pulls = members;
-    pick("View stack");
-    expect(panel.rows(currentPage(panel)).some((row) => row.id === "merge-options")).toBeFalse();
+    pick("Merge stack…");
+    await done();
+    const page = visiblePage(panel, "merge");
+    expect(page.error).toContain(members.length < 2 ? "Incomplete stack" : "Draft");
+    expect(panel.rows(page)).toEqual([]);
+    expect(calls).toEqual([]);
+  }
+});
+
+test("heading confirmation rechecks both stack revisions and session links before any write", async () => {
+  for (const change of ["unlink", "revision"]) {
+    let confirmed = false;
+    const { panel, pick, done, calls, cx } = actionPanel((args) => {
+      const layer = args[3].endsWith("/10") ? baseLayer : liveTip;
+      const response = rest(layer);
+      if (confirmed && change === "revision") {
+        response.head.sha = "changed";
+      }
+      return { ...response, stack: layer.stack };
+    });
+    panel.session.pulls = [liveTip, baseLayer];
+    pick("Merge stack…");
+    await done();
+    pick("Squash and merge…");
+    confirmed = true;
+    if (change === "unlink") {
+      panel.session.review.update(10, (entry) => {
+        entry.reason = "Hidden";
+      });
+    }
+    panel.navigate("last", cx);
+    pick("Squash and merge");
+    await done();
+    expect(currentPage(panel).error).toContain("changed");
+    expect(calls.some((args) => args.includes("PUT"))).toBeFalse();
   }
 });
 

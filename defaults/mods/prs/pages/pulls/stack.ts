@@ -7,13 +7,13 @@ import { urlFor } from "../../shared/projects/checkout.js";
 import type { PullSession } from "../../session/pulls.js";
 import type { RowActions } from "../controls.js";
 import { row } from "../controls.js";
-import { mergeControl } from "../merge/options.js";
+import { listMerge, mergeControl } from "../merge/options.js";
 import type { PageOf } from "../navigation.js";
 import { prose, stackCount } from "../text.js";
 import type { Context } from "gpui-kit";
 
-// Repository navigation is read-only. Only GitHub membership can
-// group these cards. Branch inference and proposed additions stay local.
+// Only confirmed membership can group repository cards. Branch inference
+// and proposed additions stay local to the session.
 export function repositoryStacks(session: PullSession) {
   return sessionStacks(
     session.pulls.filter((pr) => pr.stack && pr.state === "OPEN"),
@@ -34,12 +34,26 @@ export function nativeStack(pr: Detail, linked: Array<Detail>, session: PullSess
 }
 
 export function stackBanner(panel: RowActions, stack: Stack, from: "session" | "repository" | number) {
+  const confirmed = !!stack.number && !stack.proposed;
+  if (confirmed && typeof from !== "number") {
+    const action = (cx: Context) => {
+      if (panel.page?.kind === "list") {
+        listMerge(
+          panel,
+          panel.page,
+          stack.layers.map(({ pr }) => pr),
+          cx,
+          from,
+        );
+      }
+    };
+    const id = from === "repository" ? `repository-stack:${stack.key}` : `stack:${stack.key}`;
+    return { ...row("Merge stack…", action, stack.base, stackCount(stack, "PR"), id), banner: stack };
+  }
   const current = typeof from === "number" ? from : undefined;
-  const title = stack.number && !stack.proposed ? "View stack" : "Preview stack";
+  const title = confirmed ? "View stack" : "Preview stack";
   const index = stack.layers.findIndex(({ pr }) => pr.number === current);
   const position = stack.layers[index]?.position;
-  const navigator =
-    from === "repository" ? "repository" : current && stack.number && !stack.proposed ? "badge" : undefined;
   const action = (cx: Context) =>
     panel.show(
       {
@@ -49,8 +63,8 @@ export function stackBanner(panel: RowActions, stack: Stack, from: "session" | "
         key: stack.key,
         member: current ?? stack.layers[0].pr.number,
         current,
-        navigator,
-        at: (navigator ? 0 : 1) + Math.max(0, index),
+        navigator: confirmed,
+        at: (confirmed ? 0 : 1) + Math.max(0, index),
       },
       cx,
     );
@@ -60,7 +74,7 @@ export function stackBanner(panel: RowActions, stack: Stack, from: "session" | "
       action,
       stack.base,
       stack.proposed ? `+${stack.proposed} new` : position ? `${position} of ${stack.size}` : stackCount(stack, "PR"),
-      from === "repository" ? `repository-stack:${stack.key}` : `stack:${stack.key}`,
+      `stack:${stack.key}`,
     ),
     banner: stack,
   };
@@ -72,11 +86,9 @@ export function stackRows(panel: RowActions, page: PageOf<"stack">): Array<PullR
   const linked = panel.session.review.rows(panel.session.pulls).flatMap(({ pr }) => (pr ? [pr] : []));
   const repo = panel.session.review.repo;
   const stack =
-    page.navigator === "repository"
-      ? repositoryStacks(panel.session).get(page.member)
-      : page.navigator === "badge" && page.parent?.pr
-        ? nativeStack(page.parent.pr, linked, panel.session)
-        : sessionStacks(linked, repo).get(page.member);
+    page.navigator && page.parent?.pr
+      ? nativeStack(page.parent.pr, linked, panel.session)
+      : sessionStacks(linked, repo).get(page.member);
   if (!stack || stack.key !== page.key) {
     return [
       prose("This stack changed. Return to the session list to review it again."),
@@ -86,61 +98,32 @@ export function stackRows(panel: RowActions, page: PageOf<"stack">): Array<PullR
   if (page.navigator) {
     return mapLayers(panel, stack, { current: page.current, source: "navigator" });
   }
-  const visible = stack.layers.length;
-  const tip = stack.layers[0].pr;
-  const operation: PullAction | null = !stack.number
-    ? { kind: "create", layers: stack.layers.map(({ pr }) => pr).reverse() }
-    : stack.proposed
-      ? {
-          kind: "append",
-          stack: stack.number,
-          layers: stack.layers
-            .slice(0, stack.proposed + 1)
-            .map(({ pr }) => pr)
-            .reverse(),
-        }
-      : null;
+  const operation: PullAction = stack.number
+    ? {
+        kind: "append",
+        stack: stack.number,
+        layers: stack.layers
+          .slice(0, (stack.proposed ?? 0) + 1)
+          .map(({ pr }) => pr)
+          .reverse(),
+      }
+    : { kind: "create", layers: stack.layers.map(({ pr }) => pr).reverse() };
   return [
     {
       id: "stack-info",
-      ...(!operation ? { mapHeader: stackStatus(tip, stack) } : null),
-      heading: stack.proposed
-        ? `Add ${stack.proposed} to stack #${stack.number}`
-        : stack.number
-          ? "GitHub stack"
-          : "Suggested stack",
+      heading: stack.number ? `Add ${stack.proposed} to stack #${stack.number}` : "Suggested stack",
       tag: stackCount(stack, "pull request"),
     },
     ...mapLayers(panel, stack, { current: page.current, source: "stack" }),
-    // Restacking is a separate GitHub merge-box action, not rebase-and-merge.
-    // Do not run a local rebase or force-push the session checkout.
-    ...(!operation && tip.state === "OPEN" && needsRebase(stack)
-      ? [
-          row(
-            "Rebase stack on GitHub ↗",
-            (cx) => cx.open_url(urlFor(panel.session.review.repo, tip.number)),
-            `Open #${tip.number} · choose Rebase stack if shown`,
-            null,
-            `rebase-stack:${tip.number}`,
-          ),
-        ]
-      : []),
-    ...(!operation && visible === stack.size && tip.state === "OPEN" && !tip.isDraft
-      ? [stackMerge(panel, tip, stack)]
-      : []),
-    ...(operation
-      ? [
-          row(
-            stack.number ? `Add to stack #${stack.number}…` : "Create stack on GitHub…",
-            (cx) => panel.confirmAction(operation, cx),
-            stack.number
-              ? `Review ${stack.proposed} proposed layer${stack.proposed === 1 ? "" : "s"}`
-              : "Review the order before confirming",
-            null,
-            stack.number ? "extend-stack" : "create-stack",
-          ),
-        ]
-      : []),
+    row(
+      stack.number ? `Add to stack #${stack.number}…` : "Create stack on GitHub…",
+      (cx) => panel.confirmAction(operation, cx),
+      stack.number
+        ? `Review ${stack.proposed} proposed layer${stack.proposed === 1 ? "" : "s"}`
+        : "Review the order before confirming",
+      null,
+      stack.number ? "extend-stack" : "create-stack",
+    ),
   ];
 }
 
@@ -222,8 +205,7 @@ function stackMerge(panel: RowActions, pr: Detail, stack: Stack, activity?: Acti
   };
 }
 
-// The conversation targets the selected layer. Only the dedicated stack
-// page targets the tip. Suggested branches have no implicit merge scope.
+// Conversation targets the selected layer. Only the list heading targets the whole stack.
 export function mergeBox(panel: RowActions, page: PageOf<"detail">, pr: Detail, stack?: Stack): Array<PullRow> {
   const canMerge = pr.state === "OPEN" && !pr.isDraft;
   if (!stack?.number || stack.proposed || !pr.stack) {

@@ -380,9 +380,11 @@ activity** for previous pages. Up to 100 inline comments and 100 checks
 are shown separately. Use `j/k` or Ctrl+D and Ctrl+U to read a long post.
 **Preview stack** groups open session PRs whose branches and revisions
 line up. **Open PRs** and **Other open PRs** also group stacks confirmed
-by GitHub. Choose a repository stack heading to browse all its loaded open
-layers, including any already listed under **This session**. For example,
-opening a 24-PR stack here does not link those PRs to your session.
+by GitHub. Click the stack heading or press Enter or `m` on it to review
+**Merge stack**. The popup shows the stack number and how many open PRs
+will merge. A repository heading covers the whole stack, including layers
+under **This session**. It does not link PRs to your session. An incomplete
+heading cannot merge a partial stack. Choose a PR card to review just that PR.
 The position badge opens the map with the current PR highlighted.
 For a linked PR the map stays limited to linked layers. In either map,
 select a PR and press Enter to open it. Use Ctrl+D and Ctrl+U to page
@@ -412,8 +414,8 @@ GitHub’s suggested title or description or press `i` to edit the selected
 field. `Esc` returns to navigation. Check the target branch and every
 listed PR before confirming. Manage automatic remote branch deletion
 in GitHub repository settings.
-A GitHub stack merge includes all open lower layers. From the list’s stack view,
-press `m` or choose **Merge stack** to review all linked layers together.
+A GitHub stack merge includes all open lower layers. For example, on a
+24-PR stack, check the count and target branch before confirming.
 GitHub offers merge commits, squash (one commit per PR), rebase or a
 queue according to repository rules. To update a stack without merging,
 **Rebase stack on GitHub ↗** opens the PR in your browser. Use GitHub's
