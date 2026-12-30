@@ -3,7 +3,25 @@ use serde_json::Value;
 use std::{
     cell::RefCell,
     rc::{Rc, Weak},
+    sync::mpsc::Sender,
+    time::{Duration, SystemTime},
 };
+
+/// The socket caller's time budget starts before the window receives
+/// the command. A slow window must not renew an expired request.
+pub struct ControlReply {
+    pub channel: Sender<Value>,
+    pub deadline: SystemTime,
+}
+
+impl ControlReply {
+    pub fn new(channel: Sender<Value>, timeout: Duration) -> Self {
+        Self {
+            channel,
+            deadline: SystemTime::now() + timeout,
+        }
+    }
+}
 
 /// What mods ask of the window.
 pub enum Request {
@@ -46,7 +64,7 @@ pub enum Request {
     /// From `herdr-app do` / `herdr-app status`; answer on `reply`.
     Control {
         cmd: Value,
-        reply: std::sync::mpsc::Sender<Value>,
+        reply: ControlReply,
     },
 }
 

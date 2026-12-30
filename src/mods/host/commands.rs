@@ -23,7 +23,7 @@ impl CopyHandle {
         &self,
         name: &str,
         args: serde_json::Value,
-        reply: std::sync::mpsc::Sender<serde_json::Value>,
+        reply: crate::mods::ControlReply,
     ) {
         self.control.submit(name, args, reply);
     }
