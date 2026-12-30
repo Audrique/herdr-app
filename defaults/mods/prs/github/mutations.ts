@@ -157,6 +157,7 @@ async function mergeAsync(
 }
 
 export interface MergeResult {
+  changed?: Array<number>;
   status: "merged" | "enqueued" | "pending" | "rebased";
   note: string;
 }

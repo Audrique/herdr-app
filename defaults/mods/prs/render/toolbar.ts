@@ -20,15 +20,8 @@ export function renderToolbar(
   const parent = page && previousPage(page);
   const back = page?.kind === "files" ? "Conversation" : parent ? backLabel(parent) : "";
   const reviewCount = pr ? panel.session.review.drafts(pr.number).filter((d) => d.body.trim()).length : 0;
-  const outcome =
-    page?.kind === "confirm-action"
-      ? page.result?.status
-      : page?.kind === "batch" && page.result && !page.stopped
-        ? page.method === "queue"
-          ? "enqueued"
-          : "merged"
-        : undefined;
-  const title = (popup && page?.error ? page.title?.replace(/\?$/, "") : page?.title) ?? "Pull requests";
+  const title =
+    page?.actionTitle ?? (popup && page?.error ? page.title?.replace(/\?$/, "") : page?.title) ?? "Pull requests";
   const reading = (page?.kind === "detail" || page?.kind === "files") && !!page.pr;
   const caption = reading
     ? ""
@@ -58,9 +51,7 @@ export function renderToolbar(
         ),
       ),
     )
-    .when(popup && !!page?.error, (el) => el.child(icon("x", t.ansi1)))
-    .when(popup && (outcome === "merged" || outcome === "rebased"), (el) => el.child(icon("circle-check", t.ansi2)))
-    .when(popup && (outcome === "enqueued" || outcome === "pending"), (el) => el.child(icon("clock", t.ansi3)))
+    .when(popup && !!page?.error && !page.actionTitle, (el) => el.child(icon("x", t.ansi1)))
     .when(!popup && !panel.narrow && !reading, (el) =>
       el.child(
         svg("mods/workspace-chrome/prs.svg")

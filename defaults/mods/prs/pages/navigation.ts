@@ -44,6 +44,8 @@ interface PageState {
   refreshing?: boolean;
   recent?: boolean;
   posting?: boolean;
+  actionTitle?: string;
+  expanded?: boolean;
   reports?: string;
   nextRefresh?: number;
   working?: boolean;

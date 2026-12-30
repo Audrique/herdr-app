@@ -134,6 +134,7 @@ export async function rebaseStack(
     let previousFork = "";
     const leases: Array<string> = [];
     const updates: Array<string> = [];
+    const changed: Array<number> = [];
     for (const [index, pr] of layers.entries()) {
       progress(`Rebasing #${pr.number} · ${index + 1}/${layers.length}`);
       const head = pr.headRefOid;
@@ -177,10 +178,11 @@ export async function rebaseStack(
       }
       const ref = branch(pr.headRefName);
       leases.push(`--force-with-lease=${ref}:${head}`);
+      changed.push(pr.number);
       updates.push(`${base}:${ref}`);
     }
     if (!updates.length) {
-      return "Already up to date";
+      return { note: "Already up to date", changed };
     }
 
     progress("Checking branches…");
@@ -195,7 +197,7 @@ export async function rebaseStack(
     // All updates must pass their original per-ref leases in the same
     // transaction. No retry, partial push or update to the base branch.
     await git("push", "--atomic", "--porcelain", ...leases, "origin", ...updates);
-    return `Rebased ${updates.length} PR${updates.length === 1 ? "" : "s"}`;
+    return { note: `Rebased ${updates.length} PR${updates.length === 1 ? "" : "s"}`, changed };
   } finally {
     // Cleanup must run even after the originating session has closed.
     await cleanup("rm", ["-rf", "--", cwd]).catch(() => undefined);

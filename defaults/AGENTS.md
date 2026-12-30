@@ -398,8 +398,9 @@ restores a card. Press `m` for the selection or `x` to review closing
 those PRs **on GitHub**. A merge always needs a separate confirmation.
 In the popup, `x` or **×** returns to the list. Confirmation starts on
 **×**. Use `G` then Enter to confirm. The same branch rules and warnings
-apply as in Conversation. The popup shows the result until you close it.
-A clock means queued or pending. A green check confirms a merge.
+apply as in Conversation. Watch progress on the button. Expand **Pull requests**
+to see each result and select a number to open it on GitHub. A clock means
+queued or pending. A green check confirms success.
 Pending or failing checks alone do not prevent merging when GitHub
 allows it. A selection needs a common method across all target branches.
 Independent PRs run in list order and stop at the first problem. For a

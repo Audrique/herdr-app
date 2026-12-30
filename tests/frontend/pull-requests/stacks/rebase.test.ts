@@ -116,7 +116,7 @@ test.skipIf(process.platform === "win32")(
         const ref = (name: string) => git("--git-dir", remote, "rev-parse", name);
         const success = scenario === "success" || scenario === "advanced";
         if (success) {
-          expect(await outcome).toBe("Rebased 2 PRs");
+          expect(await outcome).toEqual({ note: "Rebased 2 PRs", changed: [10, 11] });
           expect(ref("topic^")).toBe(ref("parent"));
           expect(ref(scenario === "advanced" ? "parent^^" : "parent^")).toBe(trunk);
           expect(git("--git-dir", remote, "log", "--format=%s", "master..topic")).toBe(

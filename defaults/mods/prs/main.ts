@@ -9,6 +9,7 @@ import type { Request } from "./pages/controls.js";
 import { loadOlder, readPull } from "./pages/pulls/read.js";
 import { moveCursor, rememberTop, restoreTab, scrollPost } from "./pages/cursor.js";
 import { pageRows } from "./pages/rows.js";
+import { affectedPulls } from "./pages/merge/feedback.js";
 import { mergeTitle, resultTitle } from "./pages/merge/confirmation.js";
 import { prepareBatch } from "./pages/merge/batch.js";
 import type { Agent, NewPage, Page, PageOf, PageUpdate } from "./pages/navigation.js";
@@ -543,6 +544,10 @@ export default class PullRequests extends View {
       this.sending.add(key);
     }
     const toAgent = page.kind === "deliver" && page.target;
+    if (mergeParent(page)) {
+      page.actionTitle = page.title?.replace(/\?$/, "");
+      page.note = undefined;
+    }
     page.posting = true;
     cx.notify();
     cx.spawn(async (task) => {
@@ -559,7 +564,6 @@ export default class PullRequests extends View {
                 : page.operation.kind === "merge" && page.operation.method === "queue"
                   ? "Queue failed"
                   : "Merge failed";
-            page.onBack = true;
           }
           page.error = mergeParent(page)
             ? failureReason(error)
@@ -573,6 +577,12 @@ export default class PullRequests extends View {
           this.sending.delete(key);
         }
         page.posting = false;
+        if (this.current(page) && (page.kind === "confirm-action" || page.kind === "batch") && mergeParent(page)) {
+          page.onBack = affectedPulls(page).length < 2;
+          page.at = page.onBack ? 0 : 1;
+          page.selection.resetList();
+          this.reveal = true;
+        }
         task.notify();
       }
     });
@@ -753,9 +763,11 @@ export default class PullRequests extends View {
       if (this.current(page)) {
         page.title = page.result;
         page.note = undefined;
-        page.at = page.stopped ? page.done : 0;
-        page.selection.resetList();
-        this.reveal = true;
+        if (method === "close") {
+          page.at = page.stopped ? page.done : 0;
+          page.selection.resetList();
+          this.reveal = true;
+        }
       }
     });
   }
@@ -818,7 +830,7 @@ export default class PullRequests extends View {
         operation.kind === "restack"
           ? {
               status: "rebased" as const,
-              note: await rebaseStack(
+              ...(await rebaseStack(
                 client,
                 operation.layers,
                 operation.policy ?? (await client.policy()),
@@ -828,7 +840,7 @@ export default class PullRequests extends View {
                   page.note = label;
                   cx.notify();
                 },
-              ),
+              )),
             }
           : await publishAction(client, operation, (ms) => cx.sleep(ms));
       if (!this.current(page)) {
@@ -841,9 +853,6 @@ export default class PullRequests extends View {
       page.result = result;
       page.title = result.status === "rebased" ? result.note : resultTitle(operation.layers, result.status);
       page.note = undefined;
-      page.onBack = true;
-      page.selection.resetList();
-      page.at = 0;
     });
   }
 

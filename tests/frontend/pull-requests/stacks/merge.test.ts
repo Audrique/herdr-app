@@ -146,13 +146,21 @@ test("the popup retires the merge button and distinguishes confirmed, queued, pe
     panel.navigate("last", cx);
     pick(method);
     expect(page.posting).toBeTrue();
-    expect(panel.rows(page)).toEqual([]);
+    expect(panel.rows(page)[0]).toMatchObject({ id: "merge-progress" });
     await done();
     expect(currentPage(panel)).toBe(page);
     expect(page.title).toBe(title);
     expect(page.error ?? null).toBe(status === "failed" ? "Approval required" : null);
     expect(viewContext(page).action).toBe(status === "failed" ? "return" : "result");
-    expect(panel.rows(page).map((row) => row.title)).toEqual(status === "merged" ? [] : ["Open stack on GitHub ↗"]);
+    expect(panel.rows(page).map((row) => row.title)).toEqual([title, "Pull requests"]);
+    expect(panel.rows(page)[1].collapsed).toBeTrue();
+    page.at = page.selection.reconcile(panel.rows(page), page.at);
+    panel.navigate("pick", cx);
+    const outcomes = panel.rows(page).slice(2);
+    expect(outcomes.map((row) => row.title)).toEqual(["#10", "#11"]);
+    expect(outcomes[0].status).toBe(status === "merged" ? "Passed" : status === "failed" ? "Failed" : "Pending");
+    panel.navigate("pick", cx);
+    expect(panel.rows(page)).toHaveLength(2);
     expect(refreshed()).toBeUndefined();
     panel.publish(page, cx);
     panel.pick(page, "action:" + method, cx);
@@ -214,6 +222,40 @@ test("the stack popup confirms a cascading rebase separately from rebase and mer
     panel.pick(menu, link, cx);
     expect(opened).toHaveLength(behind ? 0 : 1);
   }
+});
+
+test("the rebase disclosure links each PR and distinguishes unchanged branches from conflicts", async () => {
+  const { panel, pick, cx, done } = actionPanel((args) => {
+    const pr = args[3].endsWith("/10") ? baseLayer : liveTip;
+    return { ...rest(pr), stack: pr.stack, mergeable_state: pr === liveTip ? "behind" : "clean" };
+  });
+  const opened: Array<string> = [];
+  cx.open_url = (url) => opened.push(url);
+  panel.session.pulls = [baseLayer, liveTip];
+  pick("Stack actions…");
+  await done();
+  pick("Rebase stack");
+  const page = visiblePage(panel, "confirm-action");
+  page.actionTitle = "Rebase stack #42";
+  page.onBack = false;
+  page.title = "Rebased 1 PR";
+  page.result = { status: "rebased", note: page.title, changed: [11] };
+  pick("Pull requests");
+  expect(
+    panel
+      .rows(page)
+      .slice(2)
+      .map((row) => row.tag),
+  ).toEqual(["Unchanged", "Rebased"]);
+  pick("#11");
+  expect(opened).toEqual([`https://github.com/${repo}/pull/11`]);
+  page.result = undefined;
+  page.title = "Rebase failed";
+  page.error = "#11 · Conflict in src/main.rs";
+  const rows = panel.rows(page);
+  expect(rows[0].subtitle).toBe(page.error);
+  expect(rows[2].status).toBe("Skipped");
+  expect(rows[3]).toMatchObject({ status: "Failed", subtitle: "Conflict in src/main.rs" });
 });
 
 test("a clean GitHub status can still have an outdated parent in a stack", async () => {

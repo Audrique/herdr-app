@@ -71,14 +71,14 @@ export function batchRows(panel: RowActions, page: PageOf<"batch">): Array<PullR
   }
   if (result) {
     const { stopped } = page;
-    if (!stopped) {
+    if (method === "close" && !stopped) {
       return [];
     }
     const verb = method === "close" ? "Closed" : method === "queue" ? "Queued" : "Merged";
     return plan.pulls.map<PullRow>((pr, i) => {
       const item = { id: `outcome:${pr.number}`, title: `#${pr.number}` };
-      if (i < page.done) {
-        return { ...item, status: "Passed", tag: verb };
+      if (!stopped || i < page.done) {
+        return { ...item, status: method === "queue" ? "Pending" : "Passed", tag: verb };
       }
       if (i > page.done) {
         return { ...item, status: "Skipped" };
