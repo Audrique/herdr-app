@@ -10,7 +10,7 @@ import { mergeRows } from "./merge/options.js";
 import { fileRows } from "./changes/list.js";
 import { linkRows, listRows } from "./pulls/list.js";
 import { overviewRows } from "./pulls/overview.js";
-import { stackRebaseRows, stackRows } from "./pulls/stack.js";
+import { githubLink, stackRebaseRows, stackRows } from "./pulls/stack.js";
 import { conversationRows } from "./review/conversation.js";
 import { agentRows, deliveryRows } from "./review/delivery.js";
 import { confirmDraftRows, editorRows, reviewRows } from "./review/drafts.js";
@@ -21,6 +21,10 @@ export function pageRows(
   editKey: () => string | undefined,
   recipient: () => Recipient | null,
 ): Array<PullRow> {
+  if (page.kind === "confirm-action" && mergeParent(page) && (page.result || page.error)) {
+    const target = page.operation.layers.at(-1);
+    return target && page.result?.status !== "merged" ? [githubLink(panel, target)] : [];
+  }
   switch (pageStatus(page)) {
     case "progress":
     case "loading":

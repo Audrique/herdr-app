@@ -194,6 +194,10 @@ test("m on a single painted card or a one-card range uses the regular merge conf
     pick("Squash and merge");
     await done();
     expect(calls.at(-1)).toContain("sha=head-10");
+    expect(currentPage(panel).title).toBe("Merged #10");
+    expect(panel.rows(currentPage(panel))).toEqual([]);
+    expect(refreshed()).toBeUndefined();
+    key("close-popup");
     expect(refreshed()).toContain("Merged #10");
   }
 });

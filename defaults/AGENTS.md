@@ -381,7 +381,7 @@ are shown separately. Use `j/k` or Ctrl+D and Ctrl+U to read a long post.
 **Preview stack** groups open session PRs whose branches and revisions
 line up. **Open PRs** and **Other open PRs** also group stacks confirmed
 by GitHub. Click the stack heading or press Enter or `m` on it to review
-**Merge stack**. The popup shows the stack number and how many open PRs
+**Stack actions**. The popup shows the stack number and how many open PRs
 will merge. A repository heading covers the whole stack, including layers
 under **This session**. It does not link PRs to your session. An incomplete
 heading cannot merge a partial stack. Choose a PR card to review just that PR.
@@ -398,7 +398,8 @@ restores a card. Press `m` for the selection or `x` to review closing
 those PRs **on GitHub**. A merge always needs a separate confirmation.
 In the popup, `x` or **×** returns to the list. Confirmation starts on
 **×**. Use `G` then Enter to confirm. The same branch rules and warnings
-apply as in Conversation.
+apply as in Conversation. The popup shows the result until you close it.
+A clock means queued or pending. A green check confirms a merge.
 Pending or failing checks alone do not prevent merging when GitHub
 allows it. A selection needs a common method across all target branches.
 Independent PRs run in list order and stop at the first problem. For a
@@ -418,8 +419,8 @@ A GitHub stack merge includes all open lower layers. For example, on a
 24-PR stack, check the count and target branch before confirming.
 GitHub offers merge commits, squash (one commit per PR), rebase or a
 queue according to repository rules. To update a stack without merging,
-choose **Rebase stack on GitHub ↗** in the stack popup. This opens the
-top PR in your browser even when merging is blocked. If GitHub shows
+choose **Rebase stack on GitHub ↗** when behind, or **Open stack on GitHub ↗**
+otherwise. Both open the top PR even when merging is blocked. If GitHub shows
 **Rebase stack** in the merge box, use it there, then refresh Herdr to
 review the new revisions. **Rebase and merge** merges the PRs.
 Use `h/l` then Enter for Conversation or Files changed. In Conversation, `G` then Enter

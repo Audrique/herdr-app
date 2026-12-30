@@ -80,7 +80,8 @@ test("session and repository headings open the popup and submit a single merge t
     panel.navigate(method === "merge" ? "merge-options" : "pick", cx);
     await done();
     const menu = visiblePage(panel, "merge");
-    expect(menu.title).toBe("Merge stack #42 · 2 PRs");
+    expect(menu.title).toBe("Stack actions · #42");
+    expect(panel.rows(menu)[0].heading).toBe("2 PRs → master");
     expect(viewContext(menu).popup).toBeTrue();
     const methods = panel.rows(menu);
     const rules = queueCalls.find((args) => args.includes("branch=master"));
@@ -88,6 +89,7 @@ test("session and repository headings open the popup and submit a single merge t
     expect(methods.some((row) => row.title === "Cancel")).toBeFalse();
     expect(methods.find((row) => row.title === "Squash and merge…")?.subtitle).toContain("One commit per PR");
     pick(title);
+    expect(currentPage(panel).title).toBe("Merge stack #42 · 2 PRs → master?");
     expect(previewCalls).toHaveLength(0);
     expect(panel.rows(currentPage(panel)).some((row) => row.commitField)).toBeFalse();
     expect(viewContext(currentPage(panel))).toMatchObject({ popup: true, row: "back" });
@@ -108,6 +110,63 @@ test("session and repository headings open the popup and submit a single merge t
   }
 });
 
+test("the popup retires the merge button and distinguishes confirmed, queued, pending and refused writes", async () => {
+  for (const [status, title] of [
+    ["merged", "Merged 2 PRs"],
+    ["enqueued", "Queued 2 PRs"],
+    ["pending", "Merge pending · 2 PRs"],
+    ["lost-poll", "Merge pending · 2 PRs"],
+    ["failed", "Merge failed"],
+  ]) {
+    const queue = status === "enqueued";
+    const { panel, pick, done, calls, cx, refreshed } = actionPanel(
+      (args) => {
+        if (args[3].includes("/merge-async")) {
+          if (status === "lost-poll" && !args.includes("PUT")) {
+            throw new Error("Network timeout");
+          }
+          return {
+            status: status === "lost-poll" ? "pending" : status,
+            details: { uuid: "630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42", message: "Approval required" },
+          };
+        }
+        const pr = args[3].endsWith("/10") ? baseLayer : liveTip;
+        return { ...rest(pr), stack: pr.stack };
+      },
+      undefined,
+      () => queueResponse(queue),
+    );
+    panel.session.pulls = [baseLayer, liveTip];
+    pick("Stack actions…");
+    await done();
+    cx.sleep = async () => {};
+    const method = queue ? "Add to merge queue" : "Squash and merge";
+    pick(method + "…");
+    const page = visiblePage(panel, "confirm-action");
+    panel.navigate("last", cx);
+    pick(method);
+    expect(page.posting).toBeTrue();
+    expect(panel.rows(page)).toEqual([]);
+    await done();
+    expect(currentPage(panel)).toBe(page);
+    expect(page.title).toBe(title);
+    expect(page.error ?? null).toBe(status === "failed" ? "Approval required" : null);
+    expect(viewContext(page).action).toBe(status === "failed" ? "return" : "result");
+    expect(panel.rows(page).map((row) => row.title)).toEqual(status === "merged" ? [] : ["Open stack on GitHub ↗"]);
+    expect(refreshed()).toBeUndefined();
+    panel.publish(page, cx);
+    panel.pick(page, "action:" + method, cx);
+    await done();
+    expect(calls.filter((args) => args.includes("PUT"))).toHaveLength(1);
+    panel.navigate("close-popup", cx);
+    if (status !== "failed") {
+      expect(refreshed()).toContain("#11");
+    } else {
+      expect(currentPage(panel).kind).toBe("list");
+    }
+  }
+});
+
 test("the stack popup opens GitHub for a rebase separately from rebase and merge", async () => {
   for (const state of ["clean", "behind", "dirty"]) {
     const { panel, pick, cx, calls, done } = actionPanel((args) => {
@@ -120,12 +179,18 @@ test("the stack popup opens GitHub for a rebase separately from rebase and merge
       panel.session.checkout = new Review(store(), "s", repo);
     }
     panel.session.pulls = [baseLayer, liveTip];
-    pick("Merge stack…");
+    pick("Stack actions…");
     await done();
     const menu = visiblePage(panel, "merge");
     const rows = panel.rows(menu);
     expect(rows.some((row) => row.id === "method:rebase")).toBe(state === "clean");
-    expect(rows.at(-1)?.id).toBe("rebase-stack:11");
+    const behind = state === "behind";
+    const link = behind ? "rebase-stack:11" : "open-github:11";
+    expect(rows.at(-1)?.id).toBe(link);
+    expect(rows.at(-1)?.title).toBe(behind ? "Rebase stack on GitHub ↗" : "Open stack on GitHub ↗");
+    if (behind) {
+      expect(rows.flatMap((row) => row.text ?? [])).toEqual(["#10 · Behind"]);
+    }
     menu.at = menu.selection.reconcile(rows, menu.at);
     panel.navigate("last", cx);
     panel.navigate("pick", cx);
@@ -134,7 +199,7 @@ test("the stack popup opens GitHub for a rebase separately from rebase and merge
     expect(currentPage(panel)).toBe(menu);
     expect(calls.some((args) => args.includes("--method"))).toBeFalse();
     panel.navigate("close-popup", cx);
-    panel.pick(menu, "rebase-stack:11", cx);
+    panel.pick(menu, link, cx);
     expect(opened).toHaveLength(1);
   }
 });
@@ -164,11 +229,11 @@ test("a partial stack or one with a draft explains the blocker before any reques
   ]) {
     const { panel, pick, done, calls } = actionPanel(() => ({}));
     panel.session.pulls = members;
-    pick("Merge stack…");
+    pick("Stack actions…");
     await done();
     const page = visiblePage(panel, "merge");
     expect(page.error).toContain(members.length < 2 ? "Incomplete stack" : "Draft");
-    expect(panel.rows(page).map((row) => row.title)).toEqual(["Rebase stack on GitHub ↗"]);
+    expect(panel.rows(page).map((row) => row.title)).toEqual(["Open stack on GitHub ↗"]);
     expect(calls).toEqual([]);
   }
 });
@@ -185,7 +250,7 @@ test("heading confirmation rechecks both stack revisions and session links befor
       return { ...response, stack: layer.stack };
     });
     panel.session.pulls = [liveTip, baseLayer];
-    pick("Merge stack…");
+    pick("Stack actions…");
     await done();
     pick("Squash and merge…");
     confirmed = true;

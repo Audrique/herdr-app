@@ -8,6 +8,7 @@ import type { Request } from "./pages/controls.js";
 import { loadOlder, readPull } from "./pages/pulls/read.js";
 import { moveCursor, rememberTop, restoreTab, scrollPost } from "./pages/cursor.js";
 import { pageRows } from "./pages/rows.js";
+import { mergeTitle, resultTitle } from "./pages/merge/confirmation.js";
 import { prepareBatch } from "./pages/merge/batch.js";
 import type { Agent, NewPage, Page, PageOf, PageUpdate } from "./pages/navigation.js";
 import {
@@ -111,7 +112,8 @@ export default class PullRequests extends View {
           this.page?.kind !== kind ||
           !this.current(this.page) ||
           (this.page.kind === "diff" && !this.page.browsing) ||
-          (this.page.kind === "confirm-action" && (this.page.posting || !suggestedMessage(this.page.operation)))
+          (this.page.kind === "confirm-action" &&
+            (this.page.posting || this.page.error || this.page.result || !suggestedMessage(this.page.operation)))
         ) {
           return editor.blur();
         }
@@ -486,7 +488,7 @@ export default class PullRequests extends View {
     if (!list || !this.current(page) || page.posting) {
       return;
     }
-    if (page.kind === "batch" && page.result) {
+    if ((page.kind === "batch" || page.kind === "confirm-action") && page.result) {
       return this.back(cx);
     }
     if (this.typing) {
@@ -505,6 +507,9 @@ export default class PullRequests extends View {
     }
     if (this.typing) {
       this.leaveInput(cx);
+    }
+    if (page?.kind === "confirm-action" && page.result) {
+      return this.refresh(cx, false, page.result.note);
     }
     if (page?.kind === "batch" && page.result) {
       const pr = page.plan?.pulls[page.done];
@@ -546,6 +551,11 @@ export default class PullRequests extends View {
         }
       } catch (error) {
         if (this.current(page)) {
+          if (page.kind === "confirm-action" && mergeParent(page)) {
+            page.title =
+              page.operation.kind === "merge" && page.operation.method === "queue" ? "Queue failed" : "Merge failed";
+            page.onBack = true;
+          }
           page.error = mergeParent(page)
             ? failureReason(error)
             : `${error} Check ${toAgent ? "the agent" : "GitHub"} before retrying.`;
@@ -756,13 +766,14 @@ export default class PullRequests extends View {
       {
         kind: "confirm-action",
         onBack: !!popup,
-        title: popup
-          ? `${this.page?.title}?`
-          : operation.kind === "create"
-            ? "Create GitHub stack?"
-            : operation.kind === "append"
-              ? `Add to stack #${operation.stack}?`
-              : `${mergeMethods[operation.method]}?`,
+        title:
+          popup && operation.kind === "merge"
+            ? mergeTitle(operation)
+            : operation.kind === "create"
+              ? "Create GitHub stack?"
+              : operation.kind === "append"
+                ? `Add to stack #${operation.stack}?`
+                : `${mergeMethods[operation.method]}?`,
         parent: this.page,
         operation,
       },
@@ -771,7 +782,7 @@ export default class PullRequests extends View {
   }
 
   publish(page: PageOf<"confirm-action">, cx: Context) {
-    if (!this.current(page) || page.posting) {
+    if (!this.current(page) || page.posting || page.result || page.error) {
       return;
     }
     let operation = page.operation;
@@ -792,10 +803,20 @@ export default class PullRequests extends View {
       }
     }
     this.submit(page, cx, async (_review, cx) => {
-      const note = await publishAction(this.client(page), operation, (ms) => cx.sleep(ms));
-      if (this.current(page)) {
-        this.refresh(cx, false, note);
+      const result = await publishAction(this.client(page), operation, (ms) => cx.sleep(ms));
+      if (!this.current(page)) {
+        return;
       }
+      if (typeof result === "string" || !mergeParent(page)) {
+        return this.refresh(cx, false, typeof result === "string" ? result : result.note);
+      }
+      // Retire the write control before the next paint, even if a click is queued.
+      page.result = result;
+      page.title = resultTitle(operation.layers, result.status);
+      page.note = undefined;
+      page.onBack = true;
+      page.selection.resetList();
+      page.at = 0;
     });
   }
 

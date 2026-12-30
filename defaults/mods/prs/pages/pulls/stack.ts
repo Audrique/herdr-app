@@ -48,7 +48,7 @@ export function stackBanner(panel: RowActions, stack: Stack, from: "session" | "
       }
     };
     const id = from === "repository" ? `repository-stack:${stack.key}` : `stack:${stack.key}`;
-    return { ...row("Merge stack…", action, stack.base, stackCount(stack, "PR"), id), banner: stack };
+    return { ...row("Stack actions…", action, stack.base, stackCount(stack, "PR"), id), banner: stack };
   }
   const current = typeof from === "number" ? from : undefined;
   const title = confirmed ? "View stack" : "Preview stack";
@@ -173,13 +173,13 @@ function mapLayers(
 
 // GitHub offers the cascading rebase in its merge box. Never substitute
 // rebase-and-merge or rewrite branches in the session checkout.
-function rebaseStack(panel: RowActions, pr: Detail) {
+export function githubLink(panel: RowActions, pr: Detail, rebase = false) {
   return row(
-    "Rebase stack on GitHub ↗",
+    rebase ? "Rebase stack on GitHub ↗" : pr.stack ? "Open stack on GitHub ↗" : "Open on GitHub ↗",
     (cx) => cx.open_url(urlFor(panel.session.review.repo, pr.number)),
     null,
     null,
-    `rebase-stack:${pr.number}`,
+    rebase ? `rebase-stack:${pr.number}` : `open-github:${pr.number}`,
   );
 }
 
@@ -187,7 +187,11 @@ function rebaseStack(panel: RowActions, pr: Detail) {
 // Keep this link outside the list of permitted merge methods.
 export function stackRebaseRows(panel: RowActions, page: PageOf<"merge">) {
   const target = page.layers.at(-1);
-  return page.stackHeading && target?.stack && target.state === "OPEN" ? [rebaseStack(panel, target)] : [];
+  if (!page.stackHeading || !target?.stack || target.state !== "OPEN") {
+    return [];
+  }
+  const behind = page.layers.some((pr) => pr.state === "OPEN" && pr.mergeStateStatus === "BEHIND");
+  return [githubLink(panel, target, behind)];
 }
 
 function needsRebase(stack: Stack) {
@@ -241,7 +245,7 @@ export function mergeBox(panel: RowActions, page: PageOf<"detail">, pr: Detail, 
       },
     },
     ...(page.hideStack ? [] : mapLayers(panel, stack, { current: pr.number, source: "box", activity: page.activity })),
-    ...(needsRebase(stack) && canMerge ? [rebaseStack(panel, pr)] : []),
+    ...(needsRebase(stack) && canMerge ? [githubLink(panel, pr, true)] : []),
     ...(canMerge ? [stackMerge(panel, pr, stack, page.activity)] : []),
   ];
 }

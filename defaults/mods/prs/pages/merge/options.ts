@@ -76,7 +76,6 @@ export function listMerge(
   if (!target) {
     return;
   }
-  const open = layers.filter((pr) => pr.state === "OPEN");
   panel.load(
     {
       kind: "merge",
@@ -84,7 +83,7 @@ export function listMerge(
       stackHeading: heading,
       title:
         heading && target.stack
-          ? `Merge stack #${target.stack.number} · ${open.length} PR${open.length === 1 ? "" : "s"}`
+          ? `Stack actions · #${target.stack.number}`
           : layers.length === 1
             ? `Merge #${target.number}`
             : `Merge ${layers.length} PRs`,
@@ -107,7 +106,7 @@ export function listMerge(
         throw new Error(`#${blocked.number} · ${blocked.isDraft ? "Draft" : "Closed"}`);
       }
       const checked = [];
-      for (const pr of open) {
+      for (const pr of layers.filter((layer) => layer.state === "OPEN")) {
         checked.push(await selectionStatus(api, pr));
       }
       const live = new Map(checked.map(({ pr }) => [pr.number, pr]));
@@ -164,7 +163,7 @@ export function methodRow(
 
 export function mergeRows(
   panel: RowActions,
-  page: Pick<PageOf<"merge">, "layers" | "options" | "queueOnly" | "reason" | "parent">,
+  page: Pick<PageOf<"merge">, "layers" | "options" | "queueOnly" | "reason" | "parent" | "stackHeading">,
 ): Array<PullRow> {
   const { options } = page;
   const target = page.layers.at(-1);
@@ -195,14 +194,17 @@ export function mergeRows(
       ? "You need write access to merge in this repository."
       : queue === null
         ? "Merge queue status unavailable. Showing repository methods only."
-        : !methods.length
-          ? "No merge method is available. Review the branch rules on GitHub."
-          : queue
+        : !methods.length && !(page.reason && page.queueOnly)
+          ? "No merge method available."
+          : queue && !popup
             ? "GitHub uses a merge queue for this branch."
             : null;
   return [
     ...(popup ? [] : [row("Cancel", (cx) => panel.back(cx))]),
-    { heading: `Into ${base}`, tag: popup ? undefined : multiple ? `${open.length} PRs` : `#${target.number}` },
+    {
+      heading: page.stackHeading ? `${open.length} PR${open.length === 1 ? "" : "s"} → ${base}` : `Into ${base}`,
+      tag: popup ? undefined : multiple ? `${open.length} PRs` : `#${target.number}`,
+    },
     ...(!popup && multiple ? [prose(open.map((layer) => `#${layer.number}`).join(" → "))] : []),
     ...(page.reason ? [prose(page.reason)] : []),
     ...(notice ? [prose(notice)] : []),

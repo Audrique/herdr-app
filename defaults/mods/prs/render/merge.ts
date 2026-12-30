@@ -19,8 +19,10 @@ export function renderMergePopup(panel: PanelControls, frame: Frame, page: Page,
     panel.popupScroll.scroll_to_item(active);
     panel.reveal = false;
   }
+  const queueing =
+    page.kind === "confirm-action" && page.operation.kind === "merge" && page.operation.method === "queue";
   const message =
-    page.error || page.note || (page.loading ? "Checking merge options…" : page.posting ? "Updating GitHub…" : "");
+    page.error || page.note || (page.loading ? "Checking…" : page.posting ? (queueing ? "Queueing…" : "Merging…") : "");
   const preferred = rows.find((item) => item.preferred) ?? rows.find((item) => item.id?.startsWith("method:"));
   const body = measured
     ? renderList(panel, page, rows, t, reveal)

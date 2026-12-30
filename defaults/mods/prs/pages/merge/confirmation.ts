@@ -1,4 +1,5 @@
-import type { PullRow } from "../../../../types/pulls.js";
+import type { Detail, PullRow } from "../../../../types/pulls.js";
+import type { MergeResult, PullAction } from "../../github/mutations.js";
 import { mergeMethods, suggestedMessage } from "../../github/mutations.js";
 import { urlFor } from "../../shared/projects/checkout.js";
 import type { RowActions } from "../controls.js";
@@ -6,6 +7,28 @@ import { row } from "../controls.js";
 import { mergeParent } from "../navigation.js";
 import type { PageOf } from "../navigation.js";
 import { prose } from "../text.js";
+
+function mergeScope(layers: Array<Detail>) {
+  const open = layers.filter((pr) => pr.state === "OPEN");
+  return open.length === 1 ? `#${open[0].number}` : `${open.length} PRs`;
+}
+
+export function mergeTitle(action: Extract<PullAction, { kind: "merge" }>) {
+  const target = action.layers.at(-1);
+  const stack = target?.stack;
+  const verb = action.method === "queue" ? "Queue" : "Merge";
+  const scope = mergeScope(action.layers);
+  if (!stack) {
+    return `${verb} ${scope}?`;
+  }
+  const whole = stack.position === stack.size ? `stack #${stack.number} · ` : "";
+  return `${verb} ${whole}${scope} → ${stack.base.ref}?`;
+}
+
+export function resultTitle(layers: Array<Detail>, status: MergeResult["status"]) {
+  const verb = { merged: "Merged", enqueued: "Queued", pending: "Merge pending ·" }[status];
+  return `${verb} ${mergeScope(layers)}`;
+}
 
 export function confirmationRows(panel: RowActions, page: PageOf<"confirm-action">): Array<PullRow> {
   const { operation } = page;

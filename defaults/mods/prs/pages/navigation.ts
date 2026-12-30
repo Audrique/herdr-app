@@ -1,7 +1,7 @@
 import type { knownAgents } from "herdr";
 import type { Shared } from "../../../frontend.js";
 import type { Detail, FileChange, Comment, Anchor, Draft, Activity, Timeline, PullRow } from "../../../types/pulls.js";
-import type { BatchMethod, BatchPlan, MergeOptions, PullAction } from "../github/mutations.js";
+import type { BatchMethod, BatchPlan, MergeOptions, MergeResult, PullAction } from "../github/mutations.js";
 import type { Recipient } from "../review/delivery.js";
 import type { PatchLine } from "../review/patch.js";
 import type { FileBrowser } from "./changes/browser.js";
@@ -90,7 +90,7 @@ export type NewPage = PageState &
         queueOnly?: boolean;
         reason?: string;
       }
-    | { kind: "confirm-action"; operation: PullAction; editMessage?: boolean }
+    | { kind: "confirm-action"; operation: PullAction; editMessage?: boolean; result?: MergeResult }
     | { kind: "conversation"; pr: Detail; anchor?: Anchor; code?: string }
     | { kind: "files"; parent: Page; pr: Detail; n: number; files: Array<FileChange> }
     | {
@@ -228,6 +228,9 @@ function pageCommands(page: Page, rows: Array<PullRow>): Shared["nix-whistle.pr-
     const selected = rows[page.at];
     const row = selected?.tabs ? "tabs" : selected?.file ? "file" : "heading";
     return { page: "files", lines: 0, row };
+  }
+  if (page.kind === "confirm-action" && page.result) {
+    return { page: page.kind, lines: 0, action: "result" };
   }
   if (page.kind === "confirm-action" && rows[page.at]?.commitField) {
     return { page: page.kind, lines: 0, row: "commit" };
