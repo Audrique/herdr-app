@@ -2,6 +2,8 @@ import type { AsyncContext } from "gpui-kit";
 import type { Detail, Draft } from "../../../types/pulls.js";
 import type { Recipient } from "../review/delivery.js";
 import { sameScope } from "../github/responses.js";
+import { rejected } from "../github/receipts.js";
+import type { Observer } from "../github/receipts.js";
 import type { ReadScope } from "../github/responses.js";
 import { pullKey } from "../pages/navigation.js";
 import type { ReviewPanel } from "./review.js";
@@ -9,11 +11,24 @@ import type { Args, Target } from "./target.js";
 import { revisions, string } from "./target.js";
 
 export interface Outcome {
-  state: "preview" | "cancelled" | "failed" | "unconfirmed" | "handed-off" | "posted" | "created" | "appended";
+  state:
+    | "preview"
+    | "cancelled"
+    | "failed"
+    | "unconfirmed"
+    | "handed-off"
+    | "posted"
+    | "created"
+    | "appended"
+    | "queued"
+    | "merged"
+    | "pending";
   detail?:
     | { recipient: string; kept: number }
     | { published: number; warning?: string }
-    | { stack: number; added: number };
+    | { stack: number; added: number }
+    | { note: string; layers: Array<{ number: number; state: string }> };
+  observe?: (api: Observer) => Promise<Outcome>;
   error?: string;
 }
 
@@ -30,7 +45,15 @@ export interface Proposal {
   locks: Array<string>;
   preview:
     | { url: string; drafts: Array<Draft>; recipient?: Recipient; message?: string; keepsDrafts: boolean }
-    | { stack: number | null; destination: string; adding: Array<number>; tip?: number };
+    | { stack: number | null; destination: string; adding: Array<number>; tip?: number }
+    | {
+        method: string;
+        destination: string;
+        scope: string;
+        effect: string;
+        open: Array<number>;
+        warnings: Array<string>;
+      };
   execute(work: Execution): Promise<Outcome>;
 }
 
@@ -128,6 +151,17 @@ export class Confirmations {
       throw new Error("Unknown or expired token, or the session or checkout changed.");
     }
     if (name === "prs.result") {
+      if (ticket.outcome.observe) {
+        await verify(target, ticket.scope);
+        try {
+          ticket.outcome = await ticket.outcome.observe(target.api);
+        } catch (error) {
+          if (!rejected(error)) {
+            throw error;
+          }
+          ticket.outcome = { state: "failed", error: error.message };
+        }
+      }
       return response(ticket, token);
     }
     const proposal = ticket.proposal;
@@ -177,7 +211,7 @@ export class Confirmations {
       });
     } catch (error) {
       ticket.outcome = {
-        state: attempted ? "unconfirmed" : "failed",
+        state: attempted && !rejected(error) ? "unconfirmed" : "failed",
         error: error instanceof Error ? error.message : String(error),
       };
     } finally {

@@ -812,6 +812,28 @@ and each revision before using the same single-use confirmation flow.
 If the links or order change, inspect the proposal again. Only GitHub
 can confirm that it created or extended the stack.
 
+#### Merge a PR from the CLI
+
+```sh
+herdr-app do prs.preview --space "$space" --pane "$pane" --repo "$repo" --number 42 --head "$head" --base "$base" --action merge --method squash
+```
+
+Choose `merge`, `squash`, `rebase` or `queue` when GitHub allows it.
+Like **m** on a card, this includes the required lower layers of a
+native stack. To limit a selection explicitly, replace the number and
+commits with `--targets` and an array of pinned PRs. An exact selection
+must include every required open dependency. Review `pulls`, `preview.open`,
+the destination, commit effect and warnings before choosing whether to
+confirm. Confirmation checks the account, checkout, links, revisions and
+branch rules again.
+
+A `queued` or `pending` result is incomplete. `prs.result` checks the
+receipt and affected heads using read-only requests. A rejected merge
+reports `failed`. Only `merged` confirms completion. CI checks alone
+cannot establish the result. Automatic deletion of remote branches is
+controlled by GitHub repository settings. These commands do not remove
+local branches.
+
 #### List and refresh
 
 Moving between panes in one session keeps the current checkout, scroll

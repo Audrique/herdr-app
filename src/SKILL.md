@@ -67,6 +67,15 @@ Review the destination and additions. An append includes the current
 tip for validation and adds only the new layers. Use the same explicit
 confirmation workflow.
 
+To preview a merge use `prs.preview --action merge --method squash` with
+the same target, number and both commits. Other methods are `merge`,
+`rebase` and `queue` where allowed. A single stack PR includes lower
+dependencies. For an explicit set, use `--targets` with all pinned open
+layers. Check every affected PR, warning, destination and commit effect
+before seeking approval. `queued` and `pending` are incomplete. Read
+`prs.result` to reconcile without sending another write. Only `merged`
+confirms completion. Never infer it from check status.
+
 ## Show something when asked
 
 For PRs, use `herdr-app do prs.open --space "$space" --pane "$pane"

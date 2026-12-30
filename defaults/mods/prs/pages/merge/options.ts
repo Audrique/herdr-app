@@ -1,5 +1,6 @@
 import type { Context } from "gpui-kit";
 import type { github } from "../../github/client.js";
+import type { ReadScope } from "../../github/responses.js";
 import type { Activity, Detail, PullRow, Stack } from "../../../../types/pulls.js";
 import { behind, rebaseAllowed } from "../../github/rebase.js";
 import { mergeStatus } from "../../github/client.js";
@@ -80,11 +81,17 @@ function linkGuard(panel: RowActions, source: MergeSource) {
 
 // Only the preview may reuse review reads. Keep responses in stack
 // order, including when unrelated selections reply out of order.
-async function previewLayers(panel: RowActions, api: ReturnType<typeof github>, layers: Array<Detail>) {
-  const { page } = panel;
-  const { cache, scope } = panel.session;
-  const active = () => panel.page === page && panel.session.cache === cache && panel.session.scope === scope;
-  const client = scope ? cache.forPage(api, active) : api;
+async function previewLayers(
+  api: ReturnType<typeof github>,
+  layers: Array<Detail>,
+  scope?: ReadScope,
+  panel?: RowActions,
+) {
+  const page = panel?.page;
+  const cache = panel?.session.cache;
+  const active = () =>
+    !panel || (panel.page === page && panel.session.cache === cache && panel.session.scope === scope);
+  const client = scope && cache ? cache.forPage(api, active) : api;
   const open = layers.filter((layer) => layer.state === "OPEN");
   const checked = [];
   if (scope && open.length >= 4 && open.every((pr) => !!pr.stack)) {
@@ -94,7 +101,7 @@ async function previewLayers(panel: RowActions, api: ReturnType<typeof github>, 
           throw new Error("Preview cancelled.");
         }
         const group = open.slice(i, i + 25);
-        const records = await cache.preview(api, group, scope, active);
+        const records = cache ? await cache.preview(api, group, scope, active) : await api.stackPreview(group, scope);
         for (const [j, { live, activity }] of records.entries()) {
           checkPull(group[j], live);
           checked.push(previewStatus(live, activity));
@@ -121,6 +128,32 @@ async function previewLayers(panel: RowActions, api: ReturnType<typeof github>, 
     checked.push(...(await Promise.all(open.slice(i, i + 4).map((layer) => selectionStatus(client, layer)))));
   }
   return checked;
+}
+
+export async function reviewMerge(
+  api: ReturnType<typeof github>,
+  selected: Array<Detail>,
+  available: Array<Detail>,
+  source: MergeSource,
+  scope?: ReadScope,
+  panel?: RowActions,
+) {
+  const layers = await resolveScope(api, selected, available, source);
+  const target = layers.at(-1);
+  if (!target || target.state !== "OPEN") {
+    throw new Error("Choose an open pull request.");
+  }
+  const blocked = layers.find((pr) => pr.state !== "MERGED" && (pr.state !== "OPEN" || pr.isDraft));
+  if (blocked) {
+    throw new Error(`#${blocked.number} · ${blocked.isDraft ? "Draft" : "Closed"}`);
+  }
+  const checked = await previewLayers(api, layers, scope, panel);
+  const live = new Map(checked.map(({ pr }) => [pr.number, pr]));
+  const queue = checked.some(({ status }) => status.methods === "queue");
+  const warnings = checked.flatMap(({ pr, status }) =>
+    status.color === "ansi2" ? [] : [layers.length === 1 ? status.label : `#${pr.number} · ${status.label}`],
+  );
+  return { layers: layers.map((pr) => live.get(pr.number) ?? pr), queue, warnings };
 }
 
 export function listMerge(
@@ -153,31 +186,15 @@ export function listMerge(
     },
     cx,
     async (api) => {
-      const layers = await resolveScope(api, ordered, available, source);
-      if (target.state !== "OPEN") {
-        throw new Error(`#${target.number} is no longer open.`);
-      }
-      const blocked = layers.find((pr) => pr.state !== "MERGED" && (pr.state !== "OPEN" || pr.isDraft));
-      if (blocked) {
-        throw new Error(`#${blocked.number} · ${blocked.isDraft ? "Draft" : "Closed"}`);
-      }
-      const checked = await previewLayers(panel, api, layers);
-      const live = new Map(checked.map(({ pr }) => [pr.number, pr]));
-      const queue = checked.some(({ status }) => status.methods === "queue");
-      const reason = checked
-        .flatMap(({ pr, status }) =>
-          status.color === "ansi2" ? [] : [layers.length === 1 ? status.label : `#${pr.number} · ${status.label}`],
-        )
-        .join("\n");
-      const options = await loadOptions(
-        panel,
+      const { layers, queue, warnings } = await reviewMerge(
         api,
-        layers.map((pr) => live.get(pr.number) ?? pr),
-        queue,
-        reason,
-        parent,
-        heading,
+        ordered,
+        available,
+        source,
+        panel.session.scope,
+        panel,
       );
+      const options = await loadOptions(panel, api, layers, queue, warnings.join("\n"), parent, heading);
       return { ...options, requiredLinks: required(layers) };
     },
   );

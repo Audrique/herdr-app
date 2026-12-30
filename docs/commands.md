@@ -148,7 +148,7 @@ Read ordered GitHub stack membership and a compatible session proposal for creat
 
 ## `prs.preview`
 
-Preview comment (one draft ID), review or handoff with number/head/base. For create or append pass the ordered targets from prs.stack. Returns a five-minute single-use token. No writes.
+Preview comment (one draft ID), review or handoff with number/head/base. Create or append with targets from prs.stack. Merge by number or exact targets with method merge, squash, rebase or queue. Five-minute single-use token. No writes.
 
 | Argument | Required |
 |---|---|
@@ -161,6 +161,7 @@ Preview comment (one draft ID), review or handoff with number/head/base. For cre
 | `base` | no |
 | `id` | no |
 | `targets` | no |
+| `method` | no |
 
 ## `prs.confirm`
 
@@ -187,7 +188,7 @@ Cancel a pending PR preview without making any writes.
 
 ## `prs.result`
 
-Read a PR action's result in the current Desktop. No action is replayed.
+Read an action result. Check queued or pending merges against GitHub without replaying the write.
 
 | Argument | Required |
 |---|---|

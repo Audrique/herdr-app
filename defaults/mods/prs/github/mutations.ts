@@ -1,4 +1,4 @@
-import { mergeOutcome, validReceipt } from "./receipts.js";
+import { MergeRejected, mergeOutcome, validReceipt } from "./receipts.js";
 import { mergeReport, stackOrder } from "./responses.js";
 import type { Activity, Detail, MergeMessage, MergePolicy, Stack } from "../../../types/pulls.js";
 import type { github } from "./client.js";
@@ -354,7 +354,9 @@ async function mergeDirect(client: Client, pr: Detail, method: keyof typeof merg
     ...fields,
   );
   if (result.merged === false) {
-    throw new Error(typeof result.message === "string" ? result.message : "GitHub could not merge this pull request.");
+    throw new MergeRejected(
+      typeof result.message === "string" ? result.message : "GitHub could not merge this pull request.",
+    );
   }
   return {
     status: result.merged === true ? "merged" : "pending",
