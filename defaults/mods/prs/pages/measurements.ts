@@ -13,14 +13,18 @@ export function cardSizes(rows: Array<PullRow>) {
     if (item.mapHeader) {
       return 128;
     }
+    if (item.id === "session" || item.id === "repository") {
+      return 32;
+    }
+    if (item.number) {
+      // One title line, metadata, vertical padding and divider.
+      return 40;
+    }
     if (item.heading || item.trunk) {
       return 38;
     }
     if (item.pr) {
       return item.mapLabel ? 102 : item.position ? 78 : 84;
-    }
-    if (item.number) {
-      return 84;
     }
     if (item.text) {
       return 64;

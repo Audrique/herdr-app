@@ -36,7 +36,7 @@ function renderMeasuredList(
       .when(included, (el) => el.bg(VISUAL_BACKGROUND))
       .when(!!item.action && !range, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)));
     if (sizes) {
-      line.h(sizes[index] - 3).justify_center();
+      line.h(item.number ? sizes[index] : sizes[index] - 3).justify_center();
     }
     const card = mark(paintRow(line, item, t, !!sizes), selected, 6, included ? VISUAL_SECONDARY : undefined);
     return sizes

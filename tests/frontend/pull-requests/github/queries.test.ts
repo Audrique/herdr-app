@@ -163,7 +163,7 @@ test("one list query covers 16 linked open PRs and proposes the two layers above
   expect(calls).toEqual(["graphql"]);
   expect(rows()[1].banner).toMatchObject({ number: 30, base: "main", size: count, proposed: 2 });
   expect(rows().filter((r: { pr?: unknown }) => r.pr)).toHaveLength(count);
-  expect(cardSizes(rows().slice(0, -1))?.slice(0, 3)).toEqual([38, 36, 78]);
+  expect(cardSizes(rows().slice(0, -1))?.slice(0, 3)).toEqual([32, 36, 40]);
   expect(cardSizes(rows().slice(0, 4))).toBeUndefined();
   expect(panel.session.pulls[0].stack).toBeNull();
   expect(panel.session.pulls.at(-1)?.stack).toMatchObject({ number: 30, position: 1, size: count - 2 });

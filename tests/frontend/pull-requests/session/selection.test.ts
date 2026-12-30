@@ -1,10 +1,11 @@
-import { cardStep } from "../../../../defaults/mods/prs/pages/measurements.ts";
+import { cardSizes, cardStep } from "../../../../defaults/mods/prs/pages/measurements.ts";
 import type { NewPage } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { preparePage, rowId, viewContext } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
 import { patchView } from "../../../../defaults/mods/prs/review/patch.ts";
 import { currentPage, place, required, tasks, view, visiblePage } from "../fixtures/panel";
-import { draft, file, parent, pr, repo, store } from "../fixtures/pulls";
+import { draft, file, parent, pr, pull, repo, store } from "../fixtures/pulls";
+import { stackMembers } from "../fixtures/stacks";
 import { expect, test } from "bun:test";
 
 test("a report moving another PR ahead of the selected one cannot redirect Enter or a click", () => {
@@ -132,6 +133,22 @@ test("a queued activation cannot run a replacement agent command under the same 
   panel.navigate("pick", { notify() {} });
   panel.pick(page, rowId(rows[2]), { notify() {} });
   expect(actions).toEqual([]);
+});
+
+test("paging across a stack and the repository heading lands on the first standalone PR", () => {
+  const { panel } = view();
+  panel.session.checkout = new Review(store(), "s", repo);
+  panel.session.review.associate([10, 11, 12]);
+  panel.session.pulls = [...stackMembers, ...Array.from({ length: 10 }, (_, i) => pull(20 + i, `topic-${i}`, "main"))];
+  const page = place(panel, { kind: "list" });
+  const rows = panel.rows(page).slice(0, -1);
+  const sizes = required(cardSizes(rows));
+  expect(rows[0]).toMatchObject({ id: "session", tag: "3" });
+  expect(rows[5]).toMatchObject({ id: "repository", tag: "10" });
+  expect(sizes.slice(0, 7)).toEqual([32, 36, 40, 40, 40, 32, 40]);
+  const next = cardStep(sizes, 0, 220, 1);
+  expect(rowId(rows[next])).toBe("pr:20");
+  expect(next + cardStep(sizes, next, 220, -1)).toBe(0);
 });
 
 test("page movement counts the actual card heights, including from the pinned refresh button", () => {
