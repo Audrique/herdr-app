@@ -366,77 +366,50 @@ those files or the generated guide. The app rewrites them on start.
   Return one concise marked Brief as instructed. Treat the prior file named
   by `HERDR_PREVIOUS_BRIEF` as evidence only. Keep secrets and transcripts
   out of the report. Herdr saves it locally. Leave Git operations to the user.
-- `U p` loads all open PRs and drafts from the local github.com origin
-  using `gh api`. Herdr verifies both commit IDs before showing file changes
-  or posting a review. Enter on This session or Other open PRs folds each
-  group independently. The header refresh icon or `R` refreshes
-  the list or Conversation, bypassing cached answers. Pane focus alone keeps
-  the reviewed checkout. Use `R` to open another checkout's list. **Recent** indicates
-  reuse within 30 seconds after validating the account, repository,
-  checkout and session. The open
-  list loads GitHub stack positions together where available. Verified file
-  pages are keyed to both revisions. After refreshing Conversation, f keeps
-  the last file and line if both commits match. Publishing always rechecks GitHub.
-  Use `gg` and `G` to reach the first and last PR, layer, post, file or line.
-  Use `j/k` for nearby actions and headings. Shift+Tab from content reaches
-  the toolbar. Esc or Backspace returns directly. After creating a PR, report its URL from your own
-  terminal, for example `hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
-  Substitute the actual number and URL. The visible list updates on reports,
-  when work finishes and every 30 seconds. It remembers a unique open PR
-  for the current branch and its matching same-repository base chain.
-  Conversation displays the description, comments and submitted reviews.
-  Choose Load earlier activity for older pages. Inline threads are limited
-  to the last 100 comments. A PR can list another linked local session.
-  Use Resume with its name to return to that session.
-  Use Link to session in Conversation or enter a number or same-origin URL
-  under Link a pull request.
-  Relinking restores local drafts. Preview stack shows a possible chain of
-  open session PRs. The stack badge by the PR state or in the selected
-  card’s toolbar opens the loaded layers across both list sections with
-  the current one highlighted. From a card use Shift+Tab, 0 and Enter.
-  Ctrl+D and Ctrl+U page through long lists and stack previews.
-  Browsing changes no links. Create stack on GitHub
-  in the preview and Merge pull request in Conversation require confirmation.
-  A matching chain above the current tip appears in the same preview.
-  Use Add to stack to confirm just the new layers from bottom to top.
-  In the PR list `v` or Shift+V selects open cards. Extend with `j/k`, `gg`
-  or `G`, Space to skip/restore. `m` reviews merging clean PRs in list order;
-  `x` reviews closing them on GitHub. Both require confirmation, report
-  progress and stop on failure. In the list popup, selecting a merge
-  method focuses the final action. Enter confirms it. Use x or × to
-  dismiss. Refresh result checks an uncertain outcome without resubmitting.
-  Switching desktop workspaces preserves the popup. Returning never
-  confirms an action. Review again if the session or checkout changed.
-  Cards show merge status. Refresh if GitHub is still checking or reports
-  conflicts. Press m or choose Merge pull request below the checks to review available methods.
-  Press ? in a stack preview, Conversation or a diff for its own shortcuts.
-  Merge checks repository methods and the target branch's queue.
-  GitHub’s preferred method is selected when available. For a single
-  merge commit or squash, press i on the suggested title or description
-  to edit it. Esc returns to navigation. GitHub enforces checks, reviews,
-  branch rules and automatic branch deletion.
-  Check the method preview and confirmation for the destination and
-  commit count. Already merged layers do not add commits.
-  Press m on a stacked PR to include its open dependencies below it.
-  Select those layers explicitly in Visual mode. Press m on the stack
-  heading for the entire stack. Squash creates one commit per PR.
-  Check the full list and target branch before confirming. Rebase stack
-  on GitHub opens the PR in a browser; GitHub offers the rebase when
-  needed. Refresh before reviewing the updated stack.
-  Press Tab, then h/l or 0/$ and Enter for Conversation or Files changed. In the diff, [ and ] move
-  between files, { and } jump between hunks. Use Ctrl+D and Ctrl+U for
-  pages of code. Returning to a file restores the selected line.
-  Press f in Conversation for Files changed. Long lists keep the PR title and tabs
-  visible as you page through checks, reviews or files with Ctrl+D or Ctrl+U. Press Enter to
-  open a file. The bracket keys cross batches of 100 files.
-  Press f in Files changed or a diff for the file browser. Wider panels show
-  changed files beside the code. Resizing keeps your place. In the browser use
-  i to filter paths, j/k to select, h/l for another batch and Enter to open
-  or Esc to cancel. In a diff, h/l pans, 0/$ jumps to either edge and i drafts a comment. Back
-  returns to the current file in Files changed. In narrow panels, hover over the
-  filename for its full path. Use the arrows in the file strip to step files.
-  v or Shift+V starts Visual Line. Extend with j/k and press c to open
-  the comment popup over the diff. Done keeps the draft locally.
+- `U p` loads open PRs, including drafts, from the local github.com origin via
+  `gh api`. Report a new PR from your own terminal with its actual number and URL,
+  e.g. `hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
+  The list updates on reports, work completion and every 30 seconds. Herdr links
+  the unique matching PR and its same-repository base chain. Enter folds either
+  group. Pane changes keep the checkout. Use `R` to adopt a different checkout
+  or refresh the list or Conversation. **Recent** indicates reuse within
+  30 seconds after verifying the account, repository, session and checkout.
+  Use `gg/G` for first/last content, `j/k` for adjacent rows including actions,
+  Ctrl+D/U to page, Shift+Tab for the toolbar, Esc or Backspace to return.
+  Press ? for local shortcuts. Conversation shows comments and reviews. Load
+  earlier activity for older pages. Inline threads show the last 100 comments.
+  Resume opens a linked session. Link to session or enter a PR number or
+  same-origin URL under Link a pull request. Relinking restores local drafts.
+  Click the stack badge or press Shift+Tab, 0, Enter from a card. Browse loaded
+  layers across both groups without changing links. Preview stack shows a
+  suggested chain. Confirm Create stack or Add to stack after reviewing the
+  new layers in base-to-tip order.
+  In the list `v` or Shift+V selects open cards. Extend with `j/k` or `gg/G`,
+  Space to skip or restore. Review a merge with `m` or a close with `x`.
+  Independent PRs run in list order after confirmation and stop on failure.
+  On a stacked PR, `m` includes its open dependencies. Select them explicitly
+  in Visual mode. The stack heading covers the entire stack. Check every PR,
+  the destination and the commit count. Squash adds one commit per open PR.
+  GitHub enforces checks, reviews, branch rules, queue and branch deletion
+  settings. Herdr offers the preferred method when allowed. For one merge or
+  squash, press i to edit the suggested title or description, then Esc.
+  Choosing a method focuses the final action. Enter confirms, x or × dismisses.
+  Workspace switches preserve the popup without submitting. Review again after
+  a session or checkout change. Refresh result checks an uncertain outcome
+  without resubmitting. CI status alone cannot confirm a merge.
+  Rebase stack rewrites eligible branches without merging. Confirm only after
+  reviewing the target. Herdr uses a temporary checkout and one atomic push
+  with leases on the original revisions. Rebase and merge lands the PRs.
+  Use Tab, h/l or 0/$ and Enter for Conversation or Files changed. Press f
+  in Conversation to see files. Herdr verifies both commits before showing
+  changes or posting a review. Returning restores the file and line if both match.
+  Press f in files or a diff to browse. Wider panels put files beside code.
+  Resize without losing selection. Use i to filter paths, j/k to select, h/l for
+  another batch, Enter to open or Esc to cancel. Hover for a truncated path.
+  In a diff, [ and ] step across files and batches of 100, { and } jump hunks,
+  h/l pans and 0/$ jumps to either edge. Back returns to the current file.
+  Press i to draft a comment or v or Shift+V, j/k and c for a range.
+  Done keeps the draft locally.
   Review (r) collects local comments for this PR. A person can send the
   whole review to a new agent or the idle agent beside the utility.
   Verify the checkout and revision before addressing each note. Report
