@@ -90,6 +90,11 @@ export function actionPanel(
     expect(at).toBeGreaterThanOrEqual(0);
     page.at = page.selection.reconcile(rows, at);
     panel.navigate("pick", cx);
+    // Keyboard movement applies to the controls painted on the new page.
+    const next = currentPage(panel);
+    if (next !== page && !next.loading) {
+      next.at = next.selection.reconcile(panel.rows(next), next.at);
+    }
   }
   return {
     calls,

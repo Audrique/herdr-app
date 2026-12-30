@@ -1,5 +1,7 @@
+import type { Context } from "gpui-kit";
 import type { Theme } from "../../../frontend.js";
-import { activeVisit } from "../checkout.js";
+import { canRefresh } from "../pages/cursor.js";
+import type { PageControl } from "../pages/navigation.js";
 import { backLabel, previousPage, reviewable } from "../pages/navigation.js";
 import type { Frame, PanelControls } from "./controls.js";
 import { actionButton, shortcut, tooltip } from "./controls.js";
@@ -7,15 +9,10 @@ import { icon } from "./stack.js";
 import { h_flex } from "gpui-base";
 import { div, svg } from "gpui-kit";
 
-export function renderToolbar(
-  panel: PanelControls,
-  frame: Frame,
-  t: Theme,
-  refresh: boolean,
-  onRefresh: boolean,
-  popup = false,
-) {
-  const { page, visit, view, keys, sessionColor } = frame;
+export function renderToolbar(panel: PanelControls, frame: Frame, t: Theme, popup = false) {
+  const { page, view, keys, sessionColor } = frame;
+  const active = (control: PageControl) => page === panel.page && page?.control === control && !panel.typing;
+  const activate = (control: PageControl) => (cx: Context) => page && panel.activateControl(page, control, cx);
   const pr = reviewable(page);
   const parent = page && previousPage(page);
   const back = page?.kind === "files" ? "Conversation" : parent ? backLabel(parent) : "";
@@ -40,14 +37,10 @@ export function renderToolbar(
     .when(!popup && !!parent, (el) =>
       el.child(
         panel.nav.mark(
-          actionButton(
-            panel,
-            "pr-back",
-            panel.narrow ? "←" : `← ${back}`,
-            (cx) => panel.current(page) && panel.back(cx),
-            t,
-          ).tooltip(tooltip(`Back to ${back}`, [keys?.cancel, keys?.back].filter(Boolean).join(" or "))),
-          !!page?.onBack && !panel.typing,
+          actionButton(panel, "pr-back", panel.narrow ? "←" : `← ${back}`, activate("back"), t).tooltip(
+            tooltip(`Back to ${back}`, [keys?.cancel, keys?.back].filter(Boolean).join(" or ")),
+          ),
+          active("back"),
         ),
       ),
     )
@@ -71,28 +64,30 @@ export function renderToolbar(
     )
     .when(action === "create" || action === "extend", (el) =>
       el.child(
-        actionButton(
-          panel,
-          "pr-stack-action",
-          action === "extend" ? "Add to stack…" : "Create stack…",
-          (cx) => page && panel.pick(page, action + "-stack", cx),
-          t,
-        )
-          .text_color(t.accent)
-          .tooltip(tooltip("Review order", keys?.stackAction)),
+        panel.nav.mark(
+          actionButton(
+            panel,
+            "pr-stack-action",
+            action === "extend" ? "Add to stack…" : "Create stack…",
+            activate("stack-action"),
+            t,
+          )
+            .text_color(t.accent)
+            .tooltip(tooltip("Review order", keys?.stackAction)),
+          active("stack-action"),
+        ),
       ),
     )
     .when(!!pr, (el) =>
       el.child(
-        actionButton(
-          panel,
-          "pr-review",
-          !reviewCount ? "Review" : `Review (${reviewCount})`,
-          (cx) => page && panel.reviewPage(page, cx),
-          t,
-        )
-          .text_color(t.accent)
-          .tooltip(tooltip("Review local comments", page?.kind === "diff" && page.browsing ? undefined : keys?.review)),
+        panel.nav.mark(
+          actionButton(panel, "pr-review", !reviewCount ? "Review" : `Review (${reviewCount})`, activate("review"), t)
+            .text_color(t.accent)
+            .tooltip(
+              tooltip("Review local comments", page?.kind === "diff" && page.browsing ? undefined : keys?.review),
+            ),
+          active("review"),
+        ),
       ),
     )
     .when(page?.kind === "list" && !page.loading && page.refreshing, (el) =>
@@ -107,7 +102,7 @@ export function renderToolbar(
           .tooltip(tooltip("Loaded within 30 seconds", shortcut(keys?.refresh, "to refresh"))),
       ),
     )
-    .when(refresh, (el) =>
+    .when(!!page && canRefresh(page), (el) =>
       el.child(
         panel.nav.mark(
           div()
@@ -119,34 +114,31 @@ export function renderToolbar(
             .text_color(t.muted)
             .hover((el) => el.bg(t.hover).text_color(t.foreground))
             .tooltip(tooltip("Refresh", keys?.refresh))
-            .on_click((_e, cx) => page && panel.pick(page, "refresh", cx))
+            .on_click((_e, cx) => activate("refresh")(cx))
             .child(svg("mods/workspace-chrome/refresh.svg").size(15)),
-          onRefresh,
+          active("refresh"),
         ),
       ),
     )
     .when(popup && !page?.posting, (el) =>
       el.child(
         panel.nav.mark(
-          actionButton(panel, "pr-merge-close", "×", (cx) => page && panel.dismissMerge(page, cx), t).tooltip(
-            tooltip("Close", keys?.close),
-          ),
-          !!page?.onBack && !panel.typing,
+          actionButton(panel, "pr-merge-close", "×", activate("close"), t).tooltip(tooltip("Close", keys?.close)),
+          active("close"),
         ),
       ),
     )
     .when(!popup, (el) =>
       el.child(
-        actionButton(
-          panel,
-          "pr-close",
-          "×",
-          () => {
-            if (page === panel.page && visit?.key === activeVisit()?.key) {
-              panel.nav.close();
-            }
-          },
-          t,
+        panel.nav.mark(
+          actionButton(
+            panel,
+            "pr-close",
+            "×",
+            (cx) => (page ? activate("close")(cx) : !panel.page && panel.nav.close()),
+            t,
+          ),
+          active("close"),
         ),
       ),
     );

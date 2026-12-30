@@ -18,7 +18,7 @@ export function renderPatch(
 ) {
   const { size, gutterWidth, max } = patchMetrics(page, panel.patchWidth);
   const mono = settings().font_family ?? "JetBrains Mono";
-  const selected = !preview && panel.nav.inside && !page.onBack && page.browsing === undefined ? page.at : -1;
+  const selected = !preview && panel.nav.inside && !page.control && page.browsing === undefined ? page.at : -1;
   const selection = preview ?? (page.visual === undefined ? null : visualLines(page.visual, page.at));
   const cursorColor = selection ? VISUAL_ACCENT : t.accent;
   const mark = fieldOutline("prs", true, selection ? VISUAL_ACCENT : undefined);

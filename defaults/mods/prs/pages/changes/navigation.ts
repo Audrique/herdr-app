@@ -3,9 +3,9 @@ import type { PageReads } from "../../session/cache.js";
 import { availableFiles, FILES_PER_BATCH, fileBatches, fileOffset } from "../../github/files.js";
 import { FILE_HEIGHT } from "../measurements.js";
 import { patchView } from "../../review/patch.js";
-import { ListSelection, listIndex } from "../../shared/input/selection.js";
+import { listIndex } from "../../shared/input/selection.js";
 import type { NewPage, Page, PageOf, PageUpdate } from "../navigation.js";
-import { preparePage, rowId } from "../navigation.js";
+import { preparePage, PageSelection } from "../navigation.js";
 import { FileBrowser } from "./browser.js";
 import type { InputState, VirtualListScrollHandle } from "gpui-base";
 import type { AsyncContext, Context } from "gpui-kit";
@@ -42,12 +42,12 @@ function changesPage(pr: Detail, n: number, parent: Page, overview: Page): PageO
 
 export class ChangeNavigator {
   private readonly panel: ChangeHost;
-  private readonly last = new WeakMap<Page, Pick<PageOf<"files">, "n" | "at" | "resume">>();
+  private readonly last = new WeakMap<Page, Pick<PageOf<"files">, "n" | "at" | "resume" | "selection">>();
 
   remember(page: PageOf<"files">) {
     if (!page.loading && !page.error && page.files.length) {
-      const { n, at, resume } = page;
-      this.last.set(page.parent, { n, at, resume });
+      const { n, at, resume, selection } = page;
+      this.last.set(page.parent, { n, at, resume, selection });
     }
   }
 
@@ -60,7 +60,7 @@ export class ChangeNavigator {
     this.panel = panel;
   }
 
-  showBatch(pr: Detail, n: number, cx: Context, saved?: Pick<PageOf<"files">, "at" | "resume">) {
+  showBatch(pr: Detail, n: number, cx: Context, saved?: Pick<PageOf<"files">, "at" | "resume" | "selection">) {
     const parent = this.panel.page?.kind === "files" ? this.panel.page.parent : this.panel.page;
     if (!parent) {
       return;
@@ -73,7 +73,8 @@ export class ChangeNavigator {
   }
 
   browseList(list: PageOf<"files">, cx: Context) {
-    const file = this.panel.rows(list)[list.at]?.file ?? list.files[0];
+    const picked = list.selection.pick(this.panel.rows(list), list.at);
+    const file = picked && (picked.item.file ?? list.files[0]);
     if (file) {
       this.browse(this.openFile(list, file, cx), "browse-files", cx);
     }
@@ -120,7 +121,7 @@ export class ChangeNavigator {
       this.panel.nav.select();
       this.panel.fileInput.set_value("");
       page.browsing = new FileBrowser(page.parent.n, page.parent.files, page.file);
-      page.onBack = false;
+      page.control = undefined;
       page.visual = undefined;
       page.note = undefined;
     } else if (key === "pick") {
@@ -196,7 +197,7 @@ export class ChangeNavigator {
     }
     const list =
       browser && browser.n !== page.parent.n
-        ? { ...page.parent, files: browser.files, n: browser.n, selection: new ListSelection<PullRow>(rowId) }
+        ? { ...page.parent, files: browser.files, n: browser.n, selection: new PageSelection("files") }
         : page.parent;
     this.openFile(list, next, cx);
   }
@@ -216,7 +217,7 @@ export class ChangeNavigator {
       return;
     }
     this.panel.nav.select();
-    page.onBack = false;
+    page.control = undefined;
     page.visual = undefined;
     page.note = undefined;
     page.at = start + 1;

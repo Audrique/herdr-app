@@ -19,19 +19,6 @@ export const row = (
   id = `action:${title}`,
 ) => ({ title, action, subtitle, tag, id });
 
-// Keep G then Enter as the keyboard route to the header icon.
-export function refreshControl(panel: RowActions, pr?: Detail) {
-  return row("", (cx) => (pr ? panel.open(pr.number, cx, true) : panel.refresh(cx)), null, null, "refresh");
-}
-
-export function tabRow(panel: RowActions, page: Page) {
-  return {
-    id: "tabs",
-    tabs: true,
-    action: (cx: Context) => panel.switchTab(page, page.tab ?? (page.kind === "files" ? 0 : 1), cx),
-  };
-}
-
 export interface RowActions {
   readonly session: PullSession;
   readonly page: Page | null;

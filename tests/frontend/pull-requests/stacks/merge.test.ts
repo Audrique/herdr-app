@@ -3,8 +3,7 @@ import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
 import { actionPanel, queueResponse } from "../fixtures/merge";
 import { currentPage, place, visiblePage } from "../fixtures/panel";
 import { repo, rest, store } from "../fixtures/pulls";
-import { foundation, middle } from "../fixtures/stacks";
-import { baseLayer, liveTip } from "./publication.test";
+import { baseLayer, foundation, liveTip, middle } from "../fixtures/stacks";
 import { expect, test } from "bun:test";
 
 test("a stale or hidden confirmation can't merge or create a stack under a changed session", async () => {
@@ -92,7 +91,7 @@ test("session and repository headings open the popup and submit a single merge t
     expect(currentPage(panel).title).toBe("Merge stack #42 · 2 PRs → master?");
     expect(previewCalls).toHaveLength(0);
     expect(panel.rows(currentPage(panel)).some((row) => row.commitField)).toBeFalse();
-    expect(viewContext(currentPage(panel))).toMatchObject({ popup: true, row: "back" });
+    expect(viewContext(currentPage(panel))).toMatchObject({ popup: true, row: "toolbar" });
     expect(calls.some((args) => args.includes("PUT"))).toBeFalse();
     panel.navigate("last", cx);
     pick(title.slice(0, -1));
@@ -208,7 +207,7 @@ test("the stack popup confirms a cascading rebase separately from rebase and mer
       const confirmation = visiblePage(panel, "confirm-action");
       expect(confirmation.operation.kind).toBe("restack");
       expect(confirmation.title).toBe("Rebase stack #42 → master?");
-      expect(confirmation.onBack).toBeTrue();
+      expect(confirmation.control).toBe("close");
       expect(panel.rows(confirmation).at(-1)?.title).toBe("Confirm rebase");
       expect(opened).toEqual([]);
       panel.navigate("pick", cx);
@@ -237,8 +236,9 @@ test("the rebase disclosure links each PR and distinguishes unchanged branches f
   pick("Rebase stack");
   const page = visiblePage(panel, "confirm-action");
   page.actionTitle = "Rebase stack #42";
-  page.onBack = false;
+  page.control = undefined;
   page.title = "Rebased 1 PR";
+  page.selection.resetList();
   page.result = { status: "rebased", note: page.title, changed: [11] };
   pick("Pull requests");
   expect(

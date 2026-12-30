@@ -10,7 +10,7 @@ import { div } from "gpui-kit";
 
 export function renderMergePopup(panel: PanelControls, frame: Frame, page: Page, list: PageOf<"list">, t: Theme) {
   const { rows, previous, keys } = frame;
-  const active = panel.nav.inside && !panel.typing && !page.onBack ? page.at : -1;
+  const active = panel.nav.inside && !panel.typing && !page.control ? page.at : -1;
   const reveal = active >= 0 && (panel.reveal || previous !== page.at);
   // A large selection already uses the virtual list behind the dialog.
   // Use measured rows for long lists of warnings or results.
@@ -48,7 +48,7 @@ export function renderMergePopup(panel: PanelControls, frame: Frame, page: Page,
         );
   const content = v_flex()
     .min_h(0)
-    .child(renderToolbar(panel, frame, t, false, false, true))
+    .child(renderToolbar(panel, frame, t, true))
     .when(!!message, (el) =>
       el.child(
         div()
@@ -83,8 +83,8 @@ export function renderMergePopup(panel: PanelControls, frame: Frame, page: Page,
     .relative()
     .flex_1()
     .min_h(0)
-    .child(renderToolbar(panel, { ...frame, page: list, view: null }, t, true, false))
+    .child(renderToolbar(panel, { ...frame, page: list, view: null }, t))
     .child(sessionPath(frame, panel.session.review.repo, t))
-    .child(renderList(panel, list, background.slice(0, -1), t, false))
+    .child(renderList(panel, list, background, t, false))
     .child(v_flex().absolute().inset_0().bg("#00000080").p(10).items_center().justify_center().child(popup));
 }

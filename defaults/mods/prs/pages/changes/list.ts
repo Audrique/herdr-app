@@ -1,7 +1,7 @@
 import { fileBatches, FILE_LIMIT } from "../../github/files.js";
 import type { PullRow } from "../../../../types/pulls.js";
 import type { RowActions } from "../controls.js";
-import { row, tabRow } from "../controls.js";
+import { row } from "../controls.js";
 import type { PageOf } from "../navigation.js";
 import { nativeStack, stackBanner } from "../pulls/stack.js";
 import { prose } from "../text.js";
@@ -45,7 +45,7 @@ export function fileRows(panel: RowActions, page: PageOf<"files">): Array<PullRo
       compact: panel.short,
       action: stack ? stackBanner(panel, stack, pr.number).action : undefined,
     },
-    tabRow(panel, page),
+    { id: "tabs", tabs: true },
     ...(n > 1 ? [row("Previous files", (cx) => panel.changes.showBatch(pr, n - 1, cx))] : []),
     ...page.files.map((file) => ({
       file,

@@ -4,7 +4,7 @@ import type { Detail } from "../../../../defaults/types/pulls.ts";
 import { actionPanel } from "../fixtures/merge";
 import { currentPage, required, visiblePage } from "../fixtures/panel";
 import { fork, pull, repo, rest } from "../fixtures/pulls";
-import { foundation, middle, stackMembers, top } from "../fixtures/stacks";
+import { baseLayer, baseStack, liveTip, stackMembers, top } from "../fixtures/stacks";
 import { expect, test } from "bun:test";
 
 test("creating a suggested GitHub stack confirms every layer bottom to top including drafts", async () => {
@@ -38,12 +38,6 @@ test("creating a suggested GitHub stack confirms every layer bottom to top inclu
   ]);
   expect(refreshed()).toContain("Created GitHub stack #41");
 });
-
-export const baseStack = { number: 42, size: 2, base: { ref: "master" } };
-
-export const baseLayer = { ...foundation, stack: { ...baseStack, position: 1 } };
-
-export const liveTip = { ...middle, stack: { ...baseStack, position: 2 } };
 
 const extension = {
   ...pull(13, "last", top.headRefName),

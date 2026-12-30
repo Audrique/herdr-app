@@ -64,6 +64,7 @@ test("Files changed, Back and prepending older activity preserve the selected co
     if (pointer) {
       panel.switchTab(page, 1, cx);
     } else {
+      panel.navigate("next-region", cx);
       panel.navigate("right", cx);
       panel.navigate("pick", cx);
     }
@@ -123,10 +124,14 @@ test("a repeated history cursor and a late page after leaving never overwrite th
   }
 });
 
-test("page down from the tabs starts reading a tall description", async () => {
+test("page down in pinned tabs leaves the tall description in place until returning to it", async () => {
   const { page, scroll, cx, panel } = await reader();
-  page.at = page.selection.indexOf("tabs");
+  panel.navigate("next-region", cx);
+  expect(page.control).toBe("conversation");
   scroll.position.offset = 0;
+  panel.navigate("page-down", cx);
+  expect(scroll.position.offset).toBe(0);
+  panel.navigate("previous-region", cx);
   panel.navigate("page-down", cx);
   expect(page.at).toBe(page.selection.indexOf("body"));
   expect(scroll.position.offset).toBe(328);

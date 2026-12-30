@@ -8,7 +8,7 @@ import { renderDiff } from "./diff/files.js";
 import { patchHeight } from "./diff/geometry.js";
 import { renderDiffHints, renderFileStrip } from "./diff/navigation.js";
 import { renderList } from "./list.js";
-import { mergeParent } from "../pages/navigation.js";
+import { commentButtons, mergeParent } from "../pages/navigation.js";
 import { renderMergePopup } from "./merge.js";
 import { renderToolbar, sessionPath } from "./toolbar.js";
 import { Input, v_flex } from "gpui-base";
@@ -18,8 +18,6 @@ import { settings } from "herdr";
 
 export function renderPanel(panel: PanelControls, frame: Frame, t: Theme) {
   const { page, rows, previous, visit, keys } = frame;
-  const refresh = (page?.kind === "list" || page?.kind === "detail") && rows.at(-1)?.id === "refresh";
-  const onRefresh = refresh && !page?.onBack && page?.at === rows.length - 1;
   const normal = (_e: unknown, cx: Context) => panel.leaveInput(cx);
   const root = v_flex()
     .id("prs")
@@ -52,13 +50,13 @@ export function renderPanel(panel: PanelControls, frame: Frame, t: Theme) {
   if (list && page) {
     return panel.nav.frame(root.child(renderMergePopup(panel, frame, page, list, t)));
   }
-  root.child(renderToolbar(panel, frame, t, refresh, onRefresh));
+  root.child(renderToolbar(panel, frame, t));
   if (!page) {
     return panel.nav.frame(
       root.child(div().p(14).text_color(t.muted).child("Select a local session and terminal to review pull requests.")),
     );
   }
-  const composing = page.kind === "edit" && page.parent?.kind === "diff";
+  const composing = commentButtons(page);
   if (page.kind === "diff") {
     root.child(renderFileStrip(panel, page, t, keys));
   } else if (visit && panel.session.checkout && !composing && page.kind === "list") {
@@ -114,7 +112,7 @@ export function renderPanel(panel: PanelControls, frame: Frame, t: Theme) {
   }
   if (rows.length) {
     const diff = page.kind === "diff";
-    const reveal = !onRefresh && page.at >= 0 && (panel.reveal || previous !== page.at);
+    const reveal = !page.control && page.at >= 0 && (panel.reveal || previous !== page.at);
     if (reveal && diff) {
       // The native default scrolls just far enough to reveal its target.
       // Request the cursor directly for motion, including G and paging.
@@ -133,9 +131,7 @@ export function renderPanel(panel: PanelControls, frame: Frame, t: Theme) {
       page.top = undefined;
     }
     panel.reveal = false;
-    root.child(
-      diff ? renderDiff(panel, page, t, keys) : renderList(panel, page, refresh ? rows.slice(0, -1) : rows, t, reveal),
-    );
+    root.child(diff ? renderDiff(panel, page, t, keys) : renderList(panel, page, rows, t, reveal));
     if (diff) {
       root.child(renderDiffHints(panel, page, t, frame));
     }

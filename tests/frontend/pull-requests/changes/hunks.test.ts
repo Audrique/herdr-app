@@ -125,7 +125,7 @@ test("Visual Line skips discussions, extends backwards, cancels and opens the lo
   }
   expect(viewContext(page)).toEqual({ page: "diff", lines: 3, hunks: true });
   expect(viewContext(page)).not.toHaveProperty("row");
-  expect(viewContext({ ...page, onBack: true }).row).toBe("back");
+  expect(viewContext({ ...page, control: "back" }).row).toBe("back");
   expect(viewContext({ ...page, at: 0 }).row).toBe("heading");
   expect(viewContext({ ...page, at: 4 }).row).toBe("thread");
   expect(page.at).toBe(2);

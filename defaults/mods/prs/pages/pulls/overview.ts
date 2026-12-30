@@ -2,7 +2,7 @@ import type { PullRow } from "../../../../types/pulls.js";
 import { checkStatus } from "../../github/client.js";
 import { location, neighbors, sessionStacks } from "../../review/drafts.js";
 import type { RowActions } from "../controls.js";
-import { refreshControl, row, tabRow } from "../controls.js";
+import { row } from "../controls.js";
 import { discussion } from "../review/conversation.js";
 import type { Page, PageOf } from "../navigation.js";
 import { staleNotes } from "../review/drafts.js";
@@ -38,7 +38,7 @@ export function overviewRows(panel: RowActions, page: PageOf<"detail">): Array<P
       pr,
       action: confirmed ? stackBanner(panel, confirmed, pr.number).action : resume?.action,
     },
-    tabRow(panel, page),
+    { id: "tabs", tabs: true },
     ...(preview ? [preview] : []),
     {
       id: "body",
@@ -111,7 +111,6 @@ export function overviewRows(panel: RowActions, page: PageOf<"detail">): Array<P
       },
       tracked && drafts.length ? "Relink to restore your local drafts" : null,
     ),
-    refreshControl(panel, pr),
   ];
 }
 

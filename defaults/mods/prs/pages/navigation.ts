@@ -6,6 +6,7 @@ import type { Recipient } from "../review/delivery.js";
 import type { PatchLine } from "../review/patch.js";
 import type { FileBrowser } from "./changes/browser.js";
 import type { VisualSelection } from "../shared/input/visual-lines.js";
+import type { FocusTarget } from "../shared/input/focus.js";
 import { ListSelection } from "../shared/input/selection.js";
 import { fileBatches } from "../github/files.js";
 import { visualLines, selectedRows } from "../shared/input/visual-lines.js";
@@ -28,6 +29,55 @@ export function publicationKeys(page: PageOf<"confirm" | "deliver" | "batch" | "
 }
 
 export const rowId = (item: PullRow) => item.id ?? (item.heading ? `heading:${item.heading}` : `text:${item.text}`);
+
+export type PageControl =
+  | "back"
+  | "review"
+  | "refresh"
+  | "close"
+  | "stack-action"
+  | "summary"
+  | "conversation"
+  | "files";
+export type PageTarget = FocusTarget & { control?: PageControl };
+
+// Project lightweight logical positions alongside the painted IDs. Never
+// retain callbacks or assume a virtual row is mounted.
+export class PageSelection extends ListSelection<PullRow> {
+  targets: Array<PageTarget> = [];
+  summary = false;
+  private readonly kind: Page["kind"];
+
+  constructor(kind: Page["kind"]) {
+    super(rowId);
+    this.kind = kind;
+  }
+
+  override reconcile(rows: Array<PullRow>, at: number) {
+    const initial = this.count === undefined;
+    const index = super.reconcile(rows, at);
+    this.targets = [];
+    this.summary = !!rows[1]?.tabs && !!rows[0].action;
+    for (const [row, item] of rows.entries()) {
+      if (item.tabs || (row === 0 && rows[1]?.tabs)) {
+        continue;
+      }
+      const content = !!(item.number || item.file || item.post || (this.kind === "stack" && item.map && item.pr));
+      if (item.action || content || item.markdown || item.status) {
+        this.targets.push({ id: rowId(item), region: "body", row, start: 0, role: content ? "content" : "control" });
+      }
+    }
+    if (this.targets.some((target) => target.row === index)) {
+      return index;
+    }
+    // A vanished or disabled choice must never arm its replacement.
+    if (!initial) {
+      return -1;
+    }
+    return (this.targets.find((target) => target.role === "content") ?? this.targets[0])?.row ?? -1;
+  }
+}
+
 export type PageUpdate = Promise<void | Partial<NewPage>>;
 export type Agent = Pick<Awaited<ReturnType<typeof knownAgents>>[number], "name" | "key" | "run">;
 
@@ -35,7 +85,7 @@ interface PageState {
   title?: string;
   parent?: Page | null;
   at?: number;
-  selection?: ListSelection<PullRow>;
+  selection?: PageSelection;
   pr?: Detail;
   error?: string | null;
   note?: string;
@@ -49,9 +99,9 @@ interface PageState {
   reports?: string;
   nextRefresh?: number;
   working?: boolean;
-  onBack?: boolean;
-  tab?: number;
-  tabFrom?: string;
+  control?: PageControl;
+  column?: number;
+  regions?: Map<string, string>;
   measuredFrom?: number;
   resume?: { key: string; offset: number };
   groups?: Array<Array<Comment>> | null;
@@ -117,13 +167,13 @@ export type NewPage = PageState &
     | { kind: "deliver"; pr: Detail; drafts: Array<Draft>; target: Recipient | null; parent: PageOf<"review"> }
   );
 type ReadingPosition = { at: number; top: number; pan: number };
-export type Page = NewPage & { at: number; selection: ListSelection<PullRow> };
+export type Page = NewPage & { at: number; selection: PageSelection };
 export type PageOf<K extends NewPage["kind"]> = Page & { kind: K };
 
 // Requests capture the page by identity. Mounting or revisiting it must
 // preserve both the object and any selection that has already been painted.
 export function preparePage<T extends NewPage>(page: T) {
-  return Object.assign(page, { at: page.at ?? 0, selection: page.selection ?? new ListSelection<PullRow>(rowId) });
+  return Object.assign(page, { at: page.at ?? 0, selection: page.selection ?? new PageSelection(page.kind) });
 }
 
 export const previousPage = (page: Page) => (page.kind === "diff" && page.fromReview) || page.parent;
@@ -183,15 +233,28 @@ export function mergeParent(page: NewPage) {
   return menu?.kind === "merge" && menu.parent?.kind === "list" ? menu.parent : undefined;
 }
 
+export function commentButtons(page: Page) {
+  return page.kind === "edit" && page.parent?.kind === "diff";
+}
+
 export function viewContext(page: Page, rows: Array<PullRow> = []): Shared["nix-whistle.pr-view"] {
   const view = pageCommands(page, rows);
   if (mergeParent(page)) {
     view.popup = true;
   }
-  if (page.onBack) {
-    view.row = "back";
+  if (page.control) {
+    view.row =
+      page.control === "back"
+        ? "back"
+        : page.control === "summary"
+          ? "summary"
+          : page.control === "conversation" || page.control === "files"
+            ? "tabs"
+            : "toolbar";
   } else if (page.at < 0) {
     view.row = "missing";
+  } else if (commentButtons(page)) {
+    view.row = "buttons";
   }
   return view;
 }
@@ -215,7 +278,7 @@ function pageCommands(page: Page, rows: Array<PullRow>): Shared["nix-whistle.pr-
       return { page: "list", lines: 0, pulls: selectedRows(page.range).length };
     }
     const selected = rows[page.at];
-    if (selected?.pr?.state === "OPEN" || (selected?.banner?.number && !selected.banner.proposed)) {
+    if (!page.control && (selected?.pr?.state === "OPEN" || (selected?.banner?.number && !selected.banner.proposed))) {
       return { page: "list", lines: 0, action: "merge" };
     }
   }
@@ -228,7 +291,7 @@ function pageCommands(page: Page, rows: Array<PullRow>): Shared["nix-whistle.pr-
   }
   if (page.kind === "files") {
     const selected = rows[page.at];
-    const row = selected?.tabs ? "tabs" : selected?.file ? "file" : "heading";
+    const row = selected?.file ? "file" : "heading";
     return { page: "files", lines: 0, row };
   }
   if (page.kind === "confirm-action" && page.result) {

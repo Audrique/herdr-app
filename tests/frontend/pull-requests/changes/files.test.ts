@@ -175,7 +175,8 @@ test("browsing across batches keeps the patch in place until selection and ignor
         },
       });
     panel.session.checkout = new Review(store(), "s", repo);
-    place(panel, { kind: "files", files, parent: overview, n: 1, pr: changed, at: 4 });
+    const list = place(panel, { kind: "files", files, parent: overview, n: 1, pr: changed, at: 4 });
+    list.at = list.selection.reconcile(panel.rows(list), list.at);
     panel.navigate("browse-files", cx);
     const original = visiblePage(panel, "diff");
     expect(original.file).toBe(files[2]);

@@ -1,7 +1,7 @@
 import { rebaseAllowed, rebaseStack } from "../../../../defaults/mods/prs/github/rebase.ts";
 import { fakeClient } from "../fixtures/panel";
 import { repository } from "../fixtures/merge";
-import { baseLayer, liveTip } from "./publication.test";
+import { baseLayer, liveTip } from "../fixtures/stacks";
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";

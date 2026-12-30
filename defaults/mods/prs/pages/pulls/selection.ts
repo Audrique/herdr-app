@@ -17,7 +17,7 @@ export function rangeCards(page: PageOf<"list">, rows: Array<PullRow>) {
 }
 
 export function selectPulls(page: PageOf<"list">, rows: Array<PullRow>, key: string) {
-  if (page.loading || page.error || !page.selection.count) {
+  if (page.control || page.loading || page.error || !page.selection.count) {
     return;
   }
   const cards = rangeCards(page, rows);
@@ -27,7 +27,7 @@ export function selectPulls(page: PageOf<"list">, rows: Array<PullRow>, key: str
   const range = page.range;
   if (!range) {
     if (key === "merge-options") {
-      const pr = !page.onBack && page.selection.pick(rows, page.at)?.item.pr;
+      const pr = page.selection.pick(rows, page.at)?.item.pr;
       return pr && pr.state === "OPEN" ? [pr] : undefined;
     }
     if (key !== "visual" || !page.selection.matches(rows)) {
