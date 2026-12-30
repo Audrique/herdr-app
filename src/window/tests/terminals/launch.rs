@@ -112,7 +112,7 @@ fn launch(
     this.handle_request(
         crate::mods::Request::Control {
             cmd: json!({"do":name,"args":args}),
-            reply,
+            reply: crate::mods::ControlReply::new(reply, std::time::Duration::from_secs(45)),
         },
         window,
         cx,

@@ -9,7 +9,7 @@ use gpui::App;
 use herdr_shell::HostValue;
 pub use host::{CopyHandle, WindowHost, note_fonts};
 mod requests;
-pub use requests::{Request, WindowRequests, request_channel, set_shared};
+pub use requests::{ControlReply, Request, WindowRequests, request_channel, set_shared};
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::path::Path;
