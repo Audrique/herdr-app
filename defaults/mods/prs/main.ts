@@ -205,7 +205,7 @@ export default class PullRequests extends View {
       if (
         page.kind === "confirm-action" &&
         page.operation.layers.length > 1 &&
-        !(page.operation.kind === "merge" && page.parent?.kind === "merge" && page.parent.repositoryStack)
+        !(page.operation.kind === "merge" && page.parent?.kind === "merge" && page.parent.stackHeading === "repository")
       ) {
         const linked = new Set(this.session.review.rows(this.session.pulls).map((row) => row.number));
         if (page.operation.layers.some((pr) => !linked.has(pr.number))) {

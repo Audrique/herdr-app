@@ -69,8 +69,14 @@ export function banner(line: Element, stack: Stack, item: PullRow, t: Theme) {
             .child(confirmed ? `Stack #${stack.number}` : "Preview stack"),
         )
         .child(caption(item.tag ?? "", t.muted).flex_none())
-        .child(caption(stack.base, t.accent).text_ellipsis_middle().flex_1().min_w(0).text_right())
-        .when(!!confirmed, (el) => el.child(caption("Merge", t.accent).flex_none().font_semibold()))
+        .child(
+          caption(confirmed ? `→ ${stack.base}` : stack.base, confirmed ? t.muted : t.accent)
+            .text_ellipsis_middle()
+            .flex_1()
+            .min_w(0)
+            .when(!confirmed, (el) => el.text_right()),
+        )
+        .when(!!confirmed, (el) => el.child(caption("Actions", t.accent).flex_none().font_semibold()))
         .child(icon(confirmed ? "chevron-down" : "chevron-right", t.muted)),
     );
 }

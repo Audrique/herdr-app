@@ -84,7 +84,7 @@ export type NewPage = PageState &
     | { kind: "stack"; member: number; key: string; current?: number; navigator?: boolean }
     | {
         kind: "merge";
-        repositoryStack?: boolean;
+        stackHeading?: "session" | "repository";
         layers: Array<Detail>;
         options?: MergeOptions;
         queueOnly?: boolean;

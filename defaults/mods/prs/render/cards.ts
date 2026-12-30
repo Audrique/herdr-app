@@ -244,6 +244,20 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
   if (item.id === "merge-options" || item.primary) {
     return mergeButton(line, item, t);
   }
+  if (item.id?.startsWith("rebase-stack:") && title) {
+    return line
+      .border_t(1)
+      .border_color(t.border)
+      .py(10)
+      .tooltip("Open the PR on GitHub to rebase the stack")
+      .child(
+        h_flex()
+          .items_center()
+          .gap(7)
+          .child(icon("git-branch", t.accent))
+          .child(div().min_w(0).text_color(t.accent).whitespace_normal().child(title)),
+      );
+  }
   if (item.mapHeader) {
     return mapTitle(line, item, item.mapHeader, t);
   }

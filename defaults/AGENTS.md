@@ -418,8 +418,10 @@ A GitHub stack merge includes all open lower layers. For example, on a
 24-PR stack, check the count and target branch before confirming.
 GitHub offers merge commits, squash (one commit per PR), rebase or a
 queue according to repository rules. To update a stack without merging,
-**Rebase stack on GitHub ↗** opens the PR in your browser. Use GitHub's
-Rebase stack button if shown, then refresh and review the new revisions.
+choose **Rebase stack on GitHub ↗** in the stack popup. This opens the
+top PR in your browser even when merging is blocked. If GitHub shows
+**Rebase stack** in the merge box, use it there, then refresh Herdr to
+review the new revisions. **Rebase and merge** merges the PRs.
 Use `h/l` then Enter for Conversation or Files changed. In Conversation, `G` then Enter
 refreshes the PR. Use `[` and `]` or **Prev** and **Next** to change files.
 Press `f` in Conversation for Files changed. Long lists keep the PR title and tabs

@@ -108,6 +108,37 @@ test("session and repository headings open the popup and submit a single merge t
   }
 });
 
+test("the stack popup opens GitHub for a rebase separately from rebase and merge", async () => {
+  for (const state of ["clean", "behind", "dirty"]) {
+    const { panel, pick, cx, calls, done } = actionPanel((args) => {
+      const pr = args[3].endsWith("/10") ? baseLayer : liveTip;
+      return { ...rest(pr), stack: pr.stack, mergeable_state: pr === baseLayer ? state : "clean" };
+    });
+    const opened: Array<string> = [];
+    cx.open_url = (url) => opened.push(url);
+    if (state === "behind") {
+      panel.session.checkout = new Review(store(), "s", repo);
+    }
+    panel.session.pulls = [baseLayer, liveTip];
+    pick("Merge stack…");
+    await done();
+    const menu = visiblePage(panel, "merge");
+    const rows = panel.rows(menu);
+    expect(rows.some((row) => row.id === "method:rebase")).toBe(state === "clean");
+    expect(rows.at(-1)?.id).toBe("rebase-stack:11");
+    menu.at = menu.selection.reconcile(rows, menu.at);
+    panel.navigate("last", cx);
+    panel.navigate("pick", cx);
+    await done();
+    expect(opened).toEqual([`https://github.com/${repo}/pull/11`]);
+    expect(currentPage(panel)).toBe(menu);
+    expect(calls.some((args) => args.includes("--method"))).toBeFalse();
+    panel.navigate("close-popup", cx);
+    panel.pick(menu, "rebase-stack:11", cx);
+    expect(opened).toHaveLength(1);
+  }
+});
+
 test("restacking opens the linked PR on GitHub without merging or changing the checkout", () => {
   const { panel, pick, cx, calls, policyCalls, switchSession } = actionPanel(() => ({}));
   const opened: Array<string> = [];
@@ -137,7 +168,7 @@ test("a partial stack or one with a draft explains the blocker before any reques
     await done();
     const page = visiblePage(panel, "merge");
     expect(page.error).toContain(members.length < 2 ? "Incomplete stack" : "Draft");
-    expect(panel.rows(page)).toEqual([]);
+    expect(panel.rows(page).map((row) => row.title)).toEqual(["Rebase stack on GitHub ↗"]);
     expect(calls).toEqual([]);
   }
 });

@@ -171,6 +171,25 @@ function mapLayers(
   ];
 }
 
+// GitHub offers the cascading rebase in its merge box. Never substitute
+// rebase-and-merge or rewrite branches in the session checkout.
+function rebaseStack(panel: RowActions, pr: Detail) {
+  return row(
+    "Rebase stack on GitHub ↗",
+    (cx) => cx.open_url(urlFor(panel.session.review.repo, pr.number)),
+    null,
+    null,
+    `rebase-stack:${pr.number}`,
+  );
+}
+
+// Merging can be blocked precisely because the stack needs rebasing.
+// Keep this link outside the list of permitted merge methods.
+export function stackRebaseRows(panel: RowActions, page: PageOf<"merge">) {
+  const target = page.layers.at(-1);
+  return page.stackHeading && target?.stack && target.state === "OPEN" ? [rebaseStack(panel, target)] : [];
+}
+
 function needsRebase(stack: Stack) {
   return stack.layers.some(({ pr }) => pr.state === "OPEN" && pr.mergeStateStatus === "BEHIND");
 }
@@ -222,17 +241,7 @@ export function mergeBox(panel: RowActions, page: PageOf<"detail">, pr: Detail, 
       },
     },
     ...(page.hideStack ? [] : mapLayers(panel, stack, { current: pr.number, source: "box", activity: page.activity })),
-    ...(needsRebase(stack) && canMerge
-      ? [
-          row(
-            "Rebase stack on GitHub ↗",
-            (cx) => cx.open_url(urlFor(panel.session.review.repo, pr.number)),
-            null,
-            null,
-            `rebase-stack:${pr.number}`,
-          ),
-        ]
-      : []),
+    ...(needsRebase(stack) && canMerge ? [rebaseStack(panel, pr)] : []),
     ...(canMerge ? [stackMerge(panel, pr, stack, page.activity)] : []),
   ];
 }

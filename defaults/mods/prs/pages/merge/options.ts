@@ -81,7 +81,7 @@ export function listMerge(
     {
       kind: "merge",
       parent,
-      repositoryStack: heading === "repository",
+      stackHeading: heading,
       title:
         heading && target.stack
           ? `Merge stack #${target.stack.number} · ${open.length} PR${open.length === 1 ? "" : "s"}`
