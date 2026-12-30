@@ -1,5 +1,5 @@
 import type { Theme } from "../../../frontend.js";
-import type { PullRow, Stack } from "../../../types/pulls.js";
+import type { Detail, PullRow, Stack } from "../../../types/pulls.js";
 import { mergeStatus } from "../github/client.js";
 import { h_flex, v_flex } from "gpui-base";
 import type { Color, Element } from "gpui-kit";
@@ -15,6 +15,43 @@ export const icon = (name: string, color: Color) =>
 
 export const caption = (text: string, color: Color) => div().text_size(11).text_color(color).truncate().child(text);
 
+// Keep the opening list to two lines. Only secondary text shrinks
+// between the PR number and status. The row tooltip has the full title.
+export function pullContent(item: PullRow, pr: Detail, t: Theme, status: Element) {
+  const title = div().font_semibold().truncate().line_height("16px").child(pr.title);
+  const context = item.position
+    ? pr.headRefName
+    : [pr.author?.login && `by ${pr.author.login}`, item.owner ? `Session · ${item.owner}` : item.tag]
+        .filter(Boolean)
+        .join(" · ");
+  const meta = h_flex()
+    .items_center()
+    .gap(5)
+    .h(15)
+    .child(caption(`#${pr.number}`, t.muted).flex_none())
+    .child(
+      caption(context, item.owner ? t.accent : t.muted)
+        .flex_1()
+        .min_w(0)
+        .text_ellipsis_middle()
+        .tooltip(context),
+    );
+  if (item.count) {
+    meta.child(caption(`${item.count} local`, t.accent).flex_none());
+  }
+  if (!item.position && pr.comments) {
+    meta.child(
+      h_flex()
+        .flex_none()
+        .items_center()
+        .gap(3)
+        .child(prIcon("discussion", t.muted).size(12))
+        .child(caption(String(pr.comments), t.muted)),
+    );
+  }
+  return v_flex().flex_1().min_w(0).child(title).child(meta.child(status));
+}
+
 export function banner(line: Element, stack: Stack, item: PullRow, t: Theme) {
   const confirmed = stack.number && !stack.proposed;
   return line
@@ -26,7 +63,7 @@ export function banner(line: Element, stack: Stack, item: PullRow, t: Theme) {
         .gap(6)
         .items_center()
         .text_size(12)
-        .child(icon("layers", t.muted))
+        .child(icon("layers", t.accent))
         .child(
           div()
             .font_semibold()
@@ -84,7 +121,7 @@ export function layer(line: Element, item: PullRow, t: Theme, bounded: boolean) 
     .relative()
     .pl(10)
     .pr(6)
-    .py(7)
+    .py(item.map ? 7 : 4)
     .gap(0)
     .rounded(0)
     .when(!!item.map, (el) => el.bg(t.canvas).border_l(1).border_r(1).border_color(t.border))
@@ -108,12 +145,16 @@ export function layer(line: Element, item: PullRow, t: Theme, bounded: boolean) 
       ),
     );
   if (item.above) {
-    line.child(rail().top(-3).h(10));
+    line.child(
+      rail()
+        .top(-3)
+        .h(item.map ? 10 : 7),
+    );
   }
   if (item.below) {
     line.child(
       rail()
-        .top(item.mapLabel ? 49 : 25)
+        .top(item.mapLabel ? 49 : item.map ? 25 : 22)
         .bottom(-3),
     );
   }
@@ -129,17 +170,28 @@ export function layer(line: Element, item: PullRow, t: Theme, bounded: boolean) 
   if (!pr) {
     return line;
   }
-  const title = div().font_semibold().whitespace_normal().line_height("17px").child(pr.title);
-  if (bounded) {
-    title.max_h(34).overflow_hidden();
-  }
   const glyph =
     badge === "Ready" && !item.compact
       ? div().size(12).rounded(6).bg(color).child(icon("check", t.canvas).size(12))
       : badge === "Merged"
         ? prIcon("merged", color)
         : icon("prs", color);
-  return line.tooltip(`#${pr.number}  ${pr.title} · ${item.position} · ${status?.reason ?? ""}`).child(
+  line.tooltip(`#${pr.number}  ${pr.title} · ${item.position} · ${status?.reason ?? ""}`);
+  if (!item.map) {
+    const pill = caption(badge, color).flex_none().bg(`${color}18`).px(6).rounded(10).font_medium();
+    return line.child(
+      h_flex()
+        .gap(8)
+        .items_start()
+        .child(div().mt(3).w(14).child(glyph))
+        .child(pullContent(item, pr, t, pill)),
+    );
+  }
+  const title = div().font_semibold().whitespace_normal().line_height("17px").child(pr.title);
+  if (bounded) {
+    title.max_h(34).overflow_hidden();
+  }
+  return line.child(
     h_flex()
       .gap(8)
       .items_start()

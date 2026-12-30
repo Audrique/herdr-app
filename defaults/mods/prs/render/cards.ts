@@ -2,13 +2,13 @@ import type { Element } from "gpui-kit";
 import type { Theme } from "../../../frontend.js";
 import type { Detail, PullRow } from "../../../types/pulls.js";
 import { div } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex } from "gpui-base";
 import { settings } from "herdr";
 import { mergeStatus } from "../github/client.js";
 
 import { fileMark } from "./controls.js";
 import { markdown, paintPost } from "./post.js";
-import { banner, caption, icon, layer, mapTitle, mergeGreen, prIcon } from "./stack.js";
+import { banner, caption, icon, layer, mapTitle, mergeGreen, prIcon, pullContent } from "./stack.js";
 
 function stats(item: { additions: number; deletions: number }, t: Theme) {
   return h_flex()
@@ -143,8 +143,8 @@ function header(line: Element, item: PullRow, pr: Detail, t: Theme) {
     );
 }
 
-function summary(line: Element, item: PullRow, t: Theme, bounded: boolean) {
-  const { pr, number, count, owner } = item;
+function summary(line: Element, item: PullRow, t: Theme) {
+  const { pr, number } = item;
   if (!pr) {
     return line.child(`#${number}`);
   }
@@ -153,16 +153,14 @@ function summary(line: Element, item: PullRow, t: Theme, bounded: boolean) {
   }
   const { color, label } = pullState(pr, t);
   const readiness = mergeStatus(pr);
-  const meta = [`#${pr.number}`, pr.author?.login, label !== "Open" && label, owner ? `Session · ${owner}` : item.tag]
-    .filter(Boolean)
-    .join(" · ");
-  const title = div().line_height("18px").whitespace_normal().font_semibold().child(pr.title);
-  if (bounded) {
-    title.max_h(36).overflow_hidden();
-  }
+  const glyph = readiness.color === "ansi2" ? "check" : readiness.color === "ansi1" ? "x" : "clock";
+  const status =
+    label === "Open"
+      ? div().tooltip(readiness.label).child(icon(glyph, t[readiness.color]))
+      : caption(label, color).font_medium().flex_none();
   return line
-    .px(7)
-    .py(8)
+    .px(10)
+    .py(4)
     .rounded(0)
     .border_b(1)
     .border_color(t.border)
@@ -171,29 +169,12 @@ function summary(line: Element, item: PullRow, t: Theme, bounded: boolean) {
       h_flex()
         .gap(8)
         .items_start()
-        .child(div().mt(2).child(icon("prs", color)))
         .child(
-          v_flex()
-            .flex_1()
-            .min_w(0)
-            .gap(4)
-            .child(title)
-            .child(caption(meta, owner ? t.accent : t.muted).tooltip(meta)),
+          div()
+            .mt(2)
+            .child(label === "Merged" ? prIcon("merged", color) : icon("prs", color)),
         )
-        .when(!!count, (el) => el.child(caption(`${count} local`, t.accent).flex_none()))
-        .when(pr.state === "OPEN" && !pr.isDraft, (el) =>
-          el.child(
-            div()
-              .mt(2)
-              .tooltip(readiness.label)
-              .child(
-                icon(
-                  readiness.color === "ansi2" ? "check" : readiness.color === "ansi1" ? "x" : "clock",
-                  t[readiness.color],
-                ),
-              ),
-          ),
-        ),
+        .child(pullContent(item, pr, t, status)),
     );
 }
 
@@ -294,7 +275,7 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
     return layer(line, item, t, bounded);
   }
   if (item.pr || item.number) {
-    return summary(line, item, t, bounded);
+    return summary(line, item, t);
   }
   if (item.code) {
     const tint = item.code[0] === "-" ? t.ansi1 : item.code[0] === "+" ? t.ansi2 : t.accent;
@@ -309,6 +290,31 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
   }
   if (item.text !== undefined) {
     return line.whitespace_normal().text_color(t.muted).child(item.text);
+  }
+  if (item.id === "session" || item.id === "repository") {
+    const color = item.id === "session" ? t.accent : t.muted;
+    return line.py(5).child(
+      h_flex()
+        .gap(6)
+        .items_center()
+        .text_size(12)
+        .child(icon(item.collapsed ? "chevron-right" : "chevron-down", color))
+        .child(
+          div()
+            .min_w(0)
+            .truncate()
+            .font_semibold()
+            .child(heading ?? ""),
+        )
+        .child(
+          caption(tag ?? "", color)
+            .flex_none()
+            .px(6)
+            .rounded(9)
+            .bg(`${color}20`)
+            .font_medium(),
+        ),
+    );
   }
   const label = heading ?? title ?? "";
   const color = status ? { Passed: t.ansi2, Failed: t.ansi1, Pending: t.ansi3, Skipped: t.muted }[status] : t.accent;

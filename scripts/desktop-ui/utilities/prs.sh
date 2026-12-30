@@ -90,7 +90,7 @@ PY
   await outlined folded-link 135 205 200
   key k Return
   key g g j
-  await outlined prs-ready 130 360 200 905 1280 48
+  await outlined prs-ready 130 360 200 905 1280 37
   [[ ! -e $HOME/views && ! -e $HOME/links ]]
   stored() { grep -qsF "$1" "$HERDR_APP_HOME"/data/prs/store-*.json; }
   sleep .5
@@ -121,7 +121,7 @@ PY
   await stored Pinned
   field prs
   files_verified() { [[ $(wc -l <"$HOME/views") -ge "$1" ]]; }
-  await outlined linked-pr 130 360 200 905 1280 48
+  await outlined linked-pr 130 360 200 905 1280 37
   click 1230 62 # Header refresh icon
   await files_verified 2
   sleep .5
@@ -155,7 +155,7 @@ PY
   key Escape
   await shared_state '.["nix-whistle.pr-view"].pulls == null and .whistle.field == "prs"'
   key g g j
-  await outlined prs 130 360 200 905 1280 48
+  await outlined prs 130 360 200 905 1280 37
   key Return
   await files_verified 3
   sleep .5
@@ -490,7 +490,7 @@ TOML
   key g g
   await outlined reentered-back 46 80 20
   key Return
-  await outlined reentered-list 130 360 200 905 1280 48
+  await outlined reentered-list 130 360 200 905 1280 37
 
   # Two late reports build on #42. The unrelated linked PR stays separate.
   core label "$terminal" herdr.pr.68=https://github.com/example/project/pull/68 >/dev/null
@@ -1000,7 +1000,7 @@ from pathlib import Path
 color = bytes.fromhex(json.loads(Path(sys.argv[2]).read_text())["whistle"].removeprefix("#"))
 back = subprocess.check_output(["magick", str(Path(sys.argv[1]) / "patch-back.png"), "-depth", "8", "rgb:-"])
 assert any(color * 10 in back[(1280*y+905)*3:(1280*y+940)*3] for y in range(46, 80)), "Back isn't outlined"
-for name, lo, hi in [("prs-frame", 700, 730), ("prs-ready", 48, 91), ("prs", 48, 91),
+for name, lo, hi in [("prs-frame", 700, 730), ("prs-ready", 37, 42), ("prs", 37, 42),
                      ("patch", 525, 565), ("draft", 0, 0)]:
     rgb = subprocess.check_output(["magick", str(Path(sys.argv[1]) / (name + ".png")), "-depth", "8", "rgb:-"])
     edges = [y for y in range(46, 770) if color * 200 in rgb[(1280*y+900)*3:1280*(y+1)*3]]
