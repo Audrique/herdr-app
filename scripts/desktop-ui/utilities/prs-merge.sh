@@ -81,7 +81,7 @@ PY
 
   # A keyboard confirmation waits for both gates. Other cases activate
   # the painted button directly, with the same scope and result popup.
-  for scenario in keyboard rejection stale lost interrupted queue; do
+  for scenario in keyboard rejection stale lost interrupted mismatch queue; do
     echo "$scenario" >"$HOME/case"
     key g g k
     # Account for the saved scroll offset and previous outcome. Both
@@ -124,7 +124,7 @@ PY
       shot "$scenario-layers"
       key Return
     fi
-    if [[ $scenario == lost || $scenario == interrupted || $scenario == queue ]]; then
+    if [[ $scenario == lost || $scenario == interrupted || $scenario == mismatch || $scenario == queue ]]; then
       grep -qx "$scenario" "$HOME/observations"
       touch "$HOME/resolve-$scenario"
       key shift+g Return
@@ -139,7 +139,7 @@ PY
     key x
     list_ready
   done
-  cmp <(printf 'keyboard\nrejection\nlost\ninterrupted\nqueue\n') "$HOME/writes"
+  cmp <(printf 'keyboard\nrejection\nlost\ninterrupted\nmismatch\nqueue\n') "$HOME/writes"
   [[ ! -s $HOME/unexpected && ! -s $HOME/left.input && ! -s $HOME/right.input ]]
   cp "$HOME"/{requests,writes,polls,observations} "$evidence/"
 }
