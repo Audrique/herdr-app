@@ -115,11 +115,12 @@ impl AppWindow {
     pub(super) fn sync_fullscreen(
         &mut self,
         anchor: u64,
+        generation: u64,
         target: Option<serde_json::Value>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.host.keyboard.owner() != Some(anchor) {
+        if !self.host.current_presentation(anchor, generation) {
             return;
         }
         let target = target.and_then(|v| serde_json::from_value::<Target>(v).ok());
