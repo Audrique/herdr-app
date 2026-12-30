@@ -4,7 +4,7 @@ import { file, pr, repo, store } from "../fixtures/pulls";
 import { expect, test } from "bun:test";
 
 for (const revision of ["same", "headRefOid", "baseRefOid"] as const) {
-  test(`Conversation refresh retains a batch-2 file and diff only for the same revisions (${revision})`, async () => {
+  test.each(["during", "after"])(`f %s refresh honors both diff revisions (${revision})`, async (timing) => {
     const { panel } = view();
     const { cx, done } = tasks();
     const initial = { ...pr, changedFiles: 103 };
@@ -38,11 +38,18 @@ for (const revision of ["same", "headRefOid", "baseRefOid"] as const) {
     expect(currentPage(panel)).toBe(original);
     live = revision === "same" ? { ...initial } : { ...initial, [revision]: "changed" };
     panel.navigate("refresh", cx);
-    await done();
-    expect(visiblePage(panel, "detail").pr).toEqual(live);
+    if (timing === "after") {
+      await done();
+      expect(visiblePage(panel, "detail").pr).toEqual(live);
+    } else {
+      expect(visiblePage(panel, "detail").loading).toBeTrue();
+      panel.navigate("browse-files", cx);
+      expect(batches).toEqual([2]);
+    }
     panel.navigate("browse-files", cx);
     await done();
     const reopened = visiblePage(panel, "files");
+    expect(reopened.parent.pr).toEqual(live);
     expect(batches).toEqual([2, revision === "same" ? 2 : 1]);
     if (revision !== "same") {
       expect(reopened.positions?.size).toBe(0);
@@ -53,5 +60,41 @@ for (const revision of ["same", "headRefOid", "baseRefOid"] as const) {
     expect(panel.rows(reopened)[reopened.at].file).toBe(files[102]);
     panel.navigate("pick", cx);
     expect(visiblePage(panel, "diff")).toMatchObject({ at: 4, top: 2, pan: 48, file: files[102] });
+  });
+}
+
+for (const interruption of ["leave", "failure"] as const) {
+  test(`a queued file request cannot survive a refresh interruption (${interruption})`, async () => {
+    const { panel } = view();
+    const { cx, done } = tasks();
+    const batches: Array<number> = [];
+    panel.client = () =>
+      fakeClient({
+        pull: async () => {
+          if (interruption === "failure") {
+            throw new Error("Cannot read the PR.");
+          }
+          return pr;
+        },
+        files: async (_, n) => {
+          batches.push(n);
+          return [file];
+        },
+      });
+    panel.session.checkout = new Review(store(), "s", repo);
+    const parent = currentPage(panel);
+    place(panel, { kind: "detail", pr, parent });
+    panel.navigate("refresh", cx);
+    panel.navigate("browse-files", cx);
+    if (interruption === "leave") {
+      panel.navigate("back", cx);
+    }
+    await done();
+    if (interruption === "leave") {
+      expect(currentPage(panel)).toBe(parent);
+    } else {
+      expect(visiblePage(panel, "detail").error).toContain("Cannot read the PR.");
+    }
+    expect(batches).toEqual([]);
   });
 }
