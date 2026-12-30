@@ -63,6 +63,7 @@ export function methodsFor({ policy, queue }: MergeOptions, queueOnly = false) {
 }
 
 export type PullAction =
+  | { kind: "restack"; layers: Array<Detail>; policy?: MergePolicy }
   | {
       kind: "merge";
       layers: Array<Detail>;
@@ -156,7 +157,7 @@ async function mergeAsync(
 }
 
 export interface MergeResult {
-  status: "merged" | "enqueued" | "pending";
+  status: "merged" | "enqueued" | "pending" | "rebased";
   note: string;
 }
 
@@ -186,7 +187,7 @@ function checkPolicy(options: MergeOptions, current: MergeOptions, method: keyof
   }
 }
 
-function checkPull(pr: Detail, live: Detail) {
+export function checkPull(pr: Detail, live: Detail) {
   if (
     pr.url !== live.url ||
     !pr.headRefOid ||
@@ -213,7 +214,11 @@ function checkMergeStatus(pr: Detail, status: ReturnType<typeof mergeStatus>, me
   }
 }
 
-export async function publishAction(client: Client, action: PullAction, sleep: (ms: number) => Promise<void>) {
+export async function publishAction(
+  client: Client,
+  action: Exclude<PullAction, { kind: "restack" }>,
+  sleep: (ms: number) => Promise<void>,
+) {
   const { layers } = action;
   const target = layers.at(-1);
   if (

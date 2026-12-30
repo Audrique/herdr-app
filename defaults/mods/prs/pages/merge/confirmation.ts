@@ -26,12 +26,20 @@ export function mergeTitle(action: Extract<PullAction, { kind: "merge" }>) {
 }
 
 export function resultTitle(layers: Array<Detail>, status: MergeResult["status"]) {
-  const verb = { merged: "Merged", enqueued: "Queued", pending: "Merge pending ·" }[status];
+  const verb = { rebased: "Rebased", merged: "Merged", enqueued: "Queued", pending: "Merge pending ·" }[status];
   return `${verb} ${mergeScope(layers)}`;
 }
 
 export function confirmationRows(panel: RowActions, page: PageOf<"confirm-action">): Array<PullRow> {
   const { operation } = page;
+  if (operation.kind === "restack") {
+    const count = operation.layers.length;
+    return [
+      ...(mergeParent(page) ? [] : [row("Cancel", (cx) => panel.back(cx))]),
+      prose(`Rewrites and pushes up to ${count} branch${count === 1 ? "" : "es"}.`),
+      { ...row("Confirm rebase", (cx) => panel.publish(page, cx)), primary: true },
+    ];
+  }
   if (operation.kind === "append") {
     const [tip, ...additions] = operation.layers;
     return [

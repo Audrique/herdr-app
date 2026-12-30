@@ -1,5 +1,6 @@
-import type { Activity, Detail, PullRow, Stack } from "../../../../types/pulls.js";
+import type { Activity, Detail, MergePolicy, PullRow, Stack } from "../../../../types/pulls.js";
 import { mergeStatus } from "../../github/client.js";
+import { behind, rebaseAllowed } from "../../github/rebase.js";
 import { mergeLayers } from "../../github/mutations.js";
 import type { PullAction } from "../../github/mutations.js";
 import { sessionStacks } from "../../review/drafts.js";
@@ -171,31 +172,40 @@ function mapLayers(
   ];
 }
 
-// GitHub offers the cascading rebase in its merge box. Never substitute
-// rebase-and-merge or rewrite branches in the session checkout.
-export function githubLink(panel: RowActions, pr: Detail, rebase = false) {
+export function githubLink(panel: RowActions, pr: Detail) {
   return row(
-    rebase ? "Rebase stack on GitHub ↗" : pr.stack ? "Open stack on GitHub ↗" : "Open on GitHub ↗",
+    pr.stack ? "Open stack on GitHub ↗" : "Open on GitHub ↗",
     (cx) => cx.open_url(urlFor(panel.session.review.repo, pr.number)),
     null,
     null,
-    rebase ? `rebase-stack:${pr.number}` : `open-github:${pr.number}`,
+    `open-github:${pr.number}`,
   );
 }
 
-// Merging can be blocked precisely because the stack needs rebasing.
-// Keep this link outside the list of permitted merge methods.
+function rebaseButton(panel: RowActions, layers: Array<Detail>, policy?: MergePolicy) {
+  return row(
+    "Rebase stack",
+    (cx) => panel.confirmAction({ kind: "restack", layers, policy }, cx),
+    null,
+    null,
+    `rebase-stack:${layers[0].stack?.number}`,
+  );
+}
+
 export function stackRebaseRows(panel: RowActions, page: PageOf<"merge">) {
   const target = page.layers.at(-1);
   if (!page.stackHeading || !target?.stack || target.state !== "OPEN") {
     return [];
   }
-  const behind = page.layers.some((pr) => pr.state === "OPEN" && pr.mergeStateStatus === "BEHIND");
-  return [githubLink(panel, target, behind)];
+  const policy = page.options?.policy;
+  if (policy && !page.error && page.layers.some(behind) && rebaseAllowed(page.layers, policy)) {
+    return [rebaseButton(panel, page.layers, policy)];
+  }
+  return [githubLink(panel, target)];
 }
 
 function needsRebase(stack: Stack) {
-  return stack.layers.some(({ pr }) => pr.state === "OPEN" && pr.mergeStateStatus === "BEHIND");
+  return stack.layers.some(({ pr }) => behind(pr));
 }
 
 function stackStatus(pr: Detail, stack: Stack, activity?: Activity | null) {
@@ -245,7 +255,16 @@ export function mergeBox(panel: RowActions, page: PageOf<"detail">, pr: Detail, 
       },
     },
     ...(page.hideStack ? [] : mapLayers(panel, stack, { current: pr.number, source: "box", activity: page.activity })),
-    ...(needsRebase(stack) && canMerge ? [githubLink(panel, pr, true)] : []),
+    ...(needsRebase(stack) && canMerge
+      ? [
+          stack.layers.length === stack.size && stack.layers.every(({ pr }) => pr.state === "OPEN")
+            ? rebaseButton(
+                panel,
+                stack.layers.map(({ pr }) => pr).sort((a, b) => (a.stack?.position ?? 0) - (b.stack?.position ?? 0)),
+              )
+            : githubLink(panel, pr),
+        ]
+      : []),
     ...(canMerge ? [stackMerge(panel, pr, stack, page.activity)] : []),
   ];
 }

@@ -167,7 +167,7 @@ test("the popup retires the merge button and distinguishes confirmed, queued, pe
   }
 });
 
-test("the stack popup opens GitHub for a rebase separately from rebase and merge", async () => {
+test("the stack popup confirms a cascading rebase separately from rebase and merge", async () => {
   for (const state of ["clean", "behind", "dirty"]) {
     const { panel, pick, cx, calls, done } = actionPanel((args) => {
       const pr = args[3].endsWith("/10") ? baseLayer : liveTip;
@@ -185,37 +185,84 @@ test("the stack popup opens GitHub for a rebase separately from rebase and merge
     const rows = panel.rows(menu);
     expect(rows.some((row) => row.id === "method:rebase")).toBe(state === "clean");
     const behind = state === "behind";
-    const link = behind ? "rebase-stack:11" : "open-github:11";
+    const link = behind ? "rebase-stack:42" : "open-github:11";
     expect(rows.at(-1)?.id).toBe(link);
-    expect(rows.at(-1)?.title).toBe(behind ? "Rebase stack on GitHub ↗" : "Open stack on GitHub ↗");
+    expect(rows.at(-1)?.title).toBe(behind ? "Rebase stack" : "Open stack on GitHub ↗");
     if (behind) {
       expect(rows.flatMap((row) => row.text ?? [])).toEqual(["#10 · Behind"]);
+      expect(rows[menu.at].title).toBe("Rebase stack");
     }
     menu.at = menu.selection.reconcile(rows, menu.at);
     panel.navigate("last", cx);
     panel.navigate("pick", cx);
     await done();
-    expect(opened).toEqual([`https://github.com/${repo}/pull/11`]);
-    expect(currentPage(panel)).toBe(menu);
+    if (behind) {
+      const confirmation = visiblePage(panel, "confirm-action");
+      expect(confirmation.operation.kind).toBe("restack");
+      expect(confirmation.title).toBe("Rebase stack #42 → master?");
+      expect(confirmation.onBack).toBeTrue();
+      expect(panel.rows(confirmation).at(-1)?.title).toBe("Confirm rebase");
+      expect(opened).toEqual([]);
+      panel.navigate("pick", cx);
+      expect(currentPage(panel).kind).toBe("list");
+    } else {
+      expect(opened).toEqual([`https://github.com/${repo}/pull/11`]);
+      expect(currentPage(panel)).toBe(menu);
+    }
     expect(calls.some((args) => args.includes("--method"))).toBeFalse();
     panel.navigate("close-popup", cx);
     panel.pick(menu, link, cx);
-    expect(opened).toHaveLength(1);
+    expect(opened).toHaveLength(behind ? 0 : 1);
   }
 });
 
-test("restacking opens the linked PR on GitHub without merging or changing the checkout", () => {
+test("a clean GitHub status can still have an outdated parent in a stack", async () => {
+  const { panel, pick, done } = actionPanel(
+    (args) => {
+      const pr = args[3].endsWith("/10") ? baseLayer : liveTip;
+      return { ...rest(pr), stack: pr.stack };
+    },
+    undefined,
+    (args) => {
+      if (!args[5].includes("firstChange:")) {
+        return queueResponse(false);
+      }
+      const pr = args.includes("number=10") ? baseLayer : liveTip;
+      const oid = pr.number === 10 ? pr.baseRefOid : "old-parent";
+      return {
+        data: {
+          repository: {
+            pullRequest: { ...pr, firstChange: { nodes: [{ commit: { parents: { nodes: [{ oid }] } } }] } },
+          },
+        },
+      };
+    },
+  );
+  panel.session.pulls = [baseLayer, liveTip];
+  pick("Stack actions…");
+  await done();
+  const menu = visiblePage(panel, "merge");
+  expect(
+    panel
+      .rows(menu)
+      .filter((row) => row.action)
+      .map((row) => row.title),
+  ).toEqual(["Rebase stack"]);
+});
+
+test("Conversation confirms a rebase without opening a browser or touching the checkout", () => {
   const { panel, pick, cx, calls, policyCalls, switchSession } = actionPanel(() => ({}));
   const opened: Array<string> = [];
   cx.open_url = (url: string) => opened.push(url);
   panel.session.pulls = [baseLayer, { ...liveTip, mergeStateStatus: "BEHIND" }];
   const map = place(panel, { kind: "detail", pr: panel.session.pulls[1] });
-  pick("Rebase stack on GitHub ↗");
+  pick("Rebase stack");
+  expect(visiblePage(panel, "confirm-action").operation.kind).toBe("restack");
+  pick("Cancel");
   expect(currentPage(panel)).toBe(map);
-  expect(opened).toEqual([`https://github.com/${repo}/pull/11`]);
   switchSession();
-  panel.pick(map, "rebase-stack:11", cx);
-  expect(opened).toHaveLength(1);
+  panel.pick(map, "rebase-stack:42", cx);
+  expect(opened).toHaveLength(0);
   expect(calls).toHaveLength(0);
   expect(policyCalls).toHaveLength(0);
 });

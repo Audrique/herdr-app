@@ -40,6 +40,7 @@ const openQuery = `query($owner: String!, $name: String!, $cursor: String) {
 }`;
 const activityFields = `
   mergeable mergeStateStatus reviewDecision
+  firstChange: commits(first: 1) { nodes { commit { parents(first: 1) { nodes { oid } } } } }
   commits(last: 1) { nodes { commit {
     oid
     statusCheckRollup {
@@ -61,6 +62,12 @@ const messageFields = `
   mergeBody: viewerMergeBodyText(mergeType: MERGE)
   squashTitle: viewerMergeHeadlineText(mergeType: SQUASH)
   squashBody: viewerMergeBodyText(mergeType: SQUASH)`;
+
+const rewriteFields = `
+  timelineItems(last: 1, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT, HEAD_REF_DELETED_EVENT,
+    HEAD_REF_RESTORED_EVENT, BASE_REF_CHANGED_EVENT, BASE_REF_FORCE_PUSHED_EVENT, BASE_REF_DELETED_EVENT]) {
+    totalCount
+  }`;
 
 // GitHub orders submitted reviews and issue comments together. Fetching
 // each type separately cannot describe the gap between two history pages.
@@ -173,16 +180,21 @@ export function github(exec: Execute, repo: string) {
 
   // Verify both sides just before publication, without requiring permission
   // to read optional status checks.
-  async function verify(pr: Detail, read?: "checks" | "messages" | { before?: string }) {
+  async function verify(pr: Detail, read?: "checks" | "messages" | "rewrites" | { before?: string }) {
     if (!Number.isSafeInteger(pr.number) || pr.number < 1) {
       throw new Error("Invalid PR number.");
     }
     const timeline = typeof read === "object";
+    const fields = timeline
+      ? timelineFields
+      : read
+        ? { checks: activityFields, messages: messageFields, rewrites: rewriteFields }[read]
+        : "";
     const query = `query HerdrPull($owner: String!, $name: String!, $number: Int!${timeline ? ", $before: String" : ""}) {
       repository(owner: $owner, name: $name) {
         pullRequest(number: $number) {
           number url id headRefOid baseRefOid
-          ${timeline ? timelineFields : read === "checks" ? activityFields : read === "messages" ? messageFields : ""}
+          ${fields}
         }
       }
     }`;
@@ -197,6 +209,10 @@ export function github(exec: Execute, repo: string) {
     mergeRules,
     openPulls,
     pull,
+    async noRewrites(pr: Detail) {
+      const { node } = await verify(pr, "rewrites");
+      return object(node.timelineItems).totalCount === 0;
+    },
     async mergeMessages(pr: Detail) {
       return messagesOf(await verify(pr, "messages"));
     },
@@ -357,6 +373,11 @@ const status = (
 // A revision-checked activity query can finish after REST has returned
 // an unknown merge state. Use the same snapshot in every merge menu.
 export function withMergeState(pr: Detail, activity?: Activity | null) {
+  // A branch can be CLEAN without strict branch protection, even though
+  // its first change no longer sits on the current parent in the stack.
+  if (pr.stack && activity?.firstParentOid && activity.firstParentOid !== pr.baseRefOid) {
+    pr = { ...pr, stackBehind: true };
+  }
   if (
     !activity?.mergeable ||
     activity.mergeable === "UNKNOWN" ||
@@ -387,7 +408,7 @@ export function mergeStatus(pr: Detail, activity?: Activity | null) {
   if (pr.mergeable !== "MERGEABLE") {
     return status("Checking", "GitHub has not confirmed mergeability. Refresh to check again.", "muted");
   }
-  if (state === "BEHIND") {
+  if (state === "BEHIND" || pr.stackBehind) {
     return status("Behind", "Update the branch or use the merge queue if available.", "ansi3", "queue");
   }
   if (state === "BLOCKED") {

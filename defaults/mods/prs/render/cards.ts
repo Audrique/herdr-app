@@ -244,18 +244,38 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
   if (item.id === "merge-options" || item.primary) {
     return mergeButton(line, item, t);
   }
-  const rebase = item.id?.startsWith("rebase-stack:");
-  if ((rebase || item.id?.startsWith("open-github:")) && title) {
+  if (item.id?.startsWith("rebase-stack:") && title) {
+    return line
+      .py(6)
+      .child(
+        h_flex()
+          .items_center()
+          .child(
+            div()
+              .rounded(6)
+              .border_1()
+              .border_color(t.border)
+              .bg(t.input)
+              .px(12)
+              .py(6)
+              .text_size(13)
+              .font_semibold()
+              .text_color(t.foreground)
+              .child(title),
+          ),
+      );
+  }
+  if (item.id?.startsWith("open-github:") && title) {
     return line
       .border_t(1)
       .border_color(t.border)
       .py(10)
-      .tooltip(rebase ? "Open the PR on GitHub to rebase the stack" : "Open the pull request on GitHub")
+      .tooltip("Open the pull request on GitHub")
       .child(
         h_flex()
           .items_center()
           .gap(7)
-          .child(icon(rebase ? "git-branch" : "prs", t.accent))
+          .child(icon("prs", t.accent))
           .child(div().min_w(0).text_color(t.accent).whitespace_normal().child(title)),
       );
   }

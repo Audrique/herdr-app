@@ -1,6 +1,7 @@
 import type { Context } from "gpui-kit";
 import type { github } from "../../github/client.js";
 import type { Activity, Detail, PullRow, Stack } from "../../../../types/pulls.js";
+import { behind, rebaseAllowed } from "../../github/rebase.js";
 import { mergeStatus } from "../../github/client.js";
 import {
   completePrefix,
@@ -123,6 +124,7 @@ export function listMerge(
         queue,
         reason,
         parent,
+        heading,
       );
     },
   );
@@ -135,6 +137,7 @@ async function loadOptions(
   queueOnly: boolean,
   reason?: string,
   parent?: PageOf<"list">,
+  stackHeading?: PageOf<"merge">["stackHeading"],
 ) {
   const pr = layers.at(-1);
   if (!pr) {
@@ -148,7 +151,11 @@ async function loadOptions(
   ]);
   options.messages = messages;
   const menu = { layers, queueOnly, reason, options };
-  const at = mergeRows(panel, { ...menu, parent }).findIndex((choice) => choice.preferred);
+  const methods = mergeRows(panel, { ...menu, parent, stackHeading });
+  const at =
+    stackHeading && layers.some(behind) && rebaseAllowed(layers, options.policy)
+      ? methods.length
+      : methods.findIndex((choice) => choice.preferred);
   return { ...menu, at: Math.max(0, at) };
 }
 

@@ -59,7 +59,7 @@ export function renderToolbar(
       ),
     )
     .when(popup && !!page?.error, (el) => el.child(icon("x", t.ansi1)))
-    .when(popup && outcome === "merged", (el) => el.child(icon("circle-check", t.ansi2)))
+    .when(popup && (outcome === "merged" || outcome === "rebased"), (el) => el.child(icon("circle-check", t.ansi2)))
     .when(popup && (outcome === "enqueued" || outcome === "pending"), (el) => el.child(icon("clock", t.ansi3)))
     .when(!popup && !panel.narrow && !reading, (el) =>
       el.child(

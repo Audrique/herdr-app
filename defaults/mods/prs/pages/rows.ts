@@ -23,7 +23,9 @@ export function pageRows(
 ): Array<PullRow> {
   if (page.kind === "confirm-action" && mergeParent(page) && (page.result || page.error)) {
     const target = page.operation.layers.at(-1);
-    return target && page.result?.status !== "merged" ? [githubLink(panel, target)] : [];
+    return target && page.result?.status !== "merged" && page.result?.status !== "rebased"
+      ? [githubLink(panel, target)]
+      : [];
   }
   switch (pageStatus(page)) {
     case "progress":

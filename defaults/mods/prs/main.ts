@@ -2,6 +2,7 @@ import type { Anchor, Detail, Draft, MergeMessage, PullRow } from "../../types/p
 import type { PageReads } from "./session/cache.js";
 import { activeVisit, deliveryHost } from "./checkout.js";
 import { github, linkNumber } from "./github/client.js";
+import { rebaseStack } from "./github/rebase.js";
 import type { PullAction } from "./github/mutations.js";
 import { mergeMethods, publishAction, publishBatch, suggestedMessage } from "./github/mutations.js";
 import type { Request } from "./pages/controls.js";
@@ -207,7 +208,7 @@ export default class PullRequests extends View {
       if (
         page.kind === "confirm-action" &&
         page.operation.layers.length > 1 &&
-        !(page.operation.kind === "merge" && page.parent?.kind === "merge" && page.parent.stackHeading === "repository")
+        !(page.parent?.kind === "merge" && page.parent.stackHeading === "repository")
       ) {
         const linked = new Set(this.session.review.rows(this.session.pulls).map((row) => row.number));
         if (page.operation.layers.some((pr) => !linked.has(pr.number))) {
@@ -553,7 +554,11 @@ export default class PullRequests extends View {
         if (this.current(page)) {
           if (page.kind === "confirm-action" && mergeParent(page)) {
             page.title =
-              page.operation.kind === "merge" && page.operation.method === "queue" ? "Queue failed" : "Merge failed";
+              page.operation.kind === "restack"
+                ? "Rebase failed"
+                : page.operation.kind === "merge" && page.operation.method === "queue"
+                  ? "Queue failed"
+                  : "Merge failed";
             page.onBack = true;
           }
           page.error = mergeParent(page)
@@ -756,7 +761,7 @@ export default class PullRequests extends View {
   }
 
   confirmAction(operation: PullAction, cx: Context) {
-    const popup = operation.kind === "merge" && this.page && mergeParent(this.page);
+    const popup = this.page && mergeParent(this.page);
     const message = suggestedMessage(operation);
     if (message) {
       this.commitTitle.set_value(message.title);
@@ -767,13 +772,15 @@ export default class PullRequests extends View {
         kind: "confirm-action",
         onBack: !!popup,
         title:
-          popup && operation.kind === "merge"
-            ? mergeTitle(operation)
-            : operation.kind === "create"
-              ? "Create GitHub stack?"
-              : operation.kind === "append"
-                ? `Add to stack #${operation.stack}?`
-                : `${mergeMethods[operation.method]}?`,
+          operation.kind === "restack"
+            ? `Rebase stack #${operation.layers[0].stack?.number} → ${operation.layers[0].stack?.base.ref}?`
+            : popup && operation.kind === "merge"
+              ? mergeTitle(operation)
+              : operation.kind === "create"
+                ? "Create GitHub stack?"
+                : operation.kind === "append"
+                  ? `Add to stack #${operation.stack}?`
+                  : `${mergeMethods[operation.method]}?`,
         parent: this.page,
         operation,
       },
@@ -803,7 +810,27 @@ export default class PullRequests extends View {
       }
     }
     this.submit(page, cx, async (_review, cx) => {
-      const result = await publishAction(this.client(page), operation, (ms) => cx.sleep(ms));
+      const client = this.client(page);
+      if (operation.kind === "restack") {
+        page.title = `Rebasing stack #${operation.layers[0].stack?.number}`;
+      }
+      const result =
+        operation.kind === "restack"
+          ? {
+              status: "rebased" as const,
+              note: await rebaseStack(
+                client,
+                operation.layers,
+                operation.policy ?? (await client.policy()),
+                this.execFor(page),
+                exec,
+                (label) => {
+                  page.note = label;
+                  cx.notify();
+                },
+              ),
+            }
+          : await publishAction(client, operation, (ms) => cx.sleep(ms));
       if (!this.current(page)) {
         return;
       }
@@ -812,7 +839,7 @@ export default class PullRequests extends View {
       }
       // Retire the write control before the next paint, even if a click is queued.
       page.result = result;
-      page.title = resultTitle(operation.layers, result.status);
+      page.title = result.status === "rebased" ? result.note : resultTitle(operation.layers, result.status);
       page.note = undefined;
       page.onBack = true;
       page.selection.resetList();
