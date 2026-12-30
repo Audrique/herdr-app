@@ -31,9 +31,7 @@ export function renderMergePopup(panel: PanelControls, frame: Frame, page: Page,
         .p(7)
         .children(
           rows.map((item, i) => {
-            const choice = item.id?.startsWith("method:")
-              ? { ...item, primary: item === preferred, subtitle: null }
-              : item;
+            const choice = item.id?.startsWith("method:") ? { ...item, primary: item === preferred } : item;
             return renderListRow(panel, page, choice, i, t, active === i);
           }),
         );

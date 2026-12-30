@@ -80,13 +80,13 @@ test("session and repository headings open the popup and submit a single merge t
     await done();
     const menu = visiblePage(panel, "merge");
     expect(menu.title).toBe("Stack actions · #42");
-    expect(panel.rows(menu)[0].heading).toBe("2 PRs → master");
+    expect(panel.rows(menu)[0].heading).toBe("Full stack · 2 PRs → master");
     expect(viewContext(menu).popup).toBeTrue();
     const methods = panel.rows(menu);
     const rules = queueCalls.find((args) => args.includes("branch=master"));
     expect(rules).toContain("ref=refs/heads/master");
     expect(methods.some((row) => row.title === "Cancel")).toBeFalse();
-    expect(methods.find((row) => row.title === "Squash and merge…")?.subtitle).toContain("One commit per PR");
+    expect(methods.find((row) => row.title === "Squash and merge…")?.subtitle).toBe("2 squashed commits on master");
     pick(title);
     expect(currentPage(panel).title).toBe("Merge stack #42 · 2 PRs → master?");
     expect(previewCalls).toHaveLength(0);

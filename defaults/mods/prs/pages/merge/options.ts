@@ -15,6 +15,7 @@ import type { RowActions } from "../controls.js";
 import { row } from "../controls.js";
 import type { PageOf } from "../navigation.js";
 import { prose } from "../text.js";
+import { mergePreview } from "./preview.js";
 
 export function mergeControl(panel: RowActions, pr: Detail, stack?: Stack, activity?: Activity | null) {
   const layers = mergeLayers(pr, stack);
@@ -185,16 +186,8 @@ export function mergeRows(
       ? options.preferred
       : methods[0]
     : undefined;
-  const base = target.stack?.base.ref ?? target.baseRefName;
-  const open = page.layers.filter((layer) => layer.state === "OPEN");
-  const multiple = open.length > 1;
+  const { scope, open, destination, effect } = mergePreview(page.layers);
   const popup = page.parent?.kind === "list";
-  const descriptions = {
-    merge: multiple ? "Keep all commits and create a merge commit per PR." : "Keep all commits and add a merge commit.",
-    squash: multiple ? `One commit per PR · ${open.length} commits in total.` : "Combine all commits into one commit.",
-    rebase: "Replay individual commits without a merge commit.",
-    queue: "Let GitHub merge after the required checks pass.",
-  };
   const notice = policy.archived
     ? "Archived repositories are read-only."
     : policy.permissions?.push === false
@@ -208,11 +201,8 @@ export function mergeRows(
             : null;
   return [
     ...(popup ? [] : [row("Cancel", (cx) => panel.back(cx))]),
-    {
-      heading: page.stackHeading ? `${open.length} PR${open.length === 1 ? "" : "s"} → ${base}` : `Into ${base}`,
-      tag: popup ? undefined : multiple ? `${open.length} PRs` : `#${target.number}`,
-    },
-    ...(!popup && multiple ? [prose(open.map((layer) => `#${layer.number}`).join(" → "))] : []),
+    { id: "merge-scope", heading: `${scope} → ${destination}` },
+    ...(!popup && open.length > 1 ? [prose(open.map((layer) => `#${layer.number}`).join(" → "))] : []),
     ...(page.reason ? [prose(page.reason)] : []),
     ...(notice ? [prose(notice)] : []),
     ...methods.map((method) =>
@@ -220,7 +210,7 @@ export function mergeRows(
         method,
         method === preferred,
         (cx) => panel.confirmAction({ kind: "merge", layers: page.layers, method, options }, cx),
-        descriptions[method],
+        effect[method],
       ),
     ),
   ];

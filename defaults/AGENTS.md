@@ -421,6 +421,9 @@ GitHub’s suggested title or description or press `i` to edit the selected
 field. `Esc` returns to navigation. Check the target branch and every
 listed PR before confirming. Manage automatic remote branch deletion
 in GitHub repository settings.
+Check the destination and commit count in the method picker and again
+at confirmation. **Through #N** covers the selected PR and its remaining
+dependencies. **Full stack** covers all open layers.
 A GitHub stack merge includes all open lower layers. For example, on a
 24-PR stack, check the count and target branch before confirming.
 GitHub offers merge commits, squash (one commit per PR), rebase or a

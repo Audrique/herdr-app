@@ -362,6 +362,8 @@ those files or the generated guide. The app rewrites them on start.
   merge commit or squash, press i on the suggested title or description
   to edit it. Esc returns to navigation. GitHub enforces checks, reviews,
   branch rules and automatic branch deletion.
+  Check the method preview and confirmation for the destination and
+  commit count. Already merged layers do not add commits.
   A merge in a GitHub stack includes all open lower layers. Open the stack
   from the PR list and press m to review the entire stack. Squash creates one commit per PR.
   Check the full list and target branch before confirming. Rebase stack
