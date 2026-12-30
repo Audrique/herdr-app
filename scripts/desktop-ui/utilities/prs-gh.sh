@@ -103,6 +103,7 @@ if [[ -n ${number:-} ]]; then
       position=1
       pr=$(jq --rawfile md "$HOME/description.md" '.body=$md | .comments=14 | .review_comments=2' <<<"$pr") ;;
     99)
+      if [[ $4 != graphql ]]; then echo detail >>"$HOME/large-reads"; fi
       pr=$(jq '.number=99 | .headRefName="feature" | .title="Review search results" | .isDraft=true | .changedFiles=103 | .additions=103 | .deletions=103' <<<"$pr") ;;
     57)
       pr=$(jq '.number=57 | .title="Show recent searches in the command menu" | .isDraft=true | .headRefName="feat/history" | .additions=76 | .deletions=14 | .changedFiles=5' <<<"$pr")
@@ -208,6 +209,9 @@ case "$*" in
                      "@@ -201,60 +201,60 @@", (range(201;259) | " const line\(.) = buffer.at(\(.));"),
                      "-return result;","+return result.sort();"," }"] | join("\n"))
           | .additions = 2 | .deletions = 2
+        elif .filename == "tests/search/ranking.test.ts" then
+          .patch = (["@@ -1,80 +1,80 @@", (range(1;80) | " expect(search.evaluate(fixtures.results.at(\(.)), options)).toMatchObject({position: \(.), status: expected});"),
+                    "-return old;","+return ranking;"] | join("\n"))
         else . end)' ;;
   'api --hostname github.com repos/example/project/pulls/99/comments?per_page=100&sort=created&direction=desc'|\
   'api --hostname github.com repos/example/project/pulls/68/comments?per_page=100&sort=created&direction=desc') echo '[]' ;;
