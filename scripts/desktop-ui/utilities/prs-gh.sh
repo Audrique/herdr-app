@@ -61,7 +61,7 @@ case "$*" in
     if [[ -s $HOME/batch-writes ]]; then base=merged501; fi
     jq --argjson n "$number" --arg base "$base" '{number:$n,html_url:"https://github.com/example/project/pull/\($n)",title:(if $n==501 then .title else "Remember recent filters" end),draft:false,changed_files:.changedFiles,additions,deletions,state:"open",mergeable:true,mergeable_state:(if $n==501 then "unstable" else "clean" end),head:{repo:{full_name:"example/project"},ref:"batch-\($n)",sha:"head\($n)"},base:{ref:"main",sha:$base}}' <<<"$pr"
     exit ;;
-  'api --hostname github.com repos/example/project/pulls/50'[12]'/merge'"$version"' --method PUT -f sha=head50'[12]' -f merge_method=squash')
+  'api --hostname github.com repos/example/project/pulls/50'[12]'/merge'"$version"' --include --method PUT -f sha=head50'[12]' -f merge_method=squash')
     number=${4%/merge}; number=${number##*/}
     [[ $* == *"sha=head$number "* && -f $HOME/batch ]] || exit 98
     echo "$number" >>"$HOME/batch-writes"
