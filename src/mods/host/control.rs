@@ -5,7 +5,6 @@ use herdr_shell::{HostError, HostModule, HostValue};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -24,7 +23,6 @@ impl Control {
     // Don't queue behind a long-running operation. In particular a write
     // must not start minutes after the requesting CLI has timed out.
     pub(super) fn submit(&self, name: &str, args: Value, reply: Sender<Value>) {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
         let mut state = self.0.borrow_mut();
         let State::Waiting(listener) = &*state else {
             let error = if matches!(*state, State::Busy(..)) {
@@ -35,7 +33,9 @@ impl Control {
             let _ = reply.send(json!({"error": error}));
             return;
         };
-        let id = NEXT.fetch_add(1, Ordering::Relaxed).to_string();
+        // A preview uses this host-assigned ID to correlate its later
+        // confirmation. It must not be reused across Desktop restarts.
+        let id = crate::model::fresh_id("pr", None);
         let deadline = SystemTime::now() + crate::cli::control::PR_TIMEOUT;
         let deadline = deadline
             .duration_since(UNIX_EPOCH)

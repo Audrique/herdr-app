@@ -1,6 +1,7 @@
 import type { AsyncContext } from "gpui-kit";
 import type { Detail, Draft } from "../../../types/pulls.js";
 import { matches } from "../github/client.js";
+import { pullKey } from "../pages/navigation.js";
 import { newDraft, rangeAnchor } from "../review/drafts.js";
 import { patchRows } from "../review/patch.js";
 import { changedFile } from "./show.js";
@@ -73,7 +74,7 @@ function editable(panel: ReviewPanel, target: Target, number: number) {
   const { page, visit, sending } = panel;
   const local = visit?.space.id === target.identity.space && panel.session.checkout?.key === target.review.key;
   if (
-    sending.has(`pull:${target.identity.repo.toLowerCase()}:${number}`) ||
+    sending.has(pullKey(target.identity.repo, number)) ||
     target.review.drafts(number).some((draft) => sending.has(draft.id)) ||
     (local &&
       page &&

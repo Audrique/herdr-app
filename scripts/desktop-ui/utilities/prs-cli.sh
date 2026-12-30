@@ -90,4 +90,31 @@ test_prs_cli() {
   await cli_page detail
   [[ ! -s $HOME/elsewhere.input ]]
   [[ ! -s $HOME/writes && ! -s $HOME/unexpected && ! -s $HOME/left.input && ! -s $HOME/right.input ]]
+  echo cli-review >"$HOME/case"
+  local token
+  note=$(action prs.draft "${revision[@]}" --body "Check empty results" | jq -er .draft.id)
+  action prs.draft "${revision[@]}" --path ranking.ts --line 2 --body "Cover the fallback" >/dev/null
+  token=$(action prs.preview "${revision[@]}" --action review | jq -er .token)
+  action prs.cancel "${scope[@]}" --token "$token" | jq -e '.state == "cancelled"' >/dev/null
+  if action prs.confirm "${scope[@]}" --token "$token" --confirm true >"$evidence/cancelled.json"; then
+    fail "Cancelled preview was executed"
+  fi
+  action prs.preview "${revision[@]}" --action handoff >"$evidence/handoff.json"
+  token=$(jq -er '.preview.recipient.address as $agent | select($agent != .terminal and .preview.keepsDrafts) | .token' "$evidence/handoff.json")
+  [[ ! -s $HOME/writes && ! -s $HOME/left.input && ! -s $HOME/right.input ]]
+  action prs.confirm "${scope[@]}" --token "$token" --confirm true | jq -e '.state == "handed-off" and .kept == 2' >/dev/null
+  await grep -q "Cover the fallback" "$HOME/right.input"
+  [[ ! -s $HOME/writes && ! -s $HOME/left.input ]]
+  token=$(action prs.preview "${revision[@]}" --action comment --id "$note" | jq -er .token)
+  action prs.confirm "${scope[@]}" --token "$token" --confirm true | jq -e '.state == "posted" and .published == 1' >/dev/null
+  if action prs.confirm "${scope[@]}" --token "$token" --confirm true >"$evidence/repeated.json"; then
+    fail "Repeated confirmation succeeded"
+  fi
+  action prs.result "${scope[@]}" --token "$token" | jq -e '.state == "posted"' >/dev/null
+  action prs.drafts "${pull[@]}" | jq -e '.drafts | length == 1' >/dev/null
+  token=$(action prs.preview "${revision[@]}" --action review | jq -er .token)
+  action prs.confirm "${scope[@]}" --token "$token" --confirm true >"$evidence/posted.json"
+  jq -e '.state == "posted" and .published == 1' "$evidence/posted.json" >/dev/null
+  action prs.drafts "${pull[@]}" | jq -e '.drafts == []' >/dev/null
+  [[ $(cat "$HOME/writes") == $'comment\nreview' && ! -s $HOME/unexpected && ! -s $HOME/left.input ]]
 }

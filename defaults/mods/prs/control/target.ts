@@ -95,5 +95,5 @@ export async function target(args: Args, deadline: number) {
   }
   const identity = { space: visit.space.id, pane: visit.pane, terminal: visit.terminal, repo, branch };
   const review = new Review(localStorage, visit.space.id, repo);
-  return { identity, visit, api: github(run, repo), review, verify, assertCurrent };
+  return { identity, visit, api: github(run, repo), review, verify, assertCurrent, run };
 }

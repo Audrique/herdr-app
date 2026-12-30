@@ -105,6 +105,10 @@ export function status(panel: PullRequests) {
       "prs.drafts",
       "prs.draft",
       "prs.discard",
+      "prs.preview",
+      "prs.confirm",
+      "prs.cancel",
+      "prs.result",
     ],
   };
 }

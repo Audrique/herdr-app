@@ -1,5 +1,7 @@
 import type { AsyncContext } from "gpui-kit";
 import { answerControlRequest, nextControlRequest } from "herdr";
+import { Confirmations } from "./confirm.js";
+import { publication } from "./publication.js";
 import type { ReviewPanel } from "./review.js";
 import { change, drafts } from "./review.js";
 import { open } from "./show.js";
@@ -10,6 +12,7 @@ import { target } from "./target.js";
 // This is the only socket receiver. It also runs while the panel is
 // closed. Discovery must never show the panel or change its selection.
 export class Requests {
+  private readonly confirmations = new Confirmations();
   private readonly panel: ReviewPanel;
 
   constructor(panel: ReviewPanel) {
@@ -34,7 +37,7 @@ export class Requests {
     });
   }
 
-  async execute({ name, args: input, deadline }: Request, cx: AsyncContext) {
+  async execute({ id, name, args: input, deadline }: Request, cx: AsyncContext) {
     if (name === "prs.status") {
       return status(this.panel);
     }
@@ -42,6 +45,17 @@ export class Requests {
     const checkout = await target(args, deadline);
     let result;
     switch (name) {
+      case "prs.preview": {
+        const scope = await checkout.api.scope();
+        if (!scope) {
+          throw new Error("Cannot verify the GitHub account and repository.");
+        }
+        return this.confirmations.offer(id, checkout, await publication(checkout, args), scope);
+      }
+      case "prs.confirm":
+      case "prs.cancel":
+      case "prs.result":
+        return this.confirmations.resolve(name, this.panel, checkout, args, cx);
       case "prs.list":
         result = await list(checkout);
         break;

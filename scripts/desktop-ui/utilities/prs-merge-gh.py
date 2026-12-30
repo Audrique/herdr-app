@@ -61,6 +61,16 @@ def card(i):
 
 
 record("requests", f"{case} {path}")
+if case == "cli-review" and "--method" in args:
+    record("writes", "comment")
+    assert "POST" in args and path == f"repos/{repo}/issues/201/comments"
+    assert fields["body"] == "Check empty results"
+    send(dict(id=2001))
+if case == "cli-review" and query.startswith("mutation("):
+    record("writes", "review")
+    assert "addPullRequestReview" in query and fields["head"] == "commit-1"
+    assert fields["path0"] == "ranking.ts" and fields["note0"] == "Cover the fallback"
+    send(dict(data=dict(addPullRequestReview=dict(pullRequestReview=dict(id="review-1", state="COMMENTED")))))
 if "--method" in args:
     record("writes", case)
     assert case in {"keyboard", "rejection", "interrupted", "lost", "queue"}
