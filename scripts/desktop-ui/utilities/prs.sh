@@ -1021,16 +1021,13 @@ PY
   printf '%s\n' '{}' >"$HERDR_APP_HOME/whistle.json"
   await shared_state '.whistle.navigation | .move == "j/k" and .files == "f" and .next == "]" and .visual == "v"'
   key ctrl+d j l l
-  # Wait for the cursor to move before capturing its position. The
-  # outline itself is identical during the preceding frame.
+  # Wait until both the cursor and horizontal thumb have moved. The
+  # outline itself is identical during the preceding frames.
   batch_moved() {
     shot batch-two-patch
-    [[ $(magick "$evidence/batch-two-patch.png" -crop 1x95+914+630 +repage -depth 8 rgb:- | \
-      python3 -c 'import sys; print(sys.stdin.buffer.read().count(bytes.fromhex(sys.argv[1])))' "$cursor_color") -ge 16 ]]
+    [[ $(magick "$evidence/batch-two-patch.png" -format \
+      '%[fx:p{914,693}.b>p{914,713}.b && p{935,729}.b<p{980,729}.b]' info:) == 1 ]]
   }
-  local cursor_color
-  cursor_color=$(magick "$evidence/side-diff.png" -crop 1x1+810+153 +repage -depth 8 -format '%[hex:p{0,0}]' info:)
-  cursor_color=${cursor_color:0:6}
   await batch_moved
   key Escape
   # File 102 (ranking.test.ts) is the middle row of the last batch.
