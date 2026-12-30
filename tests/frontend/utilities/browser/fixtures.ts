@@ -93,7 +93,7 @@ export function harness(platform = "linux", storage = new Map<string, string>())
       if (command === "nix-whistle.utility-input:browser") {
         host.typing = true;
       }
-      if (command === "nix-whistle.utility-blur:browser") {
+      if (command === "nix-whistle.utility-blur:browser" || command === "nix-whistle.utility-release:browser") {
         host.typing = false;
       }
       if (command === "nix-whistle.field:panel") {

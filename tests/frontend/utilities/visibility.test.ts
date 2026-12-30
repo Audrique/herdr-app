@@ -51,12 +51,12 @@ function world(platform = "linux") {
 const normal = (field: string): Model => ({ ...start(), mode: "whistle", field, pane: "p" });
 const actions = (out: Step) => out.effects.flatMap((e) => ("run" in e ? [e.run] : "typeKey" in e ? [e.typeKey] : []));
 
-type TestUtility = Pick<Utility, "input" | "close"> & { restoreFocus(editor: { blur(): void }): void };
+type TestUtility = Pick<Utility, "input" | "normal" | "close"> & { restoreFocus(editor: { blur(): void }): void };
 function utility(host: object, cx: object, move: (key: string) => void = () => {}) {
   return mountInstalled<TestUtility>("mods/prs/shared/desktop/utility.js", host, {
     name: "Utility",
     args: ["prs", cx, move],
-    methods: ["restoreFocus", "input", "close"],
+    methods: ["restoreFocus", "input", "normal", "close"],
   });
 }
 
@@ -125,6 +125,10 @@ test("the utility owner stops queued moves on focus and closes only its own sess
   await deliver();
   expect(moves).toHaveLength(3);
   expect(commands.at(-1)).toBe("nix-whistle.utility-input:prs");
+  nav.input(true);
+  nav.normal();
+  nav.normal();
+  expect(commands.slice(-2)).toEqual(["nix-whistle.utility-input:prs", "nix-whistle.utility-release:prs"]);
 });
 
 test("the default stack and the shipped utility shortcuts agree", () => {
