@@ -201,8 +201,12 @@ PY
       -compose Difference -composite -colorspace Gray -threshold 10% -format '%[fx:round(mean*w*h)]' info:)
     (( changed == 0 ))
   }
+  # Count from the first file visit. Automatic list polling may have
+  # verified #42 earlier on slower desktops.
+  local verified
+  verified=$(( $(wc -l <"$HOME/views") + 1 ))
   key Tab Right Return
-  await files_verified 4
+  await files_verified "$verified"
   await outlined changes 199 309 200 905 1280 44
   key Escape
   await same_comment reading-return
@@ -240,7 +244,7 @@ PY
   # Revisiting Changes must reuse the verified page, including its SHA
   # check. Count the fake CLI calls made by the native view.
   [[ $(grep -cF 'pulls/42/files?' "$HOME/requests") -eq 1 ]]
-  [[ $(wc -l <"$HOME/views") -eq 4 ]]
+  [[ $(wc -l <"$HOME/views") -eq $verified ]]
   # The same selected file survives stacking the panel and restoring it.
   resize 520 640
   await outlined stacked-changes 330 610 200 269 520 48
@@ -978,10 +982,10 @@ PY
   key g g k
   # The virtual list may keep its heading in view or scroll it offscreen.
   # Both edges of the preview action fit above the first full card in either case.
-  await outlined rollout-list 125 232 200 905 1280 24
+  await outlined rollout-list 110 190 200 905 1280 24
   key Return
   await shared_state '."nix-whistle.pr-view".action == "extend"'
-  await outlined rollout-preview 104 248 200 905 1280 65
+  await outlined rollout-preview 82 226 200 905 1280 65
   # The panel may still publish its cursor if a render runs out of time.
   # Check the selection in the actual frame at both ends of a full page.
   key ctrl+d
@@ -998,12 +1002,12 @@ PY
   key shift+Tab
   await outlined rollout-back-key 46 80 20
   key Tab g g
-  await outlined rollout-first 104 248 200 905 1280 65
+  await outlined rollout-first 82 226 200 905 1280 65
   key Escape
-  await outlined rollout-back 125 232 200 905 1280 24
-  click 1050 168
+  await outlined rollout-back 110 190 200 905 1280 24
+  click 1050 "$(<"$evidence/rollout-back.y")"
   await opened_preview
-  await outlined rollout-click 104 248 200 905 1280 65
+  await outlined rollout-click 82 226 200 905 1280 65
   [[ $(wc -l <"$HOME/requests") -eq $((requests+1)) ]]
   [[ ! -s $HOME/rollout.input ]]
   # Two independent changes to the same base. The fake server advances it
