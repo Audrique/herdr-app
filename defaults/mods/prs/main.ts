@@ -1,6 +1,6 @@
 import type { Anchor, Detail, Draft, MergeMessage, PullRow } from "../../types/pulls.js";
 import type { PageReads } from "./session/cache.js";
-import { activeVisit, deliveryHost, sameVisit } from "./checkout.js";
+import { activeVisit, deliveryHost, presented, sameVisit } from "./checkout.js";
 import { github, linkNumber } from "./github/client.js";
 import { rebaseStack } from "./github/rebase.js";
 import type { PullAction } from "./github/mutations.js";
@@ -87,6 +87,7 @@ export default class PullRequests extends View {
   declare fileInput: InputState;
 
   declare visit?: Visit | null;
+  private returning?: { checking: boolean };
 
   declare reveal: boolean;
 
@@ -204,8 +205,8 @@ export default class PullRequests extends View {
     return !!this.visit && !!page && this.page === page && sameVisit(this.visit, activeVisit(this.visit));
   }
 
-  // exec itself is bounded by the host. A hidden/replaced page cannot start
-  // the next command in a chain, especially a POST after verifying the SHA.
+  // Keep reads attached to the original visit. A publication cannot
+  // continue its preflight across a visibility or checkout change.
   execFor(page: NewPage) {
     return (...args: Parameters<typeof exec>) => {
       if (!this.current(page)) {
@@ -213,6 +214,9 @@ export default class PullRequests extends View {
       }
       // Reads belong to the session. Each publication step also requires
       // the focused terminal to be in the checkout the user reviewed.
+      if (page.posting && (this.returning || !presented())) {
+        throw new Error("Window hidden during confirmation. Review again.");
+      }
       if (page.posting && this.visit.key !== activeVisit()?.key) {
         throw new Error("Checkout changed. Return to the reviewed checkout and confirm again.");
       }
@@ -238,13 +242,14 @@ export default class PullRequests extends View {
     return github(this.execFor(page), this.session.review.repo);
   }
 
-  reset(visit: Visit | null | undefined) {
+  reset(visit: Visit | null | undefined, note?: string) {
+    this.returning = undefined;
     this.session.reset();
     if (this.typing) {
       this.editor().blur();
     }
     this.visit = visit;
-    this.page = visit ? preparePage({ kind: "ready" }) : null;
+    this.page = visit ? preparePage({ kind: "ready", note }) : null;
     this.reveal = true;
     if (this.typing) {
       this.typing = false;
@@ -320,8 +325,7 @@ export default class PullRequests extends View {
             : `${error}${page.kind === "list" ? " Check gh installation and gh auth status." : ""}`;
         }
       } finally {
-        // Hidden views can remain mounted without rendering the transition.
-        // Never reuse a page whose result was dropped while it was hidden.
+        // A closed panel can remain mounted without another render.
         if (this.page === page && !this.current(page)) {
           this.reset(null);
         }
@@ -332,21 +336,45 @@ export default class PullRequests extends View {
     });
   }
 
-  // A hidden utility can stay mounted without another render. Retire even
-  // idle visits so reopening always starts with checkout discovery.
+  // Observe unmapping even when the window manager stops drawing frames.
+  // Keep the entire page tree and its scroll handles. No poll or activation
+  // should be triggered by hiding the window.
   tick(cx: Context) {
     const page = this.page;
     if (!page) {
       return;
     }
-    const visit = activeVisit(this.visit);
-    if (!visit || !sameVisit(this.visit, visit)) {
-      this.reset(null);
-      cx.notify();
+    const visit = this.syncVisit();
+    if (page !== this.page) {
+      return cx.notify();
+    }
+    if (!visit || !presented()) {
       return;
     }
     if (page.kind === "ready") {
-      return this.refresh(cx);
+      this.returning = undefined;
+      return this.refresh(cx, false, page.note);
+    }
+    if (this.returning) {
+      const check = this.returning;
+      if (check.checking || page.posting || !this.session.checkout) {
+        return;
+      }
+      check.checking = true;
+      cx.spawn(async (task) => {
+        try {
+          await this.session.verifyCheckout(visit, exec);
+          if (this.returning === check) {
+            this.returning = undefined;
+          }
+        } catch (error) {
+          if (this.returning === check) {
+            this.reset(activeVisit(visit), failureReason(error));
+            task.notify();
+          }
+        }
+      });
+      return;
     }
     if (page.kind !== "list" || page.range || page.loading || page.refreshing || page.error || !this.session.checkout) {
       return;
@@ -362,7 +390,7 @@ export default class PullRequests extends View {
 
   refresh(cx: Context, automatic = false, note?: string) {
     const visit = activeVisit(this.visit);
-    if (!visit || !sameVisit(this.visit, visit) || !this.page || this.page.refreshing || this.page.loading) {
+    if (!presented() || !visit || !sameVisit(this.visit, visit) || !this.page || this.page.refreshing || this.page.loading) {
       return;
     }
     const previous = this.page;
@@ -563,8 +591,13 @@ export default class PullRequests extends View {
     cx: Context,
     publish: (review: Review, task: AsyncContext) => Promise<void>,
   ) {
-    if (!this.current(page) || page.posting || page.error) {
+    if (!presented() || !this.current(page) || page.posting || page.error) {
       return;
+    }
+    if (this.returning) {
+      page.note = "Checking checkout. Confirm again.";
+      page.warning = true;
+      return cx.notify();
     }
     const review = this.session.review;
     const keys = publicationKeys(page, review.repo);
@@ -918,7 +951,7 @@ export default class PullRequests extends View {
   }
 
   pick(page: Page, target: string | number, cx: Context) {
-    if (!this.current(page) || page.posting || page.loading) {
+    if (!presented() || !this.current(page) || page.posting || page.loading) {
       return;
     }
     if (page.kind === "list" && page.range) {
@@ -981,7 +1014,7 @@ export default class PullRequests extends View {
   // Click and Enter use the same validated toolbar action. Never let a
   // hidden or replaced control fall through to the underlying list cursor.
   activateControl(page: Page, id: PageControl, cx: Context) {
-    if (!this.current(page) || page.posting || !pageTargets(page).some((target) => target.control === id)) {
+    if (!presented() || !this.current(page) || page.posting || !pageTargets(page).some((target) => target.control === id)) {
       return;
     }
     switch (id) {
@@ -1023,7 +1056,7 @@ export default class PullRequests extends View {
 
   navigate(key: string, cx: Context) {
     const page = this.page;
-    if (this.typing || page?.posting || (page && !this.current(page))) {
+    if (!presented() || this.typing || page?.posting || (page && !this.current(page))) {
       return;
     }
     if (key === "close-popup") {
@@ -1208,8 +1241,12 @@ export default class PullRequests extends View {
 
   syncVisit() {
     const visit = activeVisit(this.visit);
+    if (this.visit && !presented() && (!this.returning || this.returning.checking)) {
+      this.returning = { checking: false };
+    }
     if (!sameVisit(visit, this.visit)) {
-      this.reset(visit);
+      const changed = this.visit?.space.id !== visit?.space.id ? "Session" : "Checkout";
+      this.reset(visit, this.returning ? `${changed} changed. Review again.` : undefined);
     }
     return visit;
   }
