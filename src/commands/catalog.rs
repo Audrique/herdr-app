@@ -105,6 +105,31 @@ pub const COMMANDS: &[Command] = &[
         &[req("space"), opt("pane"), req("repo"), req("number"), opt("head"), opt("base"), opt("view"), opt("path"), opt("page")],
         "Show overview (default), changes or file by path in the requested session. Repeating the same view keeps its position. No GitHub writes.",
     ),
+    cmd(
+        "prs.link",
+        &[req("space"), opt("pane"), req("repo"), req("number"), opt("head"), opt("base")],
+        "Link a GitHub PR to a local session, keeping its drafts. Pass both revision IDs to pin a comparison.",
+    ),
+    cmd(
+        "prs.unlink",
+        &[req("space"), opt("pane"), req("repo"), req("number")],
+        "Hide an automatic or manual PR link locally, preserving drafts. No GitHub connection required.",
+    ),
+    cmd(
+        "prs.drafts",
+        &[req("space"), opt("pane"), req("repo"), req("number"), opt("id")],
+        "Read local review notes or just one by ID, including any pinned file and line anchors. Works offline.",
+    ),
+    cmd(
+        "prs.draft",
+        &[req("space"), opt("pane"), req("repo"), req("number"), req("head"), req("base"), req("body"), opt("path"), opt("side"), opt("line"), opt("start"), opt("page"), opt("id"), opt("previous")],
+        "Save a local note for a revision. Optionally select a path and RIGHT or LEFT line range. Pass id and previous body together to edit in place.",
+    ),
+    cmd(
+        "prs.discard",
+        &[req("space"), opt("pane"), req("repo"), req("number"), req("id"), req("previous")],
+        "Discard a local draft only if its ID and previous body still match. No GitHub writes.",
+    ),
     // What exists.
     cmd(
         "space.new",

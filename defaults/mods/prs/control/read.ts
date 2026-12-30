@@ -95,7 +95,17 @@ export function status(panel: PullRequests) {
         branch,
       })),
     })),
-    commands: ["prs.status", "prs.list", "prs.inspect", "prs.open"],
+    commands: [
+      "prs.status",
+      "prs.list",
+      "prs.inspect",
+      "prs.open",
+      "prs.link",
+      "prs.unlink",
+      "prs.drafts",
+      "prs.draft",
+      "prs.discard",
+    ],
   };
 }
 

@@ -43,7 +43,7 @@ import { patchHeight, patchMetrics } from "./render/diff/geometry.js";
 import { renderPanel } from "./render/panel.js";
 import { recipient, sendNotes } from "./review/delivery.js";
 import type { Review } from "./review/drafts.js";
-import { handoff, rangeAnchor, reported, trackedBy } from "./review/drafts.js";
+import { handoff, newDraft, rangeAnchor, reported, trackedBy } from "./review/drafts.js";
 import { otherLinks } from "./session/links.js";
 import { PullSession } from "./session/pulls.js";
 import type { Visit } from "./session/pulls.js";
@@ -518,9 +518,7 @@ export default class PullRequests extends View {
       if (!this.current(page)) {
         return;
       }
-      this.session.review.update(number, (item) => {
-        item.reason = "Pinned";
-      });
+      this.session.review.setLinked(number, true);
       this.session.cache.remember(pr);
       this.session.remember(pr);
       const list = page.parent;
@@ -563,7 +561,7 @@ export default class PullRequests extends View {
   }
 
   edit(pr: Detail, cx: Context, anchor?: Anchor | null, existing?: Draft) {
-    const draft = existing ? { ...existing } : { body: "", anchor, id: `${Date.now()}-${Math.random()}` };
+    const draft = existing ? { ...existing } : newDraft("", anchor);
     const parent = this.page;
     if (!parent) {
       return;

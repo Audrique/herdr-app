@@ -742,6 +742,29 @@ returns `changed: false` and keeps the reading position. Finish an edit,
 selection or confirmation before opening another view. This command never
 posts a comment or changes a PR on GitHub.
 
+#### Session links and local comments
+
+`prs.link` verifies and pins a PR in this session. `prs.unlink` hides the
+link, including automatic matches, and keeps local comments. `prs.drafts`
+reads the same Review tray, optionally filtered by draft ID. Reading notes,
+unlinking and discarding work without GitHub.
+
+```sh
+herdr-app do prs.link --space "$space" --pane "$pane" --repo "$repo" --number 42
+herdr-app do prs.draft --space "$space" --pane "$pane" --repo "$repo" --number 42 --head "$head" --base "$base" --body "Check empty results" --path search.ts --line 12
+herdr-app do prs.drafts --space "$space" --pane "$pane" --repo "$repo" --number 42
+herdr-app do prs.unlink --space "$space" --pane "$pane" --repo "$repo" --number 42
+```
+
+Omit the path and line for a general comment. For a range, add an
+inclusive `start` in the same hunk. The default side is `RIGHT`. Use
+`LEFT` for deletions. The utility checks both commits and the actual
+patch before saving. To edit, pass `id`, the exact `previous` body and
+the new `body` without changing the location. To remove just one note,
+use `prs.discard` with its ID and previous body. For text that looks like
+a JSON value, pass the whole argument object as JSON to preserve its type.
+These operations never publish to GitHub.
+
 #### List and refresh
 
 Moving between panes in one session keeps the current checkout, scroll

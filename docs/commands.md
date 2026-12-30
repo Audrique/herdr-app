@@ -63,6 +63,76 @@ Show overview (default), changes or file by path in the requested session. Repea
 | `path` | no |
 | `page` | no |
 
+## `prs.link`
+
+Link a GitHub PR to a local session, keeping its drafts. Pass both revision IDs to pin a comparison.
+
+| Argument | Required |
+|---|---|
+| `space` | yes |
+| `pane` | no |
+| `repo` | yes |
+| `number` | yes |
+| `head` | no |
+| `base` | no |
+
+## `prs.unlink`
+
+Hide an automatic or manual PR link locally, preserving drafts. No GitHub connection required.
+
+| Argument | Required |
+|---|---|
+| `space` | yes |
+| `pane` | no |
+| `repo` | yes |
+| `number` | yes |
+
+## `prs.drafts`
+
+Read local review notes or just one by ID, including any pinned file and line anchors. Works offline.
+
+| Argument | Required |
+|---|---|
+| `space` | yes |
+| `pane` | no |
+| `repo` | yes |
+| `number` | yes |
+| `id` | no |
+
+## `prs.draft`
+
+Save a local note for a revision. Optionally select a path and RIGHT or LEFT line range. Pass id and previous body together to edit in place.
+
+| Argument | Required |
+|---|---|
+| `space` | yes |
+| `pane` | no |
+| `repo` | yes |
+| `number` | yes |
+| `head` | yes |
+| `base` | yes |
+| `body` | yes |
+| `path` | no |
+| `side` | no |
+| `line` | no |
+| `start` | no |
+| `page` | no |
+| `id` | no |
+| `previous` | no |
+
+## `prs.discard`
+
+Discard a local draft only if its ID and previous body still match. No GitHub writes.
+
+| Argument | Required |
+|---|---|
+| `space` | yes |
+| `pane` | no |
+| `repo` | yes |
+| `number` | yes |
+| `id` | yes |
+| `previous` | yes |
+
 ## `space.new`
 
 Make a space: its name (default: none, so it's called after where its first terminal is), the folder its terminals start in (default: the focused terminal's), its first tab's name (default: none, so it's called by its number), optionally an agent (argv) and its first message (task), and the machine it lives on (`hc machine ls`; default the focused space's machine for keys and clicks, this computer for scripts; empty string: this computer; its terminals start in that machine's home unless folder). It is shown at once; focus false keeps the shown space and tab (with no space shown, the new space is shown). A saved local project can pass its root as project, its checkout as folder and optional tabs: [{name?, panes: [argv, ...], split?: 'right' or 'down'}]. Each argv is literal; [] starts a shell.

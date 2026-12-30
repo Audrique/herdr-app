@@ -864,6 +864,11 @@ The main ones:
   head?, base?, view?, page?, path?}`. Views are `overview` (default),
   `changes` and `file` (exact path required). This is idempotent and uses
   the normal review history.
+  `prs.link` and `prs.unlink` take the same session, pane, repository and
+  PR number. Unlinking preserves local notes. `prs.drafts` returns the
+  Review tray, optionally filtered by `id`. `prs.draft` takes both commit
+  IDs, a body and optionally a changed path and line. Edit or discard
+  only by ID with the previous body. These operations stay local.
 - Spaces: `space.new {name?, folder?, project?, tabs?, tab?, argv?, task?, machine?, focus?}`
   (machine: another machine from `hc machine ls`; omitted: the focused space's
   machine for keys and clicks, this computer for scripts; `""`: this computer.
