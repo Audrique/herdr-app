@@ -87,6 +87,7 @@ export function actionPanel(
   };
 
   panel.session.checkout = new Review(store(), "s", repo);
+  panel.session.scope = { viewer: "user-1", repository: "repo-1" };
   panel.session.review.associate([10, 11, 12]);
   panel.session.pulls = stackMembers;
   place(panel, { kind: "list" });

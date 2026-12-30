@@ -78,6 +78,7 @@ export async function rebaseStack(
   run: Run,
   cleanup: Run,
   progress: (label: string) => void,
+  beforeWrite: () => Promise<void>,
 ) {
   const repo = policy.full_name;
   if (
@@ -193,6 +194,7 @@ export async function rebaseStack(
     for (const pr of layers) {
       checkPull(pr, await client.pull(pr.number));
     }
+    await beforeWrite();
     progress("Pushing stack…");
     // All updates must pass their original per-ref leases in the same
     // transaction. No retry, partial push or update to the base branch.

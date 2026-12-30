@@ -1,7 +1,6 @@
 import { preparePage, viewContext } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
-import type { result } from "../fixtures/github";
-import { snapshotResult } from "../fixtures/github";
+import { readPull, result, snapshotResult } from "../fixtures/github";
 import { currentPage, fakeClient, pickAction, place, tasks, view, visiblePage } from "../fixtures/panel";
 import { draft, pr, repo, store } from "../fixtures/pulls";
 import { expect, test } from "bun:test";
@@ -92,6 +91,48 @@ test("reopening the same draft cannot submit it again before the first receipt",
   expect(first.posting).toBeFalse();
   expect(panel.sending.size).toBe(0);
 });
+
+for (const change of ["missing identity", "account", "repository", "checkout"]) {
+  test(`publication stops and keeps the local note on ${change === "missing identity" ? change : change + " change"}`, async () => {
+    let writes = 0;
+    const { panel } = view({
+      exec: async (cmd: string, args: Array<string>) => {
+        if (cmd === "git") {
+          return { code: 0, stdout: args[0] === "branch" ? "topic" : "git@github.com:Owner/Other.git", stderr: "" };
+        }
+        if (readPull(args)) {
+          return snapshotResult({ ...pr, id: "pr-11" });
+        }
+        if (args[5]?.includes("HerdrReadScope(")) {
+          const viewer = { id: change === "account" ? "other-user" : "user-1" };
+          const repository = { id: change === "repository" ? "other-repo" : "repo-1", nameWithOwner: repo };
+          return result({ data: { viewer, repository } });
+        }
+        writes++;
+        throw new Error("Unexpected publication");
+      },
+    });
+    const { cx, done } = tasks();
+    panel.session.checkout = new Review(store(), "s", repo);
+    panel.session.review.save(pr.number, draft);
+    if (change !== "missing identity") {
+      panel.session.scope = { viewer: "user-1", repository: "repo-1" };
+    }
+    if (change === "account" || change === "missing identity") {
+      const parent = preparePage({ kind: "edit", pr, draft, parent: currentPage(panel) });
+      panel.post(place(panel, { kind: "confirm", pr, draft, parent }), cx);
+    } else {
+      place(panel, { kind: "detail", pr });
+      panel.navigate("review", cx);
+      pickAction(panel, "Post to GitHub…", cx);
+      panel.deliver(visiblePage(panel, "deliver"), cx);
+    }
+    await done();
+    expect(writes).toBe(0);
+    expect(currentPage(panel).error).toContain(change === "checkout" ? "Checkout changed" : "account or repository");
+    expect(panel.session.review.drafts(pr.number)).toEqual([draft]);
+  });
+}
 
 test("GitHub batch retains all drafts on failure and newer edits on success", async () => {
   for (const failed of [true, false]) {

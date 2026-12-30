@@ -4,6 +4,7 @@ import { activeVisit, deliveryHost, presented, sameVisit } from "./checkout.js";
 import { Requests } from "./control/requests.js";
 import { github, linkNumber } from "./github/client.js";
 import { refreshOutcome } from "./github/receipts.js";
+import { sameScope } from "./github/responses.js";
 import { rebaseStack } from "./github/rebase.js";
 import type { PullAction } from "./github/mutations.js";
 import { mergeMethods, publishAction, publishBatch, suggestedMessage } from "./github/mutations.js";
@@ -257,9 +258,15 @@ export default class PullRequests extends View {
     return github(this.execFor(page), this.session.review.repo);
   }
 
-  async checkCheckout(page: Page) {
+  // Reading a long stack or preparing a rebase can take minutes. Verify
+  // the GitHub identity again after those reads, just before publication.
+  async checkPublication(page: Page) {
     if (!this.current(page)) {
       throw new Error("Review is no longer visible.");
+    }
+    const { scope } = this.session;
+    if (!scope || !sameScope(scope, await this.client(page).scope())) {
+      throw new Error("Cannot verify GitHub account or repository. Refresh the list.");
     }
     await this.session.verifyCheckout(this.visit, this.execFor(page));
   }
@@ -731,7 +738,11 @@ export default class PullRequests extends View {
   post(page: PageOf<"confirm">, cx: Context) {
     const { pr, draft } = page;
     this.submit(page, cx, async (review, task) => {
-      await this.client(page).post(pr, draft, () => review.checkDraft(pr.number, draft));
+      const recheck = () => review.checkDraft(pr.number, draft);
+      await this.client(page).post(pr, draft, recheck, () => {
+        recheck();
+        return this.checkPublication(page);
+      });
       review.remove(pr.number, draft);
       if (this.current(page)) {
         const parent = page.parent.parent;
@@ -769,7 +780,7 @@ export default class PullRequests extends View {
       if (target) {
         await sendNotes(target, handoff(pr, drafts), this.execFor(page), deliveryHost);
       } else {
-        await this.client(page).postReview(pr, drafts, recheck);
+        await this.client(page).postReview(pr, drafts, recheck, () => this.checkPublication(page));
         review.removePublished(pr.number, drafts);
       }
       if (this.current(page)) {
@@ -884,7 +895,7 @@ export default class PullRequests extends View {
             cx.notify();
           },
           (ms) => cx.sleep(ms),
-          () => this.checkCheckout(page),
+          () => this.checkPublication(page),
         );
         if (outcome) {
           const pr = plan.pulls[page.done];
@@ -988,6 +999,7 @@ export default class PullRequests extends View {
                   page.note = label;
                   cx.notify();
                 },
+                () => this.checkPublication(page),
               )),
             }
           : await publishAction(
@@ -995,7 +1007,7 @@ export default class PullRequests extends View {
               operation,
               (ms) => cx.sleep(ms),
               async () => {
-                await this.checkCheckout(page);
+                await this.checkPublication(page);
                 if (operation.kind === "merge" && mergeParent(page)) {
                   const stack = !!operation.layers.at(-1)?.stack;
                   page.note =
