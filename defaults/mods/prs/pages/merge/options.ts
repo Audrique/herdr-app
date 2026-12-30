@@ -3,14 +3,9 @@ import type { github } from "../../github/client.js";
 import type { Activity, Detail, PullRow, Stack } from "../../../../types/pulls.js";
 import { behind, rebaseAllowed } from "../../github/rebase.js";
 import { mergeStatus } from "../../github/client.js";
-import {
-  completePrefix,
-  mergeLayers,
-  mergeMethods,
-  mergeOptions,
-  methodsFor,
-  selectionStatus,
-} from "../../github/mutations.js";
+import { mergeLayers, mergeMethods, mergeOptions, methodsFor, selectionStatus } from "../../github/mutations.js";
+import { inStackOrder, resolveScope } from "../../github/scope.js";
+import type { MergeSource } from "../../github/scope.js";
 import type { RowActions } from "../controls.js";
 import { row } from "../controls.js";
 import type { PageOf } from "../navigation.js";
@@ -52,6 +47,7 @@ export function mergeControl(panel: RowActions, pr: Detail, stack?: Stack, activ
           title: `Merge #${pr.number}`,
           parent: panel.page,
           layers,
+          requiredLinks: linkGuard(panel, "card")(layers),
           queueOnly: !!queue,
           reason,
         },
@@ -64,20 +60,31 @@ export function mergeControl(panel: RowActions, pr: Detail, stack?: Stack, activ
   );
 }
 
-// A list selection must never implicitly merge unselected lower layers.
-// The same merge page handles a single PR or a complete native prefix.
+// Snapshot links when the user chooses the target, before starting reads.
+// A repository heading is explicitly independent of session membership.
+function linkGuard(panel: RowActions, source: MergeSource) {
+  const linked = new Set(panel.session.review.rows(panel.session.pulls).map((row) => row.number));
+  return (layers: Array<Detail>) =>
+    layers.flatMap((pr) =>
+      source === "session" || (source !== "repository" && linked.has(pr.number)) ? [pr.number] : [],
+    );
+}
+
 export function listMerge(
   panel: RowActions,
   parent: PageOf<"list">,
   selected: Array<Detail>,
   cx: Context,
-  heading?: "session" | "repository",
+  source: MergeSource,
 ) {
-  const layers = [...selected].sort((a, b) => (a.stack?.position ?? 0) - (b.stack?.position ?? 0));
-  const target = layers.at(-1);
+  const heading = source === "session" || source === "repository" ? source : undefined;
+  const ordered = [...selected].sort(inStackOrder);
+  const target = ordered.at(-1);
   if (!target) {
     return;
   }
+  const required = linkGuard(panel, source);
+  const available = panel.session.pulls;
   panel.load(
     {
       kind: "merge",
@@ -86,20 +93,14 @@ export function listMerge(
       title:
         heading && target.stack
           ? `Stack actions · #${target.stack.number}`
-          : layers.length === 1
+          : selected.length === 1
             ? `Merge #${target.number}`
-            : `Merge ${layers.length} PRs`,
-      layers,
+            : `Merge ${selected.length} PRs`,
+      layers: ordered,
     },
     cx,
     async (api) => {
-      // A prefix is valid for an explicit selection, never for a stack heading.
-      if (heading && (!target.stack || layers.length !== target.stack.size)) {
-        throw new Error(`Incomplete stack. Only ${layers.length} of ${target.stack?.size} layers loaded.`);
-      }
-      if (!completePrefix(layers, target)) {
-        throw new Error("Select the complete stack from its base, or review the stack in Conversation.");
-      }
+      const layers = await resolveScope(api, ordered, available, source);
       if (target.state !== "OPEN") {
         throw new Error(`#${target.number} is no longer open.`);
       }
@@ -118,7 +119,7 @@ export function listMerge(
           status.color === "ansi2" ? [] : [layers.length === 1 ? status.label : `#${pr.number} · ${status.label}`],
         )
         .join("\n");
-      return loadOptions(
+      const options = await loadOptions(
         panel,
         api,
         layers.map((pr) => live.get(pr.number) ?? pr),
@@ -127,6 +128,7 @@ export function listMerge(
         parent,
         heading,
       );
+      return { ...options, requiredLinks: required(layers) };
     },
   );
 }

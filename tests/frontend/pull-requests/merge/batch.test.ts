@@ -299,7 +299,7 @@ test("queue-only PRs offer only the queue and never claim they have merged", asy
   ).toEqual(["Queued", "Queued", "Queued"]);
 });
 
-test("selecting a native stack never adds an unselected lower layer", async () => {
+test("visual selection never adds an unselected lower layer, including a one-card range", async () => {
   const { panel, cx, done, calls } = actionPanel((args) => {
     const layer = args[3].endsWith("/10") ? baseLayer : liveTip;
     return { ...rest(layer), stack: layer.stack };
@@ -311,6 +311,7 @@ test("selecting a native stack never adds an unselected lower layer", async () =
     rows,
     rows.findIndex((row) => row.pr?.number === 11),
   );
+  panel.navigate("visual", cx);
   panel.navigate("merge-options", cx);
   await done();
   expect(currentPage(panel).error).toContain("complete stack");
