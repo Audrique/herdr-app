@@ -1,7 +1,8 @@
 import type { knownAgents } from "herdr";
 import type { Shared } from "../../../frontend.js";
 import type { Detail, FileChange, Comment, Anchor, Draft, Activity, Timeline, PullRow } from "../../../types/pulls.js";
-import type { BatchMethod, BatchPlan, MergeOptions, MergeResult, PullAction } from "../github/mutations.js";
+import type { BatchMethod, BatchPlan, MergeOptions, PullAction } from "../github/mutations.js";
+import type { MergeResult } from "../github/receipts.js";
 import type { Recipient } from "../review/delivery.js";
 import type { PatchLine } from "../review/patch.js";
 import type { FileBrowser } from "./changes/browser.js";

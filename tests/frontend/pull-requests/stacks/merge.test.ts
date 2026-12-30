@@ -112,9 +112,9 @@ test("session and repository headings open the popup and submit a single merge t
 test("the popup retires the merge button and distinguishes confirmed, queued, pending and refused writes", async () => {
   for (const [status, title] of [
     ["merged", "Merged 2 PRs"],
-    ["enqueued", "Queued 2 PRs"],
-    ["pending", "Merge pending · 2 PRs"],
-    ["lost-poll", "Merge pending · 2 PRs"],
+    ["enqueued", "Queue accepted"],
+    ["pending", "Merge pending"],
+    ["lost-poll", "Merge pending"],
     ["failed", "Merge failed"],
   ]) {
     const queue = status === "enqueued";
@@ -151,15 +151,22 @@ test("the popup retires the merge button and distinguishes confirmed, queued, pe
     expect(page.title).toBe(title);
     expect(page.error ?? null).toBe(status === "failed" ? "Approval required" : null);
     expect(viewContext(page).action).toBe(status === "failed" ? "return" : "result");
-    expect(panel.rows(page).map((row) => row.title)).toEqual([title, "Pull requests"]);
+    const waiting = status !== "merged" && status !== "failed";
+    const titles = [title, "Pull requests", ...(waiting ? ["Refresh result"] : [])];
+    expect(panel.rows(page).map((row) => row.title)).toEqual(titles);
     expect(panel.rows(page)[1].collapsed).toBeTrue();
     page.at = page.selection.reconcile(panel.rows(page), page.at);
     panel.navigate("pick", cx);
-    const outcomes = panel.rows(page).slice(2);
+    const outcomes = panel.rows(page).filter((row) => row.id?.startsWith("outcome:"));
     expect(outcomes.map((row) => row.title)).toEqual(["#10", "#11"]);
-    expect(outcomes[0].status).toBe(status === "merged" ? "Passed" : status === "failed" ? "Failed" : "Pending");
+    expect(outcomes[0].status).toBe(status === "merged" ? "Passed" : status === "failed" ? "Skipped" : "Pending");
     panel.navigate("pick", cx);
-    expect(panel.rows(page)).toHaveLength(2);
+    expect(panel.rows(page)).toHaveLength(titles.length);
+    if (waiting) {
+      pick("Refresh result");
+      await done();
+      expect(page.title).toBe(title);
+    }
     expect(refreshed()).toBeUndefined();
     panel.publish(page, cx);
     panel.pick(page, "action:" + method, cx);
@@ -396,7 +403,7 @@ test("native stack merges require every lower layer, show the full impact and po
   ]);
   expect(calls[2].slice(-6)).toEqual(["--method", "PUT", "-f", "sha=b", "-f", "merge_action=merge_queue"]);
   expect(calls.filter((args) => args.includes("PUT"))).toHaveLength(1);
-  expect(refreshed()).toContain("is in the merge queue");
+  expect(refreshed()).toContain("entered the merge queue");
 });
 
 test("one open stack layer accepts a single edited message on the SHA-pinned asynchronous merge", async () => {
@@ -429,4 +436,47 @@ test("one open stack layer accepts a single edited message on the SHA-pinned asy
     "-f",
     "commit_message=First layer only",
   ]);
+});
+
+test("an interrupted confirmation refreshes the same request in place, even if the result later fails", async () => {
+  for (const final of ["merged", "failed"]) {
+    const uuid = "630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42";
+    let dropped = false;
+    const { panel, pick, done, calls, cx } = actionPanel((args) => {
+      if (args.includes("PUT")) {
+        return { status: "pending", details: { uuid } };
+      }
+      if (args[3].endsWith(uuid)) {
+        if (!dropped) {
+          dropped = true;
+          throw new Error("Offline");
+        }
+        return { status: final, details: { message: "Approval required" } };
+      }
+      const pr = args[3].endsWith("/10") ? baseLayer : liveTip;
+      return { ...rest(pr), stack: pr.stack };
+    });
+    cx.sleep = async () => {};
+    panel.session.pulls = [baseLayer, liveTip];
+    pick("Stack actions…");
+    await done();
+    pick("Squash and merge…");
+    panel.navigate("last", cx);
+    pick("Squash and merge");
+    await done();
+    const page = visiblePage(panel, "confirm-action");
+    expect(page.result?.uuid).toBe(uuid);
+    pick("Refresh result");
+    panel.refreshMerge(page, cx);
+    await done();
+    expect(currentPage(panel)).toBe(page);
+    expect(page.title).toBe(final === "merged" ? "Merged 2 PRs" : "Merge failed");
+    expect(page.error ?? null).toBe(final === "merged" ? null : "Approval required");
+    expect(panel.rows(page).some((item) => item.title === "Refresh result")).toBeFalse();
+    panel.publish(page, cx);
+    panel.refreshMerge(page, cx);
+    await done();
+    expect(calls.filter((args) => args.includes("PUT"))).toHaveLength(1);
+    expect(calls.filter((args) => args[3].endsWith(uuid))).toHaveLength(2);
+  }
 });

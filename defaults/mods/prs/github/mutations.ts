@@ -1,3 +1,4 @@
+import { mergeOutcome, validReceipt } from "./receipts.js";
 import { mergeReport, stackOrder } from "./responses.js";
 import type { Detail, MergeMessage, MergePolicy, Stack } from "../../../types/pulls.js";
 import type { github } from "./client.js";
@@ -12,6 +13,7 @@ export const mergeMethods = {
 };
 export interface MergeOptions {
   policy: MergePolicy;
+  viewer: string;
   queue: boolean | null;
   preferred?: Exclude<keyof typeof mergeMethods, "queue">;
   messages?: Awaited<ReturnType<Client["mergeMessages"]>>;
@@ -35,24 +37,25 @@ export async function mergeOptions(client: Client, target: Detail, policySoFar?:
   ]);
   return {
     policy: applyRules(policy, branch),
+    viewer: branch?.viewer ?? "",
     queue: branch?.queue ?? null,
     preferred: branch?.preferred,
   };
 }
 
 export function methodsFor({ policy, queue }: MergeOptions, queueOnly = false) {
-  if (policy.archived || policy.permissions?.push === false) {
+  if (policy.archived || policy.permissions?.push !== true || queue === null) {
     return [];
   }
   const methods: Array<keyof typeof mergeMethods> = [];
   if (!queue && !queueOnly) {
-    if (policy.allow_merge_commit !== false) {
+    if (policy.allow_merge_commit === true) {
       methods.push("merge");
     }
-    if (policy.allow_squash_merge !== false) {
+    if (policy.allow_squash_merge === true) {
       methods.push("squash");
     }
-    if (policy.allow_rebase_merge !== false) {
+    if (policy.allow_rebase_merge === true) {
       methods.push("rebase");
     }
   }
@@ -132,52 +135,50 @@ async function mergeAsync(
     method === "queue"
       ? ["-f", "merge_action=merge_queue"]
       : ["-f", "merge_action=direct_merge", "-f", `merge_method=${method}`];
-  let result = mergeReport(
-    await client.pullApi(path, "--method", "PUT", "-f", `sha=${pr.headRefOid}`, ...options, ...fields),
-  );
-  // A 202 accepts work but doesn't establish that branch protection passed.
-  // Never resend the PUT, even if polling times out.
-  if (result.status === "pending") {
-    const uuid = result.uuid;
-    if (!uuid || !/^[a-f0-9-]{36}$/i.test(uuid)) {
-      return result;
+  const result = mergeReport(await client.submitMerge(path, "-f", `sha=${pr.headRefOid}`, ...options, ...fields));
+  if (result.status === "failed" || result.status === "merged" || result.status === "enqueued") {
+    return result;
+  }
+  // An existing request may belong to a different revision or method.
+  // Never poll an unrelated request or substitute another PUT.
+  const { uuid, action, head } = result;
+  const pending = { status: "pending" } as const;
+  if (
+    result.status !== "pending" ||
+    !validReceipt(uuid) ||
+    (head && head !== pr.headRefOid) ||
+    (action && action !== (method === "queue" ? "merge_queue" : "direct_merge")) ||
+    (method !== "queue" && result.method && result.method !== method)
+  ) {
+    return pending;
+  }
+  for (let attempt = 0; attempt < 5; attempt++) {
+    // Includes interruption of the delay itself, e.g. a window switch.
+    const response = await sleep(1000)
+      .then(() => client.getReceipt(pr.number, uuid))
+      .catch(() => null);
+    if (!response) {
+      break;
     }
-    for (let attempt = 0; attempt < 5 && result.status === "pending"; attempt++) {
-      await sleep(1000);
-      // Losing the status read after GitHub accepted the write leaves
-      // the outcome pending. Never suggest the user submit it again.
-      const report = await client.pullApi(`${path}/${uuid}`).catch(() => null);
-      if (!report) {
-        break;
-      }
-      result = mergeReport(report);
+    const report = mergeReport(response);
+    if ((report.uuid && report.uuid !== uuid) || (report.head && report.head !== pr.headRefOid)) {
+      break;
+    }
+    if (report.status === "failed" || report.status === "merged" || report.status === "enqueued") {
+      return report;
+    }
+    if (report.status !== "pending") {
+      break;
     }
   }
   return result;
 }
 
-export interface MergeResult {
-  changed?: Array<number>;
-  status: "merged" | "enqueued" | "pending" | "rebased";
-  note: string;
-}
-
-function mergeOutcome(pr: Detail, result: ReturnType<typeof mergeReport>): MergeResult {
-  if (result.status === "merged") {
-    return { status: "merged", note: `✓ Merged through #${pr.number}` };
-  }
-  if (result.status === "enqueued") {
-    return { status: "enqueued", note: `#${pr.number} is in the merge queue.` };
-  }
-  if (result.status === "pending") {
-    return { status: "pending", note: `Merge pending · #${pr.number}` };
-  }
-  throw new Error(result.message || "GitHub could not merge this pull request.");
-}
-
 function checkPolicy(options: MergeOptions, current: MergeOptions, method: keyof typeof mergeMethods) {
   const { policy } = options;
   if (
+    !options.viewer ||
+    options.viewer !== current.viewer ||
     policy.id !== current.policy.id ||
     policy.default_branch !== current.policy.default_branch ||
     options.queue !== current.queue ||
@@ -219,6 +220,7 @@ export async function publishAction(
   client: Client,
   action: Exclude<PullAction, { kind: "restack" }>,
   sleep: (ms: number) => Promise<void>,
+  beforeMerge: () => Promise<void>,
 ) {
   const { layers } = action;
   const target = layers.at(-1);
@@ -320,28 +322,30 @@ export async function publishAction(
     // Raw fields keep leading @, newlines and shell syntax literal.
     fields.push("-f", `commit_title=${title}`, "-f", `commit_message=${body}`);
   }
-  if (pr.stack || action.method === "queue") {
-    return mergeOutcome(pr, await mergeAsync(client, pr, action.method, sleep, fields));
-  }
-  await mergeDirect(client, pr, action.method, fields);
-  return { status: "merged", note: `✓ Merged #${pr.number}` } as const;
+  await beforeMerge();
+  const result =
+    pr.stack || action.method === "queue"
+      ? await mergeAsync(client, pr, action.method, sleep, fields)
+      : await mergeDirect(client, pr, action.method, fields);
+  return mergeOutcome(client, layers, action.options.viewer, result);
 }
 
 async function mergeDirect(client: Client, pr: Detail, method: keyof typeof mergeMethods, fields: Array<string> = []) {
-  const result = await client.pullApi(
+  const result = await client.submitMerge(
     `pulls/${pr.number}/merge`,
-    "--method",
-    "PUT",
     "-f",
     `sha=${pr.headRefOid}`,
     "-f",
     `merge_method=${method}`,
     ...fields,
   );
-  if (result.merged !== true) {
+  if (result.merged === false) {
     throw new Error(typeof result.message === "string" ? result.message : "GitHub could not merge this pull request.");
   }
-  return typeof result.sha === "string" ? result.sha : undefined;
+  return {
+    status: result.merged === true ? "merged" : "pending",
+    sha: typeof result.sha === "string" ? result.sha : undefined,
+  };
 }
 
 export type BatchMethod = keyof typeof mergeMethods | "close";
@@ -411,7 +415,7 @@ export async function planBatch(client: Client, selected: Array<Detail>, merge: 
     // Carry forward the intersection. applyRules preserves every false
     // flag, so a later base cannot re-enable a method forbidden earlier.
     const current: MergeOptions = await mergeOptions(client, pr, options?.policy);
-    if (options && options.queue !== current.queue) {
+    if (options && (options.viewer !== current.viewer || options.queue !== current.queue)) {
       throw new Error("Select PRs with the same merge queue requirements.");
     }
     options = current;
@@ -422,9 +426,6 @@ export async function planBatch(client: Client, selected: Array<Detail>, merge: 
       warnings.concat("No common merge method is available. Review permissions and branch rules.").join(" "),
     );
   }
-  if (options?.queue === null) {
-    warnings.push("Merge queue status unavailable. Showing repository methods only.");
-  }
   return { pulls, options, methods, warnings };
 }
 
@@ -434,6 +435,7 @@ export async function publishBatch(
   method: BatchMethod,
   progress: (index: number) => void,
   sleep: (ms: number) => Promise<void>,
+  beforeWrite: () => Promise<void>,
 ) {
   if (!plan.methods.includes(method)) {
     throw new Error("Review the available actions again.");
@@ -445,6 +447,7 @@ export async function publishBatch(
       const live = await client.pull(pr.number);
       checkPull(pr, live);
       checkIndependent(live);
+      await beforeWrite();
       const result = await client.pullApi(`pulls/${pr.number}`, "--method", "PATCH", "-f", "state=closed");
       if (result.number !== pr.number || result.state !== "closed" || result.merged !== false) {
         throw new Error(`GitHub did not confirm closing #${pr.number}.`);
@@ -480,6 +483,7 @@ export async function publishBatch(
     if (!advanced.has(branch) && (live.mergeStateStatus !== pr.mergeStateStatus || live.mergeable !== pr.mergeable)) {
       throw new Error(`#${pr.number} merge status changed. Refresh and review it again.`);
     }
+    await beforeWrite();
     if (method === "queue") {
       const result = await mergeAsync(client, live, method, sleep, []);
       // Only an enqueue leaves the reviewed base intact. If it already
@@ -488,10 +492,14 @@ export async function publishBatch(
         return result.status;
       }
       if (result.status !== "enqueued") {
-        throw new Error(result.message || "GitHub could not queue this pull request.");
+        throw new Error(("message" in result && result.message) || "GitHub could not queue this pull request.");
       }
     } else {
-      advanced.set(branch, await mergeDirect(client, live, method));
+      const result = await mergeDirect(client, live, method);
+      if (result.status === "pending") {
+        return "pending";
+      }
+      advanced.set(branch, result.sha);
     }
   }
 }

@@ -2,6 +2,7 @@ import type { Anchor, Detail, Draft, MergeMessage, PullRow } from "../../types/p
 import type { PageReads } from "./session/cache.js";
 import { activeVisit, deliveryHost, presented, sameVisit } from "./checkout.js";
 import { github, linkNumber } from "./github/client.js";
+import { refreshOutcome } from "./github/receipts.js";
 import { rebaseStack } from "./github/rebase.js";
 import type { PullAction } from "./github/mutations.js";
 import { mergeMethods, publishAction, publishBatch, suggestedMessage } from "./github/mutations.js";
@@ -240,6 +241,13 @@ export default class PullRequests extends View {
 
   client(page: NewPage) {
     return github(this.execFor(page), this.session.review.repo);
+  }
+
+  async checkCheckout(page: Page) {
+    if (!this.current(page)) {
+      throw new Error("Review is no longer visible.");
+    }
+    await this.session.verifyCheckout(this.visit, this.execFor(page));
   }
 
   reset(visit: Visit | null | undefined, note?: string) {
@@ -820,6 +828,7 @@ export default class PullRequests extends View {
             cx.notify();
           },
           (ms) => cx.sleep(ms),
+          () => this.checkCheckout(page),
         );
         if (outcome) {
           const pr = plan.pulls[page.done];
@@ -918,7 +927,12 @@ export default class PullRequests extends View {
                 },
               )),
             }
-          : await publishAction(client, operation, (ms) => cx.sleep(ms));
+          : await publishAction(
+              client,
+              operation,
+              (ms) => cx.sleep(ms),
+              () => this.checkCheckout(page),
+            );
       if (!this.current(page)) {
         return;
       }
@@ -927,8 +941,42 @@ export default class PullRequests extends View {
       }
       // Retire the write control before the next paint, even if a click is queued.
       page.result = result;
-      page.title = result.status === "rebased" ? result.note : resultTitle(operation.layers, result.status);
+      page.title = resultTitle(operation.layers, result);
       page.note = undefined;
+    });
+  }
+
+  refreshMerge(page: PageOf<"confirm-action">, cx: Context) {
+    const { operation, result } = page;
+    if (
+      !this.current(page) ||
+      !presented() ||
+      page.refreshing ||
+      page.posting ||
+      operation.kind !== "merge" ||
+      (result?.status !== "pending" && result?.status !== "enqueued")
+    ) {
+      return;
+    }
+    page.refreshing = true;
+    cx.notify();
+    cx.spawn(async (task) => {
+      try {
+        const next = await refreshOutcome(this.client(page), operation.layers, operation.options.viewer, result);
+        if (this.current(page)) {
+          page.result = next;
+          page.title = resultTitle(operation.layers, next);
+        }
+      } catch (error) {
+        if (this.current(page)) {
+          page.title = operation.method === "queue" ? "Queue failed" : "Merge failed";
+          page.result = undefined;
+          page.error = failureReason(error);
+        }
+      } finally {
+        page.refreshing = false;
+        task.notify();
+      }
     });
   }
 

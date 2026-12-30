@@ -871,10 +871,16 @@ title moves to the description. **Esc** returns to navigation. Cancel
 discards edits. If the preview is unavailable, **Commit options on GitHub ↗**
 opens the PR for editing the message there.
 
-Choose the final confirmation to submit. Herdr rechecks merge settings
-and the revisions you reviewed before sending the request. GitHub
-enforces permissions, required checks and reviews. A queued or pending
-request can still fail. Check GitHub for its final status.
+Choose the final confirmation to submit. Herdr checks the checkout,
+GitHub account, permissions, branch rules and reviewed revisions again.
+GitHub enforces required checks and reviews.
+
+**Queue accepted** means GitHub accepted the request. The layers can land
+separately. **Merge pending** means the request is still awaiting a result.
+**Merge unconfirmed** means Herdr could not verify what happened. Use
+**Refresh result** in the list popup to check GitHub without sending
+another merge. Expand **Pull requests** for the last observed state of
+each layer. CI checks on a PR card are independent of the merge result.
 
 Manage automatic remote branch deletion in [GitHub repository settings](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-the-automatic-deletion-of-branches).
 Herdr does not change this policy.
