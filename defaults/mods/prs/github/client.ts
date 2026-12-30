@@ -354,6 +354,20 @@ const status = (
   methods: "all" | "queue" | "none" = "none",
 ) => ({ label, reason, color, methods });
 
+// A revision-checked activity query can finish after REST has returned
+// an unknown merge state. Use the same snapshot in every merge menu.
+export function withMergeState(pr: Detail, activity?: Activity | null) {
+  if (
+    !activity?.mergeable ||
+    activity.mergeable === "UNKNOWN" ||
+    (pr.mergeable === activity.mergeable &&
+      (!activity.mergeStateStatus || pr.mergeStateStatus === activity.mergeStateStatus))
+  ) {
+    return pr;
+  }
+  return { ...pr, mergeable: activity.mergeable, mergeStateStatus: activity.mergeStateStatus ?? pr.mergeStateStatus };
+}
+
 // Conflict detection, branch rules and checks are independent. In
 // particular, mergeable=true can still mean a blocked or failing PR.
 export function mergeStatus(pr: Detail, activity?: Activity | null) {

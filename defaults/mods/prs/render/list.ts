@@ -62,7 +62,7 @@ function renderMeasuredList(
   return div().relative().flex_1().min_h(0).m(7).child(list).child(Scrollbar.vertical(id).absolute().inset_0());
 }
 
-function renderListRow(
+export function renderListRow(
   panel: PanelControls,
   page: Page,
   item: PullRow,

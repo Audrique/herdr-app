@@ -3,16 +3,24 @@ import { activeVisit } from "../checkout.js";
 import { backLabel, previousPage, reviewable } from "../pages/navigation.js";
 import type { Frame, PanelControls } from "./controls.js";
 import { actionButton, shortcut, tooltip } from "./controls.js";
+import { icon } from "./stack.js";
 import { h_flex } from "gpui-base";
 import { div, svg } from "gpui-kit";
 
-export function renderToolbar(panel: PanelControls, frame: Frame, t: Theme, refresh: boolean, onRefresh: boolean) {
+export function renderToolbar(
+  panel: PanelControls,
+  frame: Frame,
+  t: Theme,
+  refresh: boolean,
+  onRefresh: boolean,
+  popup = false,
+) {
   const { page, visit, view, keys, sessionColor } = frame;
   const pr = reviewable(page);
   const parent = page && previousPage(page);
   const back = page?.kind === "files" ? "Conversation" : parent ? backLabel(parent) : "";
   const reviewCount = pr ? panel.session.review.drafts(pr.number).filter((d) => d.body.trim()).length : 0;
-  const title = page?.title ?? "Pull requests";
+  const title = (popup && page?.error ? page.title?.replace(/\?$/, "") : page?.title) ?? "Pull requests";
   const reading = (page?.kind === "detail" || page?.kind === "files") && !!page.pr;
   const caption = reading
     ? ""
@@ -28,7 +36,7 @@ export function renderToolbar(panel: PanelControls, frame: Frame, t: Theme, refr
     .items_center()
     .border_b(1)
     .border_color(t.border)
-    .when(!!parent, (el) =>
+    .when(!popup && !!parent, (el) =>
       el.child(
         panel.nav.mark(
           actionButton(
@@ -42,7 +50,11 @@ export function renderToolbar(panel: PanelControls, frame: Frame, t: Theme, refr
         ),
       ),
     )
-    .when(!panel.narrow && !reading, (el) =>
+    .when(popup && !!page?.error, (el) => el.child(icon("x", t.ansi1)))
+    .when(popup && page?.kind === "batch" && !!page.result && !page.stopped, (el) =>
+      el.child(icon("circle-check", t.ansi2)),
+    )
+    .when(!popup && !panel.narrow && !reading, (el) =>
       el.child(
         svg("mods/workspace-chrome/prs.svg")
           .size(14)
@@ -115,17 +127,40 @@ export function renderToolbar(panel: PanelControls, frame: Frame, t: Theme, refr
         ),
       ),
     )
-    .child(
-      actionButton(
-        panel,
-        "pr-close",
-        "×",
-        () => {
-          if (page === panel.page && visit?.key === activeVisit()?.key) {
-            panel.nav.close();
-          }
-        },
-        t,
+    .when(popup && !page?.posting, (el) =>
+      el.child(
+        panel.nav.mark(
+          actionButton(panel, "pr-merge-close", "×", (cx) => page && panel.dismissMerge(page, cx), t).tooltip(
+            tooltip("Close", keys?.close),
+          ),
+          !!page?.onBack && !panel.typing,
+        ),
+      ),
+    )
+    .when(!popup, (el) =>
+      el.child(
+        actionButton(
+          panel,
+          "pr-close",
+          "×",
+          () => {
+            if (page === panel.page && visit?.key === activeVisit()?.key) {
+              panel.nav.close();
+            }
+          },
+          t,
+        ),
       ),
     );
+}
+
+export function sessionPath(frame: Frame, repo: string, t: Theme) {
+  return div()
+    .px(12)
+    .py(5)
+    .flex_none()
+    .truncate()
+    .text_color(t.muted)
+    .text_size(11)
+    .child(`${frame.visit?.space.name}  /  ${repo}`);
 }

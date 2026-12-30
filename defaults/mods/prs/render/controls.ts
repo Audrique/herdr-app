@@ -46,6 +46,8 @@ export interface PanelControls {
   readonly lines: VirtualListScrollHandle;
   readonly fileScroll: VirtualListScrollHandle;
   readonly scroll: ScrollHandle;
+  readonly popupScroll: ScrollHandle;
+  rows(page: Page): Array<PullRow>;
   readonly input: TextareaState;
   readonly commitTitle: InputState;
   readonly commitBody: TextareaState;
@@ -58,6 +60,7 @@ export interface PanelControls {
   patchWidth?: number;
   current(page: NewPage | null): boolean;
   back(cx: Context): void;
+  dismissMerge(page: Page, cx: Context): void;
   leaveInput(cx: Context): void;
   pick(page: Page, target: string | number, cx: Context): void;
   reviewPage(page: Page, cx: Context): void;

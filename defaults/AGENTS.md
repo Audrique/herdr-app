@@ -387,11 +387,18 @@ through cards in a long list or preview. **Create stack on GitHub** in
 the preview groups the existing PRs after confirmation. If new PRs target
 the top of a GitHub stack, **Preview stack** combines both sets. **Add to
 stack** confirms only the proposed layers, in order above the current tip.
-On an open PR card, `v` then `j/k` or `G` selects visible open PRs.
-Space skips/restores a card. `m` reviews a sequential merge of clean PRs;
-`x` reviews closing them **on GitHub** instead of closing the panel.
-Confirm the list and method. The panel shows progress and stops at the
-first problem. Use Conversation for native stacks or merge queues.
+On an open PR card, press `m` to review merge options in a popup.
+Use `v` then `j/k` or `G` to select several open PRs. Space skips or
+restores a card. Press `m` for the selection or `x` to review closing
+those PRs **on GitHub**. A merge always needs a separate confirmation.
+In the popup, `x` or **×** returns to the list. Confirmation starts on
+**×**. Use `G` then Enter to confirm. The same branch rules and warnings
+apply as in Conversation.
+Pending or failing checks alone do not prevent merging when GitHub
+allows it. A selection needs a common method across all target branches.
+Independent PRs run in list order and stop at the first problem. For a
+GitHub stack, select every layer from its base through the desired PR,
+or use Conversation to review the lower layers.
 Cards show GitHub merge status. **Checking** or **Conflicts** offers a
 refresh instead of a merge. Press `m` or click **Merge pull request** below the checks to
 review merge options. Press `?` for shortcuts specific to the current

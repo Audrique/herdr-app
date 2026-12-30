@@ -62,7 +62,14 @@ export type NewPage = PageState &
   (
     | { kind: "ready" }
     | { kind: "list"; range?: VisualSelection<"pull"> & { cards: Array<Detail> } }
-    | { kind: "batch"; plan?: BatchPlan; method?: BatchMethod; done: number; result?: string }
+    | {
+        kind: "batch";
+        plan?: BatchPlan;
+        method?: BatchMethod;
+        done: number;
+        result?: string;
+        stopped?: { status: "Failed" | "Pending" | "Merged"; message: string };
+      }
     | { kind: "link"; parent: PageOf<"list"> }
     | {
         kind: "detail";
@@ -76,7 +83,7 @@ export type NewPage = PageState &
       }
     | { kind: "stack"; member: number; key: string; current?: number; navigator?: boolean }
     | { kind: "merge"; layers: Array<Detail>; options?: MergeOptions; queueOnly?: boolean; reason?: string }
-    | { kind: "confirm-action"; operation: PullAction }
+    | { kind: "confirm-action"; operation: PullAction; editMessage?: boolean }
     | { kind: "conversation"; pr: Detail; anchor?: Anchor; code?: string }
     | { kind: "files"; parent: Page; pr: Detail; n: number; files: Array<FileChange> }
     | {
@@ -156,8 +163,22 @@ export function reviewable(page?: Page | null) {
     : undefined;
 }
 
+// Only list-initiated merges float over the list. Keep the existing
+// Conversation, stack and close flows, including their back targets.
+export function mergeParent(page: NewPage) {
+  if (page.kind === "batch" && page.method !== "close") {
+    const parent = page.method ? page.parent?.parent : page.parent;
+    return parent?.kind === "list" ? parent : undefined;
+  }
+  const menu = page.kind === "confirm-action" ? page.parent : page;
+  return menu?.kind === "merge" && menu.parent?.kind === "list" ? menu.parent : undefined;
+}
+
 export function viewContext(page: Page, rows: Array<PullRow> = []): Shared["nix-whistle.pr-view"] {
   const view = pageCommands(page, rows);
+  if (mergeParent(page)) {
+    view.popup = true;
+  }
   if (page.onBack) {
     view.row = "back";
   } else if (page.at < 0) {
@@ -182,6 +203,9 @@ function pageCommands(page: Page, rows: Array<PullRow>): Shared["nix-whistle.pr-
   }
   if (page.kind === "list" && page.range) {
     return { page: "list", lines: 0, pulls: selectedRows(page.range).length };
+  }
+  if (page.kind === "list" && rows[page.at]?.pr?.state === "OPEN") {
+    return { page: "list", lines: 0, action: "merge" };
   }
   if (page.kind === "batch" && page.plan) {
     return {

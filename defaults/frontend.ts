@@ -63,6 +63,7 @@ export interface Shared {
     page: string;
     lines: number;
     pulls?: number;
+    popup?: boolean;
     action?:
       | "loading"
       | "return"

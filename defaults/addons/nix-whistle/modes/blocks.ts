@@ -204,9 +204,11 @@ const contents = whistle("vertical", {
 const review = whistle("vertical", {
   ...contents.actions,
   close: (target, { prView }) =>
-    prView?.page === "list"
-      ? { keynav: typeof prView.pulls === "number" ? "close-selection" : "close-list" }
-      : closeTool(target),
+    prView?.popup
+      ? { keynav: "close-popup" }
+      : prView?.page === "list"
+        ? { keynav: typeof prView.pulls === "number" ? "close-selection" : "close-list" }
+        : closeTool(target),
   visual: () => ({ keynav: "visual" }),
   skip: (_target, { prView }) => prView?.page === "list" && { keynav: "skip" },
 })

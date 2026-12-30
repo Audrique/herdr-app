@@ -2,7 +2,7 @@ import type { PullRow } from "../../../types/pulls.js";
 import type { Recipient } from "../review/delivery.js";
 import type { RowActions } from "./controls.js";
 import type { Page } from "./navigation.js";
-import { pageStatus } from "./navigation.js";
+import { mergeParent, pageStatus } from "./navigation.js";
 import { row } from "./controls.js";
 import { batchRows } from "./merge/batch.js";
 import { confirmationRows } from "./merge/confirmation.js";
@@ -26,7 +26,7 @@ export function pageRows(
     case "loading":
       return [];
     case "return":
-      return [row("Go back", (cx) => panel.back(cx))];
+      return mergeParent(page) ? [] : [row("Go back", (cx) => panel.back(cx))];
     case "retry":
       return [row("Retry", (cx) => panel.refresh(cx))];
     case undefined:

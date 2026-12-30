@@ -33,6 +33,12 @@ function actions(keys: string | Array<string>, context: Partial<World>) {
 }
 
 test("PR selection and review use field-specific keys and custom aliases", () => {
+  const focused = { layout, prView: { page: "list", lines: 0, action: "merge" as const } };
+  assert.deepEqual(actions("m", focused), ["merge-options"]);
+  assert.ok(shortcutGuide("prs", focused)[0].rows.some((row) => row.shortcut === "m"));
+  const popup = { layout, prView: { page: "batch", lines: 0, popup: true } };
+  assert.deepEqual(actions("x", popup), ["close-popup"]);
+  assert.ok(shortcutGuide("prs", popup)[0].rows.some((row) => row.shortcut === "x"));
   const selecting = { layout, prView: { page: "list", lines: 0, pulls: 2 } };
   assert.deepEqual(actions(["space", "m", "x"], selecting), ["skip", "merge-options", "close-selection"]);
   assert.equal(shortcutGuide("prs", selecting)[0].title, "Pull requests · Visual Line");

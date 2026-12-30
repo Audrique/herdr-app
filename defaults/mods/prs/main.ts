@@ -10,7 +10,14 @@ import { moveCursor, rememberTop, restoreTab, scrollPost } from "./pages/cursor.
 import { pageRows } from "./pages/rows.js";
 import { prepareBatch } from "./pages/merge/batch.js";
 import type { Agent, NewPage, Page, PageOf, PageUpdate } from "./pages/navigation.js";
-import { preparePage, previousPage, publicationKeys, reviewable, viewContext } from "./pages/navigation.js";
+import {
+  mergeParent,
+  preparePage,
+  previousPage,
+  publicationKeys,
+  reviewable,
+  viewContext,
+} from "./pages/navigation.js";
 import { ChangeNavigator } from "./pages/changes/navigation.js";
 import { listRows, updateList } from "./pages/pulls/list.js";
 import { rangeCards, selectPulls } from "./pages/pulls/selection.js";
@@ -30,6 +37,10 @@ import type { AsyncContext, Context } from "gpui-kit";
 import { View } from "gpui-kit";
 import { checking, exec, knownAgents, panes, run, setShared, shared, spaces, terminals, theme } from "herdr";
 
+function failureReason(error: unknown) {
+  return (error instanceof Error ? error.message : String(error)).trim() || "GitHub did not confirm the action.";
+}
+
 export default class PullRequests extends View {
   readonly session = new PullSession();
   readonly changes = new ChangeNavigator(this);
@@ -43,6 +54,7 @@ export default class PullRequests extends View {
   declare typing?: boolean;
 
   declare scroll: ScrollHandle;
+  declare popupScroll: ScrollHandle;
 
   declare cards: VirtualListScrollHandle;
 
@@ -78,6 +90,7 @@ export default class PullRequests extends View {
       cx.timer.every(200, (cx) => this.tick(cx));
     }
     this.scroll = ScrollHandle.new();
+    this.popupScroll = ScrollHandle.new();
     this.cards = VirtualListScrollHandle.new();
     this.lines = VirtualListScrollHandle.new();
     this.fileScroll = VirtualListScrollHandle.new();
@@ -103,6 +116,7 @@ export default class PullRequests extends View {
           return editor.blur();
         }
         if (kind === "confirm-action") {
+          this.page.onBack = false;
           this.commitField = editor === this.commitTitle ? "title" : "body";
           const at = this.page.selection.indexOf(`commit:${this.commitField}`);
           if (at >= 0) {
@@ -278,7 +292,9 @@ export default class PullRequests extends View {
         }
       } catch (error) {
         if (this.current(page) && (page.kind !== "list" || page.loading || page.refreshing)) {
-          page.error = `${error}${page.kind === "list" ? " Check gh installation and gh auth status." : ""}`;
+          page.error = mergeParent(page)
+            ? failureReason(error)
+            : `${error}${page.kind === "list" ? " Check gh installation and gh auth status." : ""}`;
         }
       } finally {
         // Hidden views can remain mounted without rendering the transition.
@@ -331,6 +347,7 @@ export default class PullRequests extends View {
       kind: "list",
       title: "Pull requests",
       note,
+      warning: previous.kind === "batch" && !!previous.stopped && previous.stopped.status !== "Merged",
       at: 0,
       working: visit.space.status === "working",
     });
@@ -458,6 +475,20 @@ export default class PullRequests extends View {
     cx.notify();
   }
 
+  dismissMerge(page: Page, cx: Context) {
+    const list = mergeParent(page);
+    if (!list || !this.current(page) || page.posting) {
+      return;
+    }
+    if (page.kind === "batch" && page.result) {
+      return this.back(cx);
+    }
+    if (this.typing) {
+      this.leaveInput(cx);
+    }
+    this.show(list, cx);
+  }
+
   back(cx: Context) {
     const page = this.page;
     if (page && !this.current(page)) {
@@ -470,7 +501,8 @@ export default class PullRequests extends View {
       this.leaveInput(cx);
     }
     if (page?.kind === "batch" && page.result) {
-      return this.refresh(cx, false, page.result);
+      const pr = page.plan?.pulls[page.done];
+      return this.refresh(cx, false, pr && page.stopped ? `#${pr.number} · ${page.stopped.message}` : page.result);
     }
     const parent = page && previousPage(page);
     if (parent) {
@@ -508,7 +540,9 @@ export default class PullRequests extends View {
         }
       } catch (error) {
         if (this.current(page)) {
-          page.error = `${error} Check ${toAgent ? "the agent" : "GitHub"} before retrying.`;
+          page.error = mergeParent(page)
+            ? failureReason(error)
+            : `${error} Check ${toAgent ? "the agent" : "GitHub"} before retrying.`;
         }
       } finally {
         if (!toAgent) {
@@ -666,29 +700,39 @@ export default class PullRequests extends View {
     }
     this.submit(page, cx, async (_review, cx) => {
       const count = plan.pulls.length;
-      const verb = method === "close" ? "Closed" : "Merged";
+      const verb = method === "close" ? "Closed" : method === "queue" ? "Queued" : "Merged";
+      const progress = method === "close" ? "Closing" : method === "queue" ? "Queueing" : "Merging";
       try {
-        await publishBatch(
+        const outcome = await publishBatch(
           this.client(page),
           plan,
           method,
           (index) => {
             page.done = index;
-            page.note = `${method === "close" ? "Closing" : "Merging"} #${plan.pulls[index].number} · ${index + 1} / ${count}`;
+            page.note = `${progress} #${plan.pulls[index].number} · ${index + 1} / ${count}`;
             cx.notify();
           },
           (ms) => cx.sleep(ms),
         );
-        page.done = count;
-        page.result = `${verb} ${count} of ${count} PRs.`;
+        if (outcome) {
+          const pr = plan.pulls[page.done];
+          page.stopped =
+            outcome === "pending"
+              ? { status: "Pending", message: "Pending · Check GitHub for the result." }
+              : { status: "Merged", message: "Merged" };
+          page.result = `${page.stopped.status} #${pr.number}`;
+        } else {
+          page.done = count;
+          page.result = `${verb} ${count === 1 ? "#" + plan.pulls[0].number : count + " PRs"}`;
+        }
       } catch (error) {
-        page.warning = true;
-        page.result = `${verb} ${page.done} of ${count}. Stopped at #${plan.pulls[page.done].number}. ${error} Check GitHub before retrying.`;
+        page.stopped = { status: "Failed", message: failureReason(error) };
+        page.result = `${verb} ${page.done} of ${count} PRs`;
       }
       if (this.current(page)) {
-        page.title = "Batch result";
-        page.note = page.result;
-        page.at = 0;
+        page.title = page.result;
+        page.note = undefined;
+        page.at = page.stopped ? page.done : 0;
         page.selection.resetList();
         this.reveal = true;
       }
@@ -696,6 +740,7 @@ export default class PullRequests extends View {
   }
 
   confirmAction(operation: PullAction, cx: Context) {
+    const popup = operation.kind === "merge" && this.page && mergeParent(this.page);
     const message = suggestedMessage(operation);
     if (message) {
       this.commitTitle.set_value(message.title);
@@ -704,8 +749,10 @@ export default class PullRequests extends View {
     this.show(
       {
         kind: "confirm-action",
-        title:
-          operation.kind === "create"
+        onBack: !!popup,
+        title: popup
+          ? `${this.page?.title}?`
+          : operation.kind === "create"
             ? "Create GitHub stack?"
             : operation.kind === "append"
               ? `Add to stack #${operation.stack}?`
@@ -840,6 +887,9 @@ export default class PullRequests extends View {
     if (this.typing || page?.posting || (page && !this.current(page))) {
       return;
     }
+    if (key === "close-popup" || (key === "pick" && page?.onBack && mergeParent(page))) {
+      return page && this.dismissMerge(page, cx);
+    }
     if (key === "close-list") {
       if (page?.kind !== "list") {
         return;
@@ -849,7 +899,7 @@ export default class PullRequests extends View {
       }
       key = "close-selection";
     }
-    if (page?.kind === "list" && (key === "visual" || page.range)) {
+    if (page?.kind === "list" && (key === "visual" || key === "merge-options" || page.range)) {
       const pulls = selectPulls(page, this.rows(page), key);
       if (pulls) {
         return prepareBatch(this, page, pulls, key === "merge-options", cx);
@@ -1038,6 +1088,7 @@ export default class PullRequests extends View {
         active?.page !== previous?.page ||
         active?.lines !== previous?.lines ||
         active?.pulls !== previous?.pulls ||
+        active?.popup !== previous?.popup ||
         active?.action !== previous?.action ||
         active?.row !== previous?.row ||
         active?.hunks !== previous?.hunks

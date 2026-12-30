@@ -331,7 +331,7 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
               "Write a comment": "square-pen",
             } as Record<string, string | undefined>
           )[label];
-  const badge = status ?? tag;
+  const badge = tag ?? status;
   if (item.heading) {
     line.pt(10).pb(3).text_size(13).font_semibold();
   }
@@ -369,7 +369,9 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
     body.child(icon("chevron-right", t.dim));
   }
   line.tooltip([label, file?.status, subtitle].filter(Boolean).join(" · ")).child(body);
-  if (subtitle) {
+  if (subtitle && status === "Failed") {
+    line.child(div().ml(21).text_color(t.ansi1).whitespace_normal().child(subtitle));
+  } else if (subtitle) {
     line.child(caption(subtitle, t.muted).when(!!file, (el) => el.ml(21)));
   }
   return line;

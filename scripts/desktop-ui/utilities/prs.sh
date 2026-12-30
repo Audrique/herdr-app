@@ -978,10 +978,26 @@ PY
   key Return
   field prs
   await outlined batch-ready 95 160 200
+  # The first PR has a pending optional check. Both the single and
+  # selection menus should still paint a green merge action in the popup.
+  merge_popup() {
+    shot "$1"
+    magick "$evidence/$1.png" -crop 350x320+910+250 -depth 8 -format '%c' histogram:info: |
+      awk '/#238636/ { green += $1 } END { exit !(green > 1000) }'
+  }
+  key j m
+  await shared_state '.["nix-whistle.pr-view"].page == "merge"'
+  await merge_popup single-merge
+  key shift+g Return
+  await shared_state '.["nix-whistle.pr-view"].page == "confirm-action" and .["nix-whistle.pr-view"].popup'
+  key x
+  await shared_state '.["nix-whistle.pr-view"].page == "list" and .whistle.field == "prs"'
+  await outlined single-merge-return 130 210 200 905 1280 37
   key v shift+g
   await shared_state '.["nix-whistle.pr-view"].pulls == 2'
   key m
   await shared_state '.["nix-whistle.pr-view"].action == "methods"'
+  await merge_popup selected-merge
   key shift+g Return
   await shared_state '.["nix-whistle.pr-view"].action == "confirm"'
   [[ ! -e $HOME/batch-writes ]]

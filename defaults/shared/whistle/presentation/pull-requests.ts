@@ -38,6 +38,12 @@ export function reviewHelp(
     };
     if (here && action === "progress") {
       add(k.guide ?? "", "Close this guide to see progress");
+    } else if (here && view?.popup) {
+      if (action !== "loading" && action !== "return" && action !== "result") {
+        add(k.move, "Move between controls", "move");
+        add(k.pick, "Activate the selected control", "select");
+      }
+      add(k.close, "Close the merge popup", "close");
     } else if (here && row === "missing") {
       add(k.move, "Select a row", "select");
       add(parent, "Go back", "back", back);
@@ -105,7 +111,7 @@ export function reviewHelp(
     add(k.move, "Extend or shrink the PR selection");
     add(k.skip, "Skip or restore the current PR");
     if (view?.pulls !== 0) {
-      add(k.merge, "Review merging selected PRs in list order");
+      add(k.merge, "Review merging selected PRs");
       add(k.close, "Review closing selected PRs on GitHub");
     }
     add(k.cancel, "Cancel selection");
@@ -114,14 +120,20 @@ export function reviewHelp(
     add(k.move, "Choose a PR, stack or section", "PRs");
     add(k.pick, "Open a PR, preview a stack or toggle a PR group", "open");
     add(k.visual, "Select open PRs", "select");
+    if (action === "merge") {
+      add(k.merge, "Review merge options for this PR", "merge");
+    }
     add(k.activateLast, "Refresh the list from GitHub", "refresh");
     add(parent, "Return to the panel frame", "back", back);
   });
   group("Selected PRs", page === "batch", (add) => {
-    const result = action === "result";
+    if (action === "result") {
+      add(parent, "Return to pull requests", "back", back);
+      return;
+    }
     add(k.move, "Inspect selected PRs and actions", "move");
-    add(k.pick, result ? "Refresh pull requests" : "Activate the selected action", result ? "refresh" : "choose");
-    add(parent, result ? "Refresh pull requests" : "Go back without submitting", result ? undefined : "back", back);
+    add(k.pick, "Activate the selected action", "choose");
+    add(parent, "Go back without submitting", "back", back);
   });
   group("Conversation", page === "detail", (add) => {
     add(k.files, "Jump to Files changed", "files");
