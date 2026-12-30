@@ -5,7 +5,7 @@ import { refreshControl, row } from "../controls.js";
 import type { PageOf } from "../navigation.js";
 import type { ListWarning } from "../../session/pulls.js";
 import { editHint, prose } from "../text.js";
-import { stackBanner } from "./stack.js";
+import { repositoryStacks, stackBanner } from "./stack.js";
 
 export function updateList(page: PageOf<"list">, hasResults: boolean, warning?: ListWarning) {
   page.loading = false;
@@ -70,31 +70,16 @@ export function listRows(panel: RowActions): Array<PullRow> {
     section("session", "This session", linked.length);
   }
   if (!panel.session.folded.has("session")) {
-    const shown = new Set<Stack>();
-    for (const [number, card] of cards) {
-      const stack = stacks.get(number);
-      if (!stack) {
-        rows.push(card);
-      } else if (!shown.has(stack)) {
-        shown.add(stack);
-        rows.push(stackBanner(panel, stack));
-        for (const layer of stack.layers) {
-          rows.push({
-            ...cards.get(layer.pr.number),
-            ...layer,
-            proposed: !!stack.proposed && !layer.pr.stack,
-          });
-        }
-      }
-    }
+    rows.push(...groupCards(panel, cards, stacks, "session"));
   }
   const others = panel.session.pulls.filter((pr) => pr.state === "OPEN" && !cards.has(pr.number));
   section("repository", linked.length ? "Other open PRs" : "Open PRs", others.length);
   if (!panel.session.folded.has("repository")) {
     const saved = panel.session.review.read();
     const owners = panel.owners();
+    const open = new Map<number, PullRow>();
     for (const pr of others) {
-      rows.push({
+      open.set(pr.number, {
         ...row(pr.title, (cx) => panel.open(pr.number, cx), null, null, `pr:${pr.number}`),
         number: pr.number,
         pr,
@@ -105,11 +90,47 @@ export function listRows(panel: RowActions): Array<PullRow> {
           .join(", "),
       });
     }
+    rows.push(...groupCards(panel, open, repositoryStacks(panel.session), "repository"));
     if (!others.length && !panel.page?.refreshing && !panel.page?.note) {
       rows.push(prose(linked.length ? "No other open pull requests." : "No open pull requests."));
     }
   }
   return [...rows, row("Link a pull request", (cx) => panel.linkForm(cx)), refreshControl(panel)];
+}
+
+function groupCards(
+  panel: RowActions,
+  cards: ReadonlyMap<number, PullRow>,
+  stacks: Map<number, Stack>,
+  section: "session" | "repository",
+) {
+  const rows: Array<PullRow> = [];
+  const shown = new Set<Stack>();
+  for (const [number, card] of cards) {
+    const stack = stacks.get(number);
+    if (!stack) {
+      rows.push(card);
+    } else if (!shown.has(stack)) {
+      shown.add(stack);
+      rows.push(stackBanner(panel, stack, section));
+      // A linked card stays in This session. The repository map can
+      // still show the full stack, but the list rail must stop at gaps.
+      for (const [i, layer] of stack.layers.entries()) {
+        const member = cards.get(layer.pr.number);
+        if (!member) {
+          continue;
+        }
+        rows.push({
+          ...member,
+          ...layer,
+          above: layer.above && cards.has(stack.layers[i - 1].pr.number),
+          below: layer.below && cards.has(stack.layers[i + 1].pr.number),
+          proposed: !!stack.proposed && !layer.pr.stack,
+        });
+      }
+    }
+  }
+  return rows;
 }
 
 export function linkRows(panel: RowActions, page: PageOf<"link">, editKey?: string): Array<PullRow> {

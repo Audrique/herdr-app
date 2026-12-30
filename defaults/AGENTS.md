@@ -379,9 +379,12 @@ in time order with inline replies in their threads. Use **Load earlier
 activity** for previous pages. Up to 100 inline comments and 100 checks
 are shown separately. Use `j/k` or Ctrl+D and Ctrl+U to read a long post.
 **Preview stack** groups open session PRs whose branches and revisions
-line up. Choose the stack heading for GitHub’s existing layers.
-The position badge by the PR state opens the linked layers with the
-current one highlighted. In either map,
+line up. **Open PRs** and **Other open PRs** also group stacks confirmed
+by GitHub. Choose a repository stack heading to browse all its loaded open
+layers, including any already listed under **This session**. For example,
+opening a 24-PR stack here does not link those PRs to your session.
+The position badge opens the map with the current PR highlighted.
+For a linked PR the map stays limited to linked layers. In either map,
 select a PR and press Enter to open it. Use Ctrl+D and Ctrl+U to page
 through cards in a long list or preview. **Create stack on GitHub** in
 the preview groups the existing PRs after confirmation. If new PRs target

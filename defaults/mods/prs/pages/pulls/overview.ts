@@ -19,7 +19,7 @@ export function overviewRows(panel: RowActions, page: PageOf<"detail">): Array<P
   const linked = panel.session.review.rows(panel.session.pulls).flatMap((r) => (r.pr ? [r.pr] : []));
   const tracked = linked.some((other) => other.number === pr.number);
   const stack = sessionStacks(linked, panel.session.review.repo).get(pr.number);
-  const confirmed = stack?.number && !stack.proposed ? stack : nativeStack(pr, linked, panel.session.review.repo);
+  const confirmed = stack?.number && !stack.proposed ? stack : nativeStack(pr, linked, panel.session);
   const preview = stack && stack !== confirmed ? stackBanner(panel, stack, pr.number) : undefined;
   const checks = activity?.statusCheckRollup ?? [];
   const count = activity?.checkCount ?? checks.length;

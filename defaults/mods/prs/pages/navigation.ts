@@ -81,7 +81,7 @@ export type NewPage = PageState &
         historyError?: string;
         previousCursors?: Set<string>;
       }
-    | { kind: "stack"; member: number; key: string; current?: number; navigator?: boolean }
+    | { kind: "stack"; member: number; key: string; current?: number; navigator?: "repository" | "badge" }
     | { kind: "merge"; layers: Array<Detail>; options?: MergeOptions; queueOnly?: boolean; reason?: string }
     | { kind: "confirm-action"; operation: PullAction; editMessage?: boolean }
     | { kind: "conversation"; pr: Detail; anchor?: Anchor; code?: string }
