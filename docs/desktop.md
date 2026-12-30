@@ -490,7 +490,9 @@ view and mode.
 - In History, **l** moves from Recent actions to Recently Closed. **h/l** move
   between actions on a closed entry. From Reopen, **h** returns to Recent actions.
 - In a close dialog, **Enter** confirms by default. **h Enter** cancels.
-  In the PR panel, confirmations for GitHub changes start on **Cancel**.
+  In the PR list, choosing a merge method focuses the final merge or
+  queue button. **Enter** submits it. **x** dismisses the popup.
+  The full confirmation page in Conversation starts on **Cancel**.
   The Worktrunk approval screen starts on Back. **l** selects Approve.
 - Use **Ctrl+Space** then **j/k** to browse the Go to picker. Clear the
   search to see New tab and New session. For safety,
