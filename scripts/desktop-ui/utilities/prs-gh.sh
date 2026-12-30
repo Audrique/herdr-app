@@ -67,9 +67,12 @@ case "$*" in
     echo "$number" >>"$HOME/batch-writes"
     sleep .5
     printf '{"merged":true,"sha":"merged%s"}\n' "$number"; exit ;;
+  'api --hostname github.com graphql -f query=query HerdrReadScope('*)
+    echo '{"data":{"viewer":{"id":"user-1"},"repository":{"id":"repo-1","nameWithOwner":"example/project"}}}'
+    exit ;;
   'api --hostname github.com graphql '*)
     if [[ -f $HOME/batch ]]; then
-      jq '{data:{repository:{pullRequests:{nodes:[(501,502) as $n | {
+      jq '{data:{viewer:{id:"user-1"},repository:{id:"repo-1",nameWithOwner:"example/project",pullRequests:{nodes:[(501,502) as $n | {
         number:$n,url:"https://github.com/example/project/pull/\($n)",title:(if $n==501 then .title else "Remember recent filters" end),author,headRepository,state,
         headRefName:"batch-\($n)",headRefOid:"head\($n)",baseRefName,baseRefOid,stackEntry:null,
         mergeable:"MERGEABLE",mergeStateStatus:(if $n==501 then "UNSTABLE" else "CLEAN" end),isDraft:false,updatedAt,additions,deletions,changedFiles
@@ -78,7 +81,7 @@ case "$*" in
     fi
     if [[ -f $HOME/long-stack ]]; then
       [[ $* == *'stackEntry { position stack { number size baseRefName } }'* ]] || exit 98
-      jq '{data:{repository:{pullRequests:{
+      jq '{data:{viewer:{id:"user-1"},repository:{id:"repo-1",nameWithOwner:"example/project",pullRequests:{
         nodes:[range(100;0;-1) as $i | {
           number:(200+$i),url:"https://github.com/example/project/pull/\(200+$i)",
           title:"Search rollout, part \($i)",author,headRepository,state,
@@ -90,7 +93,7 @@ case "$*" in
         }],pageInfo:{hasNextPage:false,endCursor:null}}}}}' <<<"$pr"
       exit
     fi
-    jq '{data:{repository:{pullRequests:{nodes:[. | .number=99 | .url="https://github.com/example/project/pull/99" | .headRefName="feature" | .title="Review search results" | .isDraft=true | .changedFiles=103],pageInfo:{hasNextPage:false,endCursor:null}}}}}' <<<"$pr"
+    jq '{data:{viewer:{id:"user-1"},repository:{id:"repo-1",nameWithOwner:"example/project",pullRequests:{nodes:[. | .number=99 | .url="https://github.com/example/project/pull/99" | .headRefName="feature" | .title="Review search results" | .isDraft=true | .changedFiles=103],pageInfo:{hasNextPage:false,endCursor:null}}}}}' <<<"$pr"
     echo list >>"$HOME/lists"; exit ;;
   'api --hostname github.com repos/example/project/pulls/42'"$version"|'api --hostname github.com repos/example/project/pulls/57'"$version"|\
   'api --hostname github.com repos/example/project/pulls/99'"$version"|'api --hostname github.com repos/example/project/pulls/68'"$version"|'api --hostname github.com repos/example/project/pulls/71'"$version")

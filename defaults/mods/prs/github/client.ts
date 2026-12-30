@@ -2,6 +2,7 @@ import type { ExecResult } from "herdr";
 import type { Json, JsonObject } from "../shared/json.js";
 import type { Detail, Comment, Anchor, Draft, Check, Activity } from "../../../types/pulls.js";
 import { parseJson } from "../shared/json.js";
+import type { ReadScope } from "./responses.js";
 import {
   activityOf,
   checkedMergeRules,
@@ -14,6 +15,8 @@ import {
   object,
   openPage,
   policyOf,
+  readScope,
+  sameScope,
   snapshot,
   timelineOf,
 } from "./responses.js";
@@ -27,7 +30,9 @@ type Execute = (command: string, args: Array<string>) => Promise<ExecResult>;
 // even when every PR has a long body. GitHub includes drafts in OPEN.
 const membership = "stackEntry { position stack { number size baseRefName } }";
 const openQuery = `query($owner: String!, $name: String!, $cursor: String) {
+  viewer { id }
   repository(owner: $owner, name: $name) {
+    id nameWithOwner
     pullRequests(states: [OPEN], first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) {
       nodes {
         number url title author { login } isDraft state updatedAt mergeable mergeStateStatus
@@ -169,7 +174,16 @@ export function github(exec: Execute, repo: string) {
     return checkedMergeRules(result, repo);
   }
 
-  async function openPulls() {
+  async function scope() {
+    const query = `query HerdrReadScope($owner: String!, $name: String!) {
+      viewer { id }
+      repository(owner: $owner, name: $name) { id nameWithOwner }
+    }`;
+    return readScope(await graphql(query, ...repository), repo);
+  }
+
+  async function openPulls(onScope?: (scope?: ReadScope) => void) {
+    let identity: ReadScope | undefined;
     const pulls = new Map<number, Detail>();
     const seen = new Set<string>();
     let cursor: string | undefined;
@@ -193,10 +207,16 @@ export function github(exec: Execute, repo: string) {
         continue;
       }
       const page = openPage(response, repo);
+      const current = readScope(response, repo);
+      if (cursor && (identity || current) && !sameScope(identity, current)) {
+        throw new Error("GitHub account or repository changed during pagination.");
+      }
+      identity = current;
       for (const pr of page.pulls) {
         pulls.set(pr.number, pr);
       }
       if (!page.next) {
+        onScope?.(identity);
         return [...pulls.values()];
       }
       if (seen.has(page.next)) {
@@ -250,6 +270,7 @@ export function github(exec: Execute, repo: string) {
       return pullApi(`pulls/${number}/merge-async/${uuid}`);
     },
     policy,
+    scope,
     mergeRules,
     openPulls,
     pull,

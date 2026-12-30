@@ -68,6 +68,24 @@ export function repository(response: Json) {
   return object(object(data).repository);
 }
 
+export interface ReadScope {
+  viewer: string;
+  repository: string;
+}
+
+export function readScope(response: Json, repo: string): ReadScope | undefined {
+  const project = repository(response);
+  const viewer = field(object(object(response).data).viewer, "id");
+  const id = text(project.id);
+  if (viewer && id && text(project.nameWithOwner)?.toLowerCase() === repo.toLowerCase()) {
+    return { viewer, repository: id };
+  }
+}
+
+export function sameScope(a?: ReadScope, b?: ReadScope) {
+  return !!a && !!b && a.viewer === b.viewer && a.repository === b.repository;
+}
+
 function author(value: Field) {
   const login = field(value, "login");
   return login ? { login } : undefined;

@@ -8,6 +8,32 @@ import type { ScrollHandle } from "gpui-base";
 
 type Measured = Pick<ScrollHandle, "list_position" | "scroll_to_item" | "viewport_size">;
 
+// Virtual lists expose their pixel offset and the card heights, rather
+// than a measured row position. Remember the top ID, never a row index.
+export function listPosition(page: Page | null, cards: Pick<ScrollHandle, "offset">) {
+  let list = page;
+  while (list?.parent && list.kind !== "list") {
+    list = list.parent;
+  }
+  if (list?.kind !== "list" || list.loading || list.error) {
+    return;
+  }
+  const selected = list.selection.idAt(list.at);
+  if (list.resume || list !== page) {
+    return { selected, top: list.resume?.key };
+  }
+  if (list.cardSizes) {
+    let remaining = cards.offset().y;
+    for (const [i, height] of list.cardSizes.entries()) {
+      if (remaining < height) {
+        return { selected, top: list.selection.idAt(i) };
+      }
+      remaining -= height;
+    }
+  }
+  return { selected };
+}
+
 // For a prepend, pin the selected comment even when the visible opening
 // post crosses the insertion point. Otherwise preserve the first visible
 // row, including a partial row scrolled into view with the wheel.

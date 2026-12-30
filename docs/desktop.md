@@ -716,10 +716,11 @@ or 30 seconds pass. Herdr loads stack positions with each page of open
 PRs. It checks linked PRs separately when GitHub omits that information,
 when a PR leaves the open list or after changing a stack or merging.
 
-**Recent** means Herdr reused a list from the last 30 seconds after
-checking the terminal, repository, branch, session and reports. The
-original refresh time still applies. An older list may appear while
-GitHub updates. If that update fails, the panel flags the previous
+**Recent** means Herdr reused a list from the last 30 seconds. On a
+reopen it verifies the GitHub account and repository, checkout, session,
+links and reports before restoring folds and your reading position.
+The original refresh time still applies. A verified older list can stay
+visible during an update. If that fails, the panel flags the previous
 results and retries on the next poll.
 
 Revisiting Conversation can reuse details, checks and comments for up to
@@ -727,6 +728,8 @@ Revisiting Conversation can reuse details, checks and comments for up to
 five minutes, keyed to the PR, head and base commits, and page. Refresh
 to bypass the cache. Posting a review, stacking and merging always check
 GitHub again. Cached patches and comments never go in the local draft store.
+After refreshing Conversation, **f** restores the file batch, selection,
+scroll and horizontal position only if both commits are unchanged.
 
 Click or press **Enter** on **This session** or **Other open PRs** to fold
 or expand each group independently. Without links the second heading reads

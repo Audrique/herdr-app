@@ -11,6 +11,7 @@ import { loadOlder, readPull } from "./pages/pulls/read.js";
 import { stackBanner, stackMap } from "./pages/pulls/stack.js";
 import {
   canRefresh,
+  listPosition,
   moveCursor,
   pageTargets,
   reconcileCursor,
@@ -30,6 +31,7 @@ import {
   previousPage,
   publicationKeys,
   reviewable,
+  rowId,
   viewContext,
 } from "./pages/navigation.js";
 import { ChangeNavigator } from "./pages/changes/navigation.js";
@@ -253,7 +255,7 @@ export default class PullRequests extends View {
 
   reset(visit: Visit | null | undefined, note?: string) {
     this.returning = undefined;
-    this.session.reset();
+    this.session.reset(listPosition(this.page, this.cards));
     if (this.typing) {
       this.editor().blur();
     }
@@ -269,6 +271,12 @@ export default class PullRequests extends View {
   show(page: NewPage, cx: Context) {
     if (this.page && this.page !== page) {
       rememberTop(this.page, this.scroll);
+      if (this.page.kind === "list" && page.parent === this.page) {
+        const top = listPosition(this.page, this.cards)?.top;
+        if (top) {
+          this.page.resume = { key: top, offset: 0 };
+        }
+      }
       if (this.page.kind === "files") {
         this.changes.remember(this.page);
       }
@@ -427,6 +435,7 @@ export default class PullRequests extends View {
       page.selection = previous.selection;
       page.control = previous.control;
       page.regions = previous.regions;
+      page.cardSizes = previous.cardSizes;
       page.at = previous.at;
       page.refreshing = true;
     }
@@ -435,7 +444,17 @@ export default class PullRequests extends View {
         readBack: !!note,
         onRepositoryChange: () => {
           page.selection.resetList();
+          page.control = undefined;
+          page.resume = undefined;
           page.at = 0;
+        },
+        restore: ({ selected, top }) => {
+          const rows = listRows(this);
+          const index = rows.findIndex((item) => rowId(item) === selected);
+          page.at = page.selection.reconcile(rows, Math.max(0, index));
+          if (top) {
+            page.resume = { key: top, offset: 0 };
+          }
         },
         automatic,
         opening: previous.kind === "ready",
@@ -449,6 +468,15 @@ export default class PullRequests extends View {
         exec,
         storage: localStorage,
         notify: (warning) => {
+          // Anchor against the last paint, including any movement while
+          // this poll was in flight. Prepending cards shifts indices.
+          const top = page.refreshing && listPosition(page, this.cards)?.top;
+          if (top) {
+            const row = listRows(this)[page.selection.indexOf(top)];
+            if (!row || rowId(row) !== top) {
+              page.resume = { key: top, offset: 0 };
+            }
+          }
           updateList(page, this.session.pulls.length > 0, warning);
           task.notify();
         },
