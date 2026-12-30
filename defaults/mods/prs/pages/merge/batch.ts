@@ -70,19 +70,23 @@ export function batchRows(panel: RowActions, page: PageOf<"batch">): Array<PullR
     return choices(panel, plan);
   }
   if (result) {
-    const refresh = row("Refresh pull requests", (cx) => panel.back(cx));
-    if (!page.failure) {
-      return [refresh];
+    const { stopped } = page;
+    if (!stopped) {
+      return [];
     }
     const verb = method === "close" ? "Closed" : method === "queue" ? "Queued" : "Merged";
-    const outcomes = plan.pulls.map<PullRow>((pr, i) => ({
-      id: `outcome:${pr.number}`,
-      title: `#${pr.number}`,
-      status: i < page.done ? "Passed" : i === page.done ? "Failed" : "Skipped",
-      tag: i < page.done ? verb : undefined,
-      subtitle: i === page.done ? page.failure : undefined,
-    }));
-    return [...outcomes, refresh];
+    return plan.pulls.map<PullRow>((pr, i) => {
+      const item = { id: `outcome:${pr.number}`, title: `#${pr.number}` };
+      if (i < page.done) {
+        return { ...item, status: "Passed", tag: verb };
+      }
+      if (i > page.done) {
+        return { ...item, status: "Skipped" };
+      }
+      return stopped.status === "Merged"
+        ? { ...item, status: "Passed", tag: "Merged" }
+        : { ...item, status: stopped.status, subtitle: stopped.status === "Failed" ? stopped.message : undefined };
+    });
   }
   if (method !== "close") {
     return [{ ...row(mergeMethods[method], (cx) => panel.submitBatch(page, cx)), primary: true }];

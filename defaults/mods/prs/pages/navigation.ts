@@ -62,7 +62,14 @@ export type NewPage = PageState &
   (
     | { kind: "ready" }
     | { kind: "list"; range?: VisualSelection<"pull"> & { cards: Array<Detail> } }
-    | { kind: "batch"; plan?: BatchPlan; method?: BatchMethod; done: number; result?: string; failure?: string }
+    | {
+        kind: "batch";
+        plan?: BatchPlan;
+        method?: BatchMethod;
+        done: number;
+        result?: string;
+        stopped?: { status: "Failed" | "Pending" | "Merged"; message: string };
+      }
     | { kind: "link"; parent: PageOf<"list"> }
     | {
         kind: "detail";

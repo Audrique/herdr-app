@@ -39,7 +39,7 @@ export function reviewHelp(
     if (here && action === "progress") {
       add(k.guide ?? "", "Close this guide to see progress");
     } else if (here && view?.popup) {
-      if (action !== "loading" && action !== "return") {
+      if (action !== "loading" && action !== "return" && action !== "result") {
         add(k.move, "Move between controls", "move");
         add(k.pick, "Activate the selected control", "select");
       }
@@ -127,10 +127,13 @@ export function reviewHelp(
     add(parent, "Return to the panel frame", "back", back);
   });
   group("Selected PRs", page === "batch", (add) => {
-    const result = action === "result";
+    if (action === "result") {
+      add(parent, "Return to pull requests", "back", back);
+      return;
+    }
     add(k.move, "Inspect selected PRs and actions", "move");
-    add(k.pick, result ? "Refresh pull requests" : "Activate the selected action", result ? "refresh" : "choose");
-    add(parent, result ? "Refresh pull requests" : "Go back without submitting", result ? undefined : "back", back);
+    add(k.pick, "Activate the selected action", "choose");
+    add(parent, "Go back without submitting", "back", back);
   });
   group("Conversation", page === "detail", (add) => {
     add(k.files, "Jump to Files changed", "files");

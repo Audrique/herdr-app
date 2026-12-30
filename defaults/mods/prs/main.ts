@@ -347,7 +347,7 @@ export default class PullRequests extends View {
       kind: "list",
       title: "Pull requests",
       note,
-      warning: previous.kind === "batch" && !!previous.failure,
+      warning: previous.kind === "batch" && !!previous.stopped && previous.stopped.status !== "Merged",
       at: 0,
       working: visit.space.status === "working",
     });
@@ -501,8 +501,8 @@ export default class PullRequests extends View {
       this.leaveInput(cx);
     }
     if (page?.kind === "batch" && page.result) {
-      const failed = page.failure && page.plan?.pulls[page.done];
-      return this.refresh(cx, false, failed ? `#${failed.number} · ${page.failure}` : page.result);
+      const pr = page.plan?.pulls[page.done];
+      return this.refresh(cx, false, pr && page.stopped ? `#${pr.number} · ${page.stopped.message}` : page.result);
     }
     const parent = page && previousPage(page);
     if (parent) {
@@ -703,7 +703,7 @@ export default class PullRequests extends View {
       const verb = method === "close" ? "Closed" : method === "queue" ? "Queued" : "Merged";
       const progress = method === "close" ? "Closing" : method === "queue" ? "Queueing" : "Merging";
       try {
-        await publishBatch(
+        const outcome = await publishBatch(
           this.client(page),
           plan,
           method,
@@ -714,16 +714,25 @@ export default class PullRequests extends View {
           },
           (ms) => cx.sleep(ms),
         );
-        page.done = count;
-        page.result = `${verb} ${count === 1 ? "#" + plan.pulls[0].number : count + " PRs"}`;
+        if (outcome) {
+          const pr = plan.pulls[page.done];
+          page.stopped =
+            outcome === "pending"
+              ? { status: "Pending", message: "Pending · Check GitHub for the result." }
+              : { status: "Merged", message: "Merged" };
+          page.result = `${page.stopped.status} #${pr.number}`;
+        } else {
+          page.done = count;
+          page.result = `${verb} ${count === 1 ? "#" + plan.pulls[0].number : count + " PRs"}`;
+        }
       } catch (error) {
-        page.failure = failureReason(error);
+        page.stopped = { status: "Failed", message: failureReason(error) };
         page.result = `${verb} ${page.done} of ${count} PRs`;
       }
       if (this.current(page)) {
         page.title = page.result;
         page.note = undefined;
-        page.at = page.failure ? page.done : 0;
+        page.at = page.stopped ? page.done : 0;
         page.selection.resetList();
         this.reveal = true;
       }

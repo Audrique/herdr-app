@@ -391,6 +391,8 @@ export async function planBatch(client: Client, selected: Array<Detail>, merge: 
   }
   let options: MergeOptions | undefined;
   for (const pr of bases.values()) {
+    // Carry forward the intersection. applyRules preserves every false
+    // flag, so a later base cannot re-enable a method forbidden earlier.
     const current: MergeOptions = await mergeOptions(client, pr, options?.policy);
     if (options && options.queue !== current.queue) {
       throw new Error("Select PRs with the same merge queue requirements.");
@@ -463,8 +465,13 @@ export async function publishBatch(
     }
     if (method === "queue") {
       const result = await mergeAsync(client, live, method, sleep, []);
+      // Only an enqueue leaves the reviewed base intact. If it already
+      // merged or is still pending, stop without retrying or claiming failure.
+      if (result.status === "pending" || result.status === "merged") {
+        return result.status;
+      }
       if (result.status !== "enqueued") {
-        throw new Error(mergeOutcome(live, result));
+        throw new Error(result.message || "GitHub could not queue this pull request.");
       }
     } else {
       advanced.set(branch, await mergeDirect(client, live, method));

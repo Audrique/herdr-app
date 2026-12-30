@@ -44,7 +44,7 @@ export function renderMergePopup(panel: PanelControls, frame: Frame, page: Page,
       ? ""
       : hints(
           shortcut(rows.length && !panel.narrow ? keys?.move : undefined, "Move"),
-          shortcut(rows.length ? keys?.pick : undefined, "Select"),
+          shortcut(rows.some((item) => item.action) ? keys?.pick : undefined, "Select"),
           shortcut(keys?.close, "Close"),
         );
   const content = v_flex()

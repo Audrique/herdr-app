@@ -9,9 +9,10 @@ function selectedPulls(
   response: (args: Array<string>, number: number, card: ReturnType<typeof pull>) => object,
   queue = false,
   activity?: (number: number) => object,
+  branches?: { bases: Array<string>; allowed: (base: string) => Array<string> },
 ) {
   const cards = [10, 11, 12].map((n) => ({
-    ...pull(n, `feature-${n}`, "master"),
+    ...pull(n, `feature-${n}`, branches?.bases[n - 10] ?? "master"),
     headRefOid: `head-${n}`,
     state: "OPEN",
     isDraft: false,
@@ -24,7 +25,14 @@ function selectedPulls(
     undefined,
     (args) => {
       if (!args[5].includes("reviewDecision")) {
-        return queueResponse(queue);
+        const response = queueResponse(queue);
+        if (!branches) {
+          return response;
+        }
+        const allowedMergeMethods = branches.allowed(required(args.at(-1)).slice("branch=".length));
+        const rule = { type: "PULL_REQUEST", parameters: { allowedMergeMethods } };
+        const ref = { rules: { nodes: [rule], pageInfo: { hasNextPage: false } } };
+        return { data: { repository: { ...response.data.repository, ref, viewerDefaultMergeMethod: "SQUASH" } } };
       }
       const number = Number(args.at(-1)?.split("=")[1]);
       return {
@@ -79,7 +87,7 @@ test("PR range skips cards, confirms a method, merges serially and accepts only 
   expect(progress).toEqual(["Merging #10 · 1 / 2", "Merging #12 · 2 / 2"]);
   expect(visiblePage(panel, "batch").result).toBe("Merged 2 PRs");
   expect(currentPage(panel).title).toBe("Merged 2 PRs");
-  expect(panel.rows(currentPage(panel)).map((row) => row.title)).toEqual(["Refresh pull requests"]);
+  expect(panel.rows(currentPage(panel))).toEqual([]);
   key("cancel");
   expect(refreshed()).toBe("Merged 2 PRs");
 });
@@ -243,7 +251,7 @@ test("a required review arriving during confirmation blocks the first write even
   pick("Squash and merge");
   await done();
   expect(calls.some((args) => args.includes("PUT"))).toBeFalse();
-  expect(visiblePage(panel, "batch").failure).toContain("Review required");
+  expect(visiblePage(panel, "batch").stopped?.message).toContain("Review required");
   expect(panel.rows(currentPage(panel))[0].subtitle).toContain("Review required");
 });
 
@@ -262,6 +270,7 @@ test("queue-only PRs offer only the queue and never claim they have merged", asy
   await done();
   expect(calls.filter((args) => args.includes("merge_action=merge_queue"))).toHaveLength(3);
   expect(visiblePage(panel, "batch").result).toBe("Queued 3 PRs");
+  expect(panel.rows(currentPage(panel))).toEqual([]);
 });
 
 test("selecting a native stack never adds an unselected lower layer", async () => {
@@ -326,6 +335,101 @@ test("a partial merge shows the failed PR and reason separately from skipped PRs
     ["#10", "Passed", undefined],
     ["#11", "Failed", "Approval required"],
     ["#12", "Skipped", undefined],
-    ["Refresh pull requests", undefined, undefined],
   ]);
+});
+
+test("the menu intersects all three bases regardless of order and omits disjoint methods", async () => {
+  for (const order of ["ABC", "ACB", "BAC", "BCA", "CAB", "CBA"]) {
+    for (const disjoint of [false, true]) {
+      const { panel, key, done, calls } = selectedPulls((_, __, card) => rest(card), false, undefined, {
+        bases: order.split(""),
+        allowed: (base) => (base === "B" ? ["REBASE"] : disjoint ? ["SQUASH"] : ["SQUASH", "REBASE"]),
+      });
+      key("merge-options");
+      await done();
+      const menu = visiblePage(panel, "batch");
+      const methods = panel.rows(menu).filter((row) => row.id?.startsWith("method:"));
+      expect(methods.map((row) => row.id)).toEqual(disjoint ? [] : ["method:rebase"]);
+      if (disjoint) {
+        expect(menu.error).toContain("No common merge method");
+      } else {
+        expect(methods[0].preferred).toBeTrue();
+      }
+      expect(calls.some((args) => args.includes("PUT"))).toBeFalse();
+    }
+  }
+});
+
+test("a new restriction on a later base stops the batch before writing that PR", async () => {
+  const writes: Array<number> = [];
+  const { panel, key, pick, done } = selectedPulls(
+    (args, number, card) => {
+      if (!args.includes("PUT")) {
+        return rest(card);
+      }
+      writes.push(number);
+      return { merged: true, sha: "merged" };
+    },
+    false,
+    undefined,
+    {
+      bases: ["A", "B", "C"],
+      allowed: (base) => (base === "B" && writes.length ? ["REBASE"] : ["SQUASH", "REBASE"]),
+    },
+  );
+  key("merge-options");
+  await done();
+  pick("Squash and merge…");
+  key("last");
+  pick("Squash and merge");
+  await done();
+  expect(writes).toEqual([10]);
+  expect(panel.rows(currentPage(panel))[1].subtitle).toContain("settings changed");
+});
+
+test("a pending queue request stops polling and dismissing the result never repeats the write", async () => {
+  const uuid = "630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42";
+  const { panel, key, pick, done, calls, cx, refreshed } = selectedPulls((args, number, card) => {
+    if (args.includes("PUT") && number === 10) {
+      return { status: "enqueued" };
+    }
+    return args[3].includes("merge-async") ? { status: "pending", details: { uuid } } : rest(card);
+  }, true);
+  cx.sleep = async () => {};
+  key("merge-options");
+  await done();
+  pick("Add to merge queue…");
+  key("last");
+  pick("Add to merge queue");
+  await done();
+  const page = visiblePage(panel, "batch");
+  expect(calls.filter((args) => args[3].endsWith(uuid))).toHaveLength(5);
+  expect(panel.rows(page).map((row) => [row.title, row.status, row.tag])).toEqual([
+    ["#10", "Passed", "Queued"],
+    ["#11", "Pending", undefined],
+    ["#12", "Skipped", undefined],
+  ]);
+  key("close-popup");
+  panel.submitBatch(page, cx);
+  await done();
+  expect(refreshed()).toContain("#11");
+  expect(calls.filter((args) => args.includes("PUT"))).toHaveLength(2);
+});
+
+test("a queue request already merged by GitHub is neither queued nor failed", async () => {
+  const { panel, key, pick, done, calls } = selectedPulls(
+    (args, _, card) => (args.includes("PUT") ? { status: "merged" } : rest(card)),
+    true,
+  );
+  key("merge-options");
+  await done();
+  pick("Add to merge queue…");
+  key("last");
+  pick("Add to merge queue");
+  await done();
+  const page = visiblePage(panel, "batch");
+  expect(page.title).toBe("Merged #10");
+  expect(panel.rows(page)[0]).toMatchObject({ status: "Passed", tag: "Merged" });
+  expect(panel.rows(page)[1].status).toBe("Skipped");
+  expect(calls.filter((args) => args.includes("PUT"))).toHaveLength(1);
 });

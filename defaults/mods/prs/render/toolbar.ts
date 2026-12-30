@@ -51,7 +51,7 @@ export function renderToolbar(
       ),
     )
     .when(popup && !!page?.error, (el) => el.child(icon("x", t.ansi1)))
-    .when(popup && page?.kind === "batch" && !!page.result && !page.failure, (el) =>
+    .when(popup && page?.kind === "batch" && !!page.result && !page.stopped, (el) =>
       el.child(icon("circle-check", t.ansi2)),
     )
     .when(!popup && !panel.narrow && !reading, (el) =>
