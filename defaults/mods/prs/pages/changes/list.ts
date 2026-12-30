@@ -3,20 +3,13 @@ import type { PullRow } from "../../../../types/pulls.js";
 import type { RowActions } from "../controls.js";
 import { row } from "../controls.js";
 import type { PageOf } from "../navigation.js";
-import { nativeStack, stackBanner } from "../pulls/stack.js";
+import { stackMap, stackBanner } from "../pulls/stack.js";
 import { prose } from "../text.js";
 
 export function fileRows(panel: RowActions, page: PageOf<"files">): Array<PullRow> {
   const { pr, n } = page;
   const review = panel.session.checkout;
-  const stack =
-    pr.stack &&
-    review &&
-    nativeStack(
-      pr,
-      review.rows(panel.session.pulls).flatMap(({ pr }) => (pr ? [pr] : [])),
-      panel.session,
-    );
+  const stack = review && stackMap(pr, panel.session);
   const comments = new Map<string, number>();
   for (const group of page.parent.groups ?? []) {
     const path = group[0]?.path;

@@ -388,9 +388,10 @@ by GitHub. Click the stack heading or press Enter or `m` on it to review
 will merge. A repository heading covers the whole stack, including layers
 under **This session**. It does not link PRs to your session. An incomplete
 heading cannot merge a partial stack. Choose a PR card to review just that PR.
-The position badge opens the map with the current PR highlighted.
-For a linked PR the map stays limited to linked layers. In either map,
-select a PR and press Enter to open it. Use Ctrl+D and Ctrl+U to page
+Click the stack badge on the selected card’s toolbar, in Conversation or
+in Files changed. It opens the loaded layers across both list sections
+with the current PR highlighted. From a card use Shift+Tab, 0 and Enter.
+Select a PR and press Enter to open it. Use Ctrl+D and Ctrl+U to page
 through cards in a long list or preview. **Create stack on GitHub** in
 the preview groups the existing PRs after confirmation. If new PRs target
 the top of a GitHub stack, **Preview stack** combines both sets. **Add to

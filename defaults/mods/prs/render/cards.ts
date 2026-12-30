@@ -8,7 +8,7 @@ import { mergeStatus } from "../github/client.js";
 
 import { fileMark } from "./controls.js";
 import { markdown, paintPost } from "./post.js";
-import { banner, caption, icon, layer, mapTitle, mergeGreen, prIcon, pullContent } from "./stack.js";
+import { banner, caption, icon, layer, mapTitle, prIcon, pullContent, stackBadge } from "./stack.js";
 
 function stats(item: { additions: number; deletions: number }, t: Theme) {
   return h_flex()
@@ -33,7 +33,8 @@ function pullState(pr: Detail, t: Theme) {
 function header(line: Element, item: PullRow, pr: Detail, t: Theme) {
   const { label } = pullState(pr, t);
   const badge =
-    label === "Merged" ? "#8957e5" : label === "Closed" ? "#da3633" : label === "Draft" ? "#656c76" : mergeGreen;
+    label === "Merged" ? "#8957e5" : label === "Closed" ? "#da3633" : label === "Draft" ? "#656c76" : t.ansi2;
+  const ink = label === "Open" ? t.canvas : "#ffffff";
   const native = pr.stack;
   const compact = !!item.compact;
   const branch = (value: string) =>
@@ -91,25 +92,10 @@ function header(line: Element, item: PullRow, pr: Detail, t: Theme) {
             .bg(badge)
             .flex_none()
             .items_center()
-            .child(label === "Merged" ? prIcon("merged", "#ffffff") : icon("prs", "#ffffff"))
-            .child(div().font_semibold().text_size(12).text_color("#ffffff").child(label)),
+            .child(label === "Merged" ? prIcon("merged", ink) : icon("prs", ink))
+            .child(div().font_semibold().text_size(12).text_color(ink).child(label)),
         )
-        .when(!!native, (el) =>
-          el.child(
-            h_flex()
-              .flex_none()
-              .items_center()
-              .gap(4)
-              .px(7)
-              .py(2)
-              .rounded(14)
-              .border_1()
-              .border_color(t.input)
-              .tooltip(`Stack #${native?.number} · ${native?.position} of ${native?.size}`)
-              .child(icon("layers", t.muted))
-              .child(div().text_size(12).child(`${native?.position}/${native?.size}`)),
-          ),
-        )
+        .when(!!native && !!item.action, (el) => (native ? el.child(stackBadge(native, t, compact)) : el))
         .child(
           div()
             .text_size(12)
@@ -184,15 +170,7 @@ function mergeButton(line: Element, item: PullRow, t: Theme) {
   const queue = item.tag === "Queue only";
   const busy = item.id === "merge-progress";
   const feedback = busy || item.id === "merge-feedback";
-  const color = busy
-    ? t.working
-    : item.status === "Failed"
-      ? t.ansi1
-      : item.status === "Pending"
-        ? t.ansi3
-        : feedback
-          ? t.ansi2
-          : mergeGreen;
+  const color = busy ? t.working : item.status === "Failed" ? t.ansi1 : item.status === "Pending" ? t.ansi3 : t.ansi2;
   const button = h_flex()
     .items_center()
     .justify_center()
@@ -201,7 +179,7 @@ function mergeButton(line: Element, item: PullRow, t: Theme) {
     .px(10)
     .rounded(6)
     .bg(feedback ? `${color}1c` : color)
-    .text_color(feedback ? color : "#ffffff")
+    .text_color(feedback ? color : t.canvas)
     .when(busy, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(14).text_color(t.working).spin(900)))
     .when(feedback && !busy, (el) =>
       el.child(icon(item.status === "Failed" ? "x" : item.status === "Pending" ? "clock" : "circle-check", color)),
@@ -217,7 +195,7 @@ function mergeButton(line: Element, item: PullRow, t: Theme) {
     .when(!!item.mergeCount, (el) =>
       el.child(div().px(5).rounded(10).bg(`${t.canvas}28`).child(String(item.mergeCount))),
     )
-    .when(merge && !queue, (el) => el.child(icon("chevron-down", "#ffffff")));
+    .when(merge && !queue, (el) => el.child(icon("chevron-down", t.canvas)));
   if (feedback) {
     return line
       .gap(7)

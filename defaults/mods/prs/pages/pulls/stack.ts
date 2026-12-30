@@ -22,6 +22,17 @@ export function repositoryStacks(session: PullSession) {
   );
 }
 
+// The badge is a read-only map, independent of which section owns each
+// card. Keep suggestions and the session's action scope out of the map.
+export function stackMap(pr: Detail, session: PullSession) {
+  const number = pr.stack?.number;
+  if (!number) {
+    return;
+  }
+  const others = session.pulls.filter((layer) => layer.stack?.number === number && layer.number !== pr.number);
+  return sessionStacks([pr, ...others], session.review.repo).get(pr.number);
+}
+
 export function nativeStack(pr: Detail, linked: Array<Detail>, session: PullSession) {
   if (!pr.stack) {
     return;
@@ -86,10 +97,10 @@ export function stackRows(panel: RowActions, page: PageOf<"stack">): Array<PullR
   // a layer while its preview is in the history.
   const linked = panel.session.review.rows(panel.session.pulls).flatMap(({ pr }) => (pr ? [pr] : []));
   const repo = panel.session.review.repo;
-  const stack =
-    page.navigator && page.parent?.pr
-      ? nativeStack(page.parent.pr, linked, panel.session)
-      : sessionStacks(linked, repo).get(page.member);
+  const member = panel.session.pulls.find((pr) => pr.number === page.member) ?? page.parent?.pr;
+  const stack = page.navigator
+    ? member && stackMap(member, panel.session)
+    : sessionStacks(linked, repo).get(page.member);
   if (!stack || stack.key !== page.key) {
     return [
       prose("This stack changed. Return to the session list to review it again."),
@@ -142,7 +153,14 @@ function mapLayers(
     ...stack.layers.map(({ pr, position, above, below }, index) => ({
       ...row(
         pr.title,
-        (cx) => (current === pr.number ? panel.page?.kind === "stack" && panel.back(cx) : panel.open(pr.number, cx)),
+        (cx) => {
+          if (current !== pr.number || (panel.page?.parent?.kind === "list" && source === "navigator")) {
+            return panel.open(pr.number, cx);
+          }
+          if (panel.page?.kind === "stack") {
+            panel.back(cx);
+          }
+        },
         null,
         null,
         `layer:${pr.number}`,

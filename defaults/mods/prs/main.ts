@@ -8,6 +8,7 @@ import type { PullAction } from "./github/mutations.js";
 import { mergeMethods, publishAction, publishBatch, suggestedMessage } from "./github/mutations.js";
 import type { Request } from "./pages/controls.js";
 import { loadOlder, readPull } from "./pages/pulls/read.js";
+import { stackBanner, stackMap } from "./pages/pulls/stack.js";
 import {
   canRefresh,
   moveCursor,
@@ -15,6 +16,7 @@ import {
   reconcileCursor,
   rememberTop,
   scrollPost,
+  selectedStack,
   stackAction,
 } from "./pages/cursor.js";
 import { pageRows } from "./pages/rows.js";
@@ -1111,6 +1113,18 @@ export default class PullRequests extends View {
       return;
     }
     switch (id) {
+      case "view-stack": {
+        const selected = selectedStack(page);
+        const pr = page.selection.pick(this.rows(page), page.at)?.item.pr;
+        if (pr?.stack && pr.number === selected?.member && selected.stack.number === pr.stack.number) {
+          const map = stackMap(pr, this.session);
+          if (map) {
+            this.nav.select();
+            stackBanner(this, map, pr.number).action?.(cx);
+          }
+        }
+        return;
+      }
       case "back":
         return this.back(cx);
       case "close":

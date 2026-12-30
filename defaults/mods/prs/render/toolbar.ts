@@ -1,11 +1,11 @@
 import type { Context } from "gpui-kit";
 import type { Theme } from "../../../frontend.js";
-import { canRefresh } from "../pages/cursor.js";
+import { canRefresh, selectedStack } from "../pages/cursor.js";
 import type { PageControl } from "../pages/navigation.js";
 import { backLabel, previousPage, reviewable } from "../pages/navigation.js";
 import type { Frame, PanelControls } from "./controls.js";
 import { actionButton, shortcut, tooltip } from "./controls.js";
-import { icon } from "./stack.js";
+import { icon, stackBadge } from "./stack.js";
 import { h_flex } from "gpui-base";
 import { div, svg } from "gpui-kit";
 
@@ -26,6 +26,7 @@ export function renderToolbar(panel: PanelControls, frame: Frame, t: Theme, popu
       ? title.slice(title.lastIndexOf("/") + 1)
       : title;
   const action = view?.action;
+  const target = page && page === panel.page ? selectedStack(page) : undefined;
   const progress = popup && !!page?.actionTitle;
   return h_flex()
     .min_h(34)
@@ -64,6 +65,23 @@ export function renderToolbar(panel: PanelControls, frame: Frame, t: Theme, popu
         .tooltip(title)
         .when(page?.kind === "diff", (el) => el.text_ellipsis_middle())
         .child(caption),
+    )
+    .when(!!target, (el) =>
+      target && page
+        ? el.child(
+            panel.nav.mark(
+              stackBadge(target.stack, t, panel.narrow)
+                .id("pr-view-stack")
+                .on_click((_e, cx) => {
+                  const current = selectedStack(page);
+                  if (current?.member === target.member && current.stack.number === target.stack.number) {
+                    panel.activateControl(page, "view-stack", cx);
+                  }
+                }),
+              active("view-stack"),
+            ),
+          )
+        : el,
     )
     .when(action === "create" || action === "extend", (el) =>
       el.child(

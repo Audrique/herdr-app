@@ -753,8 +753,9 @@ prevents an automatic relink. Open PRs return to the repository list.
 #### Read a pull request
 
 **Conversation** starts with the title, number, state, author and source
-and target branches. A stack badge such as **2/3** opens the linked
-layers with your current PR marked. Choose a layer to read it. Local
+and target branches. Click the **Stack** badge beside the PR state in
+Conversation or Files changed. It opens the loaded layers with the current
+PR marked. Choose another layer to read it. Local
 stack suggestions appear separately under **Preview stack**.
 
 The opening post shows the full description or **No description provided**.
@@ -797,11 +798,13 @@ On long lists and [stack previews](images/prs/stack-long.png), **Ctrl+D**
 and **Ctrl+U** page through the cards. Hover over a two-line title to read
 the full text.
 
-Choose the stack heading in the list to see GitHub’s layer numbers for an
-[existing stack](images/prs/stack-existing.png), including merged PRs.
-Only PRs loaded for this session appear. A [gap in the stack](images/prs/stack-partial.png)
-means a layer is missing here. Previewing uses the loaded details and
-leaves GitHub unchanged.
+Select a PR in an [existing stack](images/prs/stack-existing.png) and click
+its toolbar badge, or press **Shift+Tab**, **0**, **Enter**. Use **j/k**,
+**gg** or **G** to browse the stack, then **Enter** to read a PR.
+**Esc** returns to the previous view. The badge shows loaded layers across
+both list sections. A [gap](images/prs/stack-partial.png) marks a missing
+layer. Browsing leaves session links and GitHub unchanged. Choose the stack
+heading for merge and rebase actions.
 
 To create a [GitHub stack](https://docs.github.com/en/rest/pulls/stacks#create-a-pull-request-stack),
 link each PR in an existing branch chain. In **Preview stack** choose

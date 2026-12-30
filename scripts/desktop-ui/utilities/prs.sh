@@ -635,7 +635,7 @@ TOML
   merge_popup() {
     shot "$1"
     magick "$evidence/$1.png" -crop 350x320+910+250 -depth 8 -format '%c' histogram:info: |
-      awk '/#238636/ { green += $1 } END { exit !(green > 1000) }'
+      awk '/#A6BD91/ { green += $1 } END { exit !(green > 1000) }'
   }
   # The newly created stack has a draft tip. Show the blocker in place.
   key Return
@@ -728,6 +728,27 @@ TOML
   # still navigates to the current layer, even without a description.
   key j j
   await outlined native-middle 190 342 200 905 1280 37
+  # Browse from the selected list card without creating a link or
+  # opening Stack actions. Keyboard and click land on the same layer.
+  requests=$(wc -l <"$HOME/requests")
+  key shift+Tab Return
+  await opened_preview
+  await outlined stack-from-card 123 241 200 905 1280 43
+  key g g
+  await outlined stack-tip 85 143 200 905 1280 43
+  key shift+g
+  await outlined stack-base 190 350 200 905 1280 43
+  key Escape
+  await shared_state '.["nix-whistle.pr-view"].page == "list" and .["nix-whistle.pr-view"].row == "toolbar"'
+  key Tab
+  await outlined card-restored 190 342 200 905 1280 37
+  click 1142 62
+  await opened_preview
+  await outlined stack-from-click 123 241 200 905 1280 43
+  [[ $(<"$evidence/stack-from-card.y") == "$(<"$evidence/stack-from-click.y")" ]]
+  key Escape
+  await outlined click-restored 190 342 200 905 1280 37
+  [[ $(wc -l <"$HOME/requests") == "$requests" ]]
   click 1050 "$(<"$evidence/native-middle.y")"
   await outlined confirmed-layer 220 475 200 905 1280 40
   key Tab k
@@ -735,6 +756,7 @@ TOML
   click 1012 139
   await opened_preview
   await outlined current-member 123 241 200 905 1280 43
+  [[ $(<"$evidence/current-member.y") == "$(<"$evidence/stack-from-card.y")" ]]
   key Escape
   await shared_state '."nix-whistle.pr-view".page == "detail"'
   key shift+Tab shift+g ctrl+d ctrl+d Return
