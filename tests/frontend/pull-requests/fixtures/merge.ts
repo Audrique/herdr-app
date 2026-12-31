@@ -39,8 +39,13 @@ export function actionPanel(
   const policyCalls: Array<Array<string>> = [];
   const queueCalls: Array<Array<string>> = [];
   const previewCalls: Array<Array<string>> = [];
+  const desktop = { visible: true, active: true, origin: "git@github.com:" + repo + ".git" };
   const { panel, switchSession } = view({
+    window: () => desktop,
     exec: async (cmd: string, args: Array<string>) => {
+      if (cmd === "git") {
+        return { code: 0, stdout: args[0] === "branch" ? "topic" : desktop.origin, stderr: "" };
+      }
       expect(cmd).toBe("gh");
       expect(args.slice(0, 3)).toEqual(["api", "--hostname", "github.com"]);
       if (args[3] === `repos/${repo}`) {
@@ -98,6 +103,7 @@ export function actionPanel(
   }
   return {
     calls,
+    desktop,
     policyCalls,
     queueCalls,
     previewCalls,

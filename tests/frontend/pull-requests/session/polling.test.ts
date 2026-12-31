@@ -26,9 +26,13 @@ test("the visible list auto-loads, imports late reports, folds the session and r
   expect(ids().slice(0, 4)).toEqual(["session", "pr:11", "repository", "pr:13"]);
   await tick();
   expect(calls.filter((name) => name === "graphql")).toHaveLength(3);
+  const visible = panel.page;
   host.active = false;
   await tick();
-  expect(panel.page).toBeNull();
+  expect(panel.page).toBe(visible);
+  host.active = true;
+  await tick();
+  expect(panel.page).toBe(visible);
   expect(calls.filter((name) => name === "graphql")).toHaveLength(3);
 });
 

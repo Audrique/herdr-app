@@ -27,6 +27,7 @@ export class PullSession {
   checkout: Review | null = null;
   cache = new ReviewCache();
   private lists = new ListCache();
+  private branch?: string | null;
   pulls: Array<Detail> = [];
   readonly folded = new Set<"session" | "repository">();
 
@@ -41,6 +42,7 @@ export class PullSession {
     // Only the keyed list snapshot can be resumed on a later visit.
     this.cache = new ReviewCache();
     this.checkout = null;
+    this.branch = undefined;
     this.pulls = [];
     this.folded.clear();
   }
@@ -57,6 +59,15 @@ export class PullSession {
   invalidateReads() {
     this.cache = new ReviewCache();
     this.lists = new ListCache();
+  }
+
+  // The pane can keep its identity while git's origin or branch changes.
+  // Resume only after local discovery, without touching GitHub or the list.
+  async verifyCheckout(visit: Visit, run: typeof exec) {
+    const { repo, branch } = await discoverCheckout(run, visit.cwd);
+    if (this.checkout?.repo !== repo || (this.branch !== undefined && this.branch !== branch)) {
+      throw new Error("Checkout changed. Review again.");
+    }
   }
 
   async refresh(visit: Visit, host: ListRequest) {
@@ -86,6 +97,7 @@ export class PullSession {
     }
     const review = new Review(storage, visit.space.id, repo);
     this.checkout = review;
+    this.branch = branch;
     const linkedReports = reportsFor(current.space, repo);
     review.associate(linkedReports);
     const reports = JSON.stringify([...linkedReports]);

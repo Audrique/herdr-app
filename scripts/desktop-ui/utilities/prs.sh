@@ -664,13 +664,50 @@ TOML
   # A confirmed heading opens methods over the list, with no second map.
   touch "$HOME/stacked"
   refresh_stack confirmed-list
+  # A workspace switch can hide this window during a read or a
+  # confirmation. Observe the 200 ms visibility timer while unmapped.
+  workspace_return() {
+    input workspace-away
+    sleep .6
+    input workspace-back
+    field prs
+  }
+  touch "$HOME/hold-options"
   click 981 "$(<"$evidence/confirmed-list.y")"
   await shared_state '.["nix-whistle.pr-view"].page == "merge" and .["nix-whistle.pr-view"].popup'
+  await test -f "$HOME/options-started"
+  input workspace-away
+  sleep .6
+  mv "$HOME/hold-options" "$HOME/resume-options"
+  input workspace-back
+  field prs
   await merge_popup stack-methods
+  await outlined stack-default 260 590 200 905 1280 28
+  changed_method() {
+    outlined stack-method 260 590 200 905 1280 28 &&
+      ! cmp -s "$evidence/stack-default.y" "$evidence/stack-method.y"
+  }
+  key k
+  await changed_method
+  requests=$(wc -l <"$HOME/requests")
+  workspace_return
+  await outlined stack-method-return 260 590 200 905 1280 28
+  cmp "$evidence/stack-method.y" "$evidence/stack-method-return.y"
+  [[ $(wc -l <"$HOME/requests") -eq $requests ]]
+  key x
+  await shared_state '.["nix-whistle.pr-view"].page == "list"'
+  workspace_return
+  await outlined stack-dismissed 139 182 200 905 1280 24
+  key m
+  await merge_popup stack-keyboard
   key Return
   await shared_state '.["nix-whistle.pr-view"].page == "confirm-action" and .["nix-whistle.pr-view"].row == "toolbar"'
+  workspace_return
+  await shared_state '.["nix-whistle.pr-view"].page == "confirm-action" and .["nix-whistle.pr-view"].row == "toolbar"'
+  shot stack-confirm-return
   key Return
   await shared_state '.["nix-whistle.pr-view"].page == "list"'
+  workspace_return
   [[ ! -e $HOME/merged ]]
   await outlined confirmed-return 139 182 200 905 1280 24
 
@@ -767,8 +804,8 @@ TOML
   await test -f "$HOME/merge-read-back"
   await stack_ready
   cmp <(printf 'merge\n') "$HOME/merged"
-  cmp <(printf 'policy\npolicy\npolicy\npolicy\n') "$HOME/policy"
-  cmp <(printf 'queue\nqueue\nqueue\nqueue\n') "$HOME/queue"
+  cmp <(printf 'policy\npolicy\npolicy\npolicy\npolicy\n') "$HOME/policy"
+  cmp <(printf 'queue\nqueue\nqueue\nqueue\nqueue\n') "$HOME/queue"
   shot merged
 
   # Browse and filter a 103-file PR. Preview the next batch without

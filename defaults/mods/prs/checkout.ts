@@ -16,11 +16,17 @@ export function sameVisit(a?: Visit | null, b?: Visit | null) {
   return a?.key === b?.key && a?.pane === b?.pane && a?.terminal === b?.terminal;
 }
 
+export function presented() {
+  return !!window()?.visible;
+}
+
 // A session can show several working folders. Keep reading the checkout
 // where PRs opened while that terminal is still in the session. A focus
 // change alone must not replace the list or interrupt a request.
 export function activeVisit(previous?: Visit | null): Visit | undefined {
-  if (checking() || !window()?.visible || !visibleMod(layout(), "prs")) {
+  // An unmapped window can still own an existing visit. Closing the
+  // utility or replacing its session ends that visit even while hidden.
+  if (checking() || (!previous && !presented()) || !visibleMod(layout(), "prs")) {
     return;
   }
   const space = spaces().find((s) => s.active);
