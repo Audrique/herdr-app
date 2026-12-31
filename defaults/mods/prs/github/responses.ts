@@ -414,8 +414,19 @@ export function confirmReview(data: Json) {
   }
 }
 
+const supplied = (value: Field) => value !== undefined && value !== null;
+
 export function mergeReport(result: JsonObject) {
+  const details = result.details;
+  const invalid =
+    supplied(details) &&
+    (!isObject(details) ||
+      (supplied(details.bypass_rules) && details.bypass_rules !== false) ||
+      ["uuid", "expected_head_sha", "merge_method", "merge_action"].some(
+        (key) => supplied(details[key]) && !text(details[key]),
+      ));
   return {
+    invalid,
     status: text(result.status),
     uuid: field(result.details, "uuid"),
     head: field(result.details, "expected_head_sha"),

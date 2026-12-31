@@ -1,6 +1,6 @@
 import { github } from "../../../../defaults/mods/prs/github/client.ts";
 import { mergeOptions, publishAction } from "../../../../defaults/mods/prs/github/mutations.ts";
-import { mergeResponse, readOutcomes } from "../../../../defaults/mods/prs/github/receipts.ts";
+import { mergeResponse, readOutcomes, refreshOutcome } from "../../../../defaults/mods/prs/github/receipts.ts";
 import { result } from "../fixtures/github";
 import { queueResponse, repository } from "../fixtures/merge";
 import { repo, rest } from "../fixtures/pulls";
@@ -72,6 +72,7 @@ function scenario(put: () => ReturnType<typeof result>, poll = () => result(rece
   }
   return {
     merge,
+    client,
     writes: () => calls.filter((args) => args.includes("PUT")),
     polls: () => calls.filter((args) => args[3].includes("merge-async/")),
     snapshots: () => calls.filter((args) => args[5]?.includes("HerdrMergeResult")),
@@ -113,6 +114,7 @@ test("unknown initial response reconciles by read only and never retries a merge
     () => http(502, { message: "proxy error" }),
     () => http(202, { status: "unexpected" }),
     () => http(409, { ...receipt, details: { uuid, expected_head_sha: "different-head" } }),
+    () => http(409, { ...receipt, details: { uuid } }),
     () => http(202, { ...receipt, details: { uuid: "NOT-A-UUID" } }),
   ]) {
     for (const state of ["OPEN", "MERGED"]) {
@@ -126,6 +128,35 @@ test("unknown initial response reconciles by read only and never retries a merge
       expect(fixture.snapshots()).toHaveLength(1);
       expect(fixture.snapshots()[0][5]).toContain("isInMergeQueue");
     }
+  }
+});
+
+test("mismatched final receipts cannot prove completion at dispatch, poll or manual refresh", async () => {
+  for (const mismatch of [
+    { expected_head_sha: "other" },
+    { expected_head_sha: 42 },
+    { merge_method: "rebase" },
+    { merge_action: "merge_queue" },
+    { bypass_rules: true },
+  ]) {
+    const unrelated = { status: "merged", details: { ...receipt.details, ...mismatch } };
+    const direct = scenario(() => http(200, unrelated));
+    const initial = await direct.merge();
+    expect(initial.status).toBe("pending");
+    expect(initial.uuid).toBeUndefined();
+    expect(direct.polls()).toHaveLength(0);
+    expect(direct.snapshots()).toHaveLength(1);
+    const polling = scenario(
+      () => http(202, receipt),
+      () => result(unrelated),
+    );
+    const observed = await polling.merge();
+    expect(observed.status).toBe("pending");
+    expect(observed.uuid).toBe(uuid);
+    const refreshed = await refreshOutcome(polling.client, [baseLayer, liveTip], "user-1", observed, "squash");
+    expect(refreshed.status).toBe("pending");
+    expect(polling.snapshots()).toHaveLength(2);
+    expect(polling.writes()).toHaveLength(1);
   }
 });
 

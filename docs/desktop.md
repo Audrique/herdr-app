@@ -1044,25 +1044,31 @@ GitHub enforces required checks and reviews.
 
 **Queue accepted** means GitHub accepted the request. The layers can land
 separately. **Merge pending** means the request is still awaiting a result.
-**Merge unconfirmed** means Herdr could not verify what happened. Use
-**Refresh result** in the list popup to check GitHub without sending
-another merge. Expand **Pull requests** for the last observed state of
+**Merge unconfirmed** means Herdr could not verify what happened.
+If a receipt identifies a different commit, method or operation, Herdr
+checks the reviewed PRs instead. Use **Refresh result** in the list
+popup to check GitHub without sending another merge. Expand **Pull
+requests** for the last observed state of
 each layer. CI checks on a PR card are independent of the merge result.
 
 Manage automatic remote branch deletion in [GitHub repository settings](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-the-automatic-deletion-of-branches).
 Herdr does not change this policy.
 
-For a **GitHub stack**, open the stack from the list and press **m** or choose
-**Merge stack** to review the whole stack at once. All layers must be
-linked and loaded. GitHub handles the stack in one request. **Squash and
-merge** creates one commit per PR, **Create a merge commit** preserves
+For a **GitHub stack**, press **m** on the stack heading or choose
+**Merge stack** to review the whole stack at once. A session heading
+requires the complete linked stack. GitHub handles a direct stack merge
+in one request. **Squash and merge** creates one commit per PR,
+**Create a merge commit** preserves
 commits with one merge commit per PR, and **Rebase and merge** replays
 the individual commits. Availability depends on repository rules.
 
-If the base has moved, choose **Rebase stack on GitHub ↗** in the stack
-view. This opens the PR in your browser. Use GitHub's [Rebase stack](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/merging-stacked-pull-requests)
-button if it appears, then refresh in Herdr and review the new revisions.
-This updates the stack without merging it. Herdr does not rewrite your checkout.
+If the base has moved, **Rebase stack** can update eligible branches
+without merging. Review the revisions before confirming. Herdr rebases
+in a temporary checkout and pushes the updates together, with a lease
+on each original revision. A conflict or a changed branch stops the
+push. Your local checkout stays untouched. If only **Open stack on
+GitHub ↗** is available, review the [stack on GitHub](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/merging-stacked-pull-requests)
+and refresh in Herdr after the update.
 
 To merge part of a stack, open **Conversation** on that layer. The
 [merge box](images/prs/stack-merge.png) marks the current PR in blue.

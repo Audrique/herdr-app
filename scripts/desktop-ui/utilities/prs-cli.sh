@@ -135,7 +135,7 @@ test_prs_cli() {
   echo 24 >"$HOME/stack-size"
   local -a stack=("${scope[@]}" --action merge --number 224 --head commit-24 --base commit-23)
   local scenario method state
-  for scenario in queue lost rejection; do
+  for scenario in queue lost mismatch rejection; do
     echo "$scenario" >"$HOME/case"
     method=squash
     if [[ $scenario == queue ]]; then method=queue; fi
@@ -156,7 +156,7 @@ test_prs_cli() {
     action prs.result "${scope[@]}" --token "$token" >"$evidence/$scenario-verified.json"
     jq -e '.state == "merged" and all(.layers[]; .state == "Merged")' "$evidence/$scenario-verified.json" >/dev/null
   done
-  [[ $(tail -n 3 "$HOME/writes") == $'queue\nlost\nrejection' && $(wc -l <"$HOME/writes") == 7 && ! -s $HOME/unexpected ]]
+  [[ $(tail -n 4 "$HOME/writes") == $'queue\nlost\nmismatch\nrejection' && $(wc -l <"$HOME/writes") == 8 && ! -s $HOME/unexpected ]]
   echo 3 >"$HOME/stack-size"
   echo cli-close >"$HOME/case"
   targets=$(action prs.list "${scope[@]}" | jq -cer '[.open[] | {number,head,base}] | sort_by(.number)')
@@ -174,5 +174,5 @@ test_prs_cli() {
     fail "Reading a partial batch reported success"
   fi
   diff -u <(jq -S . "$evidence/partial.json") <(jq -S . "$evidence/partial-read.json")
-  [[ $(tail -n 5 "$HOME/writes" | cut -d/ -f5) == $'201\n202\n203\n201\n202' && $(wc -l <"$HOME/writes") == 12 && ! -s $HOME/unexpected ]]
+  [[ $(tail -n 5 "$HOME/writes" | cut -d/ -f5) == $'201\n202\n203\n201\n202' && $(wc -l <"$HOME/writes") == 13 && ! -s $HOME/unexpected ]]
 }

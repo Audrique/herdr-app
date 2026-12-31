@@ -96,7 +96,7 @@ if case == "cli-review" and query.startswith("mutation("):
     send(dict(data=dict(addPullRequestReview=dict(pullRequestReview=dict(id="review-1", state="COMMENTED")))))
 if "--method" in args:
     record("writes", case)
-    assert case in {"keyboard", "rejection", "interrupted", "lost", "queue"}
+    assert case in {"keyboard", "rejection", "interrupted", "lost", "mismatch", "queue"}
     assert path == f"repos/{repo}/pulls/224/merge-async"
     assert "--include" in args and "PUT" in args and "sha=commit-24" in args
     if case == "queue":
@@ -107,6 +107,8 @@ if "--method" in args:
         send(dict(message="Required review missing"), 422)
     if case == "lost":
         sys.exit(1)
+    if case == "mismatch":
+        send(dict(status="merged", details=dict(expected_head_sha="another-head")), 200)
     gate("merging")
     send(dict(status="pending", details=dict(uuid=uuid, expected_head_sha="commit-24")), 202)
 

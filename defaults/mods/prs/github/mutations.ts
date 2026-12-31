@@ -1,4 +1,4 @@
-import { MergeRejected, mergeOutcome, validReceipt } from "./receipts.js";
+import { MergeRejected, matchesReceipt, mergeOutcome, validReceipt } from "./receipts.js";
 import { mergeReport, stackOrder } from "./responses.js";
 import type { Activity, Detail, MergeMessage, MergePolicy, Stack } from "../../../types/pulls.js";
 import type { github } from "./client.js";
@@ -138,20 +138,17 @@ async function mergeAsync(
       ? ["-f", "merge_action=merge_queue"]
       : ["-f", "merge_action=direct_merge", "-f", `merge_method=${method}`];
   const result = mergeReport(await client.submitMerge(path, "-f", `sha=${pr.headRefOid}`, ...options, ...fields));
+  const pending = { status: "pending" } as const;
+  if (!matchesReceipt(result, pr, method)) {
+    return pending;
+  }
   if (result.status === "failed" || result.status === "merged" || result.status === "enqueued") {
     return result;
   }
   // An existing request may belong to a different revision or method.
   // Never poll an unrelated request or substitute another PUT.
-  const { uuid, action, head } = result;
-  const pending = { status: "pending" } as const;
-  if (
-    result.status !== "pending" ||
-    !validReceipt(uuid) ||
-    (head && head !== pr.headRefOid) ||
-    (action && action !== (method === "queue" ? "merge_queue" : "direct_merge")) ||
-    (method !== "queue" && result.method && result.method !== method)
-  ) {
+  const { uuid } = result;
+  if (result.status !== "pending" || !validReceipt(uuid)) {
     return pending;
   }
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -163,7 +160,7 @@ async function mergeAsync(
       break;
     }
     const report = mergeReport(response);
-    if ((report.uuid && report.uuid !== uuid) || (report.head && report.head !== pr.headRefOid)) {
+    if (!matchesReceipt(report, pr, method, uuid)) {
       break;
     }
     if (report.status === "failed" || report.status === "merged" || report.status === "enqueued") {

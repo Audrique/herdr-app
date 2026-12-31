@@ -1027,7 +1027,13 @@ export default class PullRequests extends View {
     cx.notify();
     cx.spawn(async (task) => {
       try {
-        const next = await refreshOutcome(this.client(page), operation.layers, operation.options.viewer, result);
+        const next = await refreshOutcome(
+          this.client(page),
+          operation.layers,
+          operation.options.viewer,
+          result,
+          operation.method,
+        );
         if (this.current(page)) {
           page.result = next;
           page.title = resultTitle(operation.layers, next);

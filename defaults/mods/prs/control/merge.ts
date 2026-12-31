@@ -12,7 +12,7 @@ import { projectedLinks } from "./read.js";
 import type { Args, Target } from "./target.js";
 import { pins, positive, verifyRevision } from "./target.js";
 
-function receipt(layers: Array<Detail>, viewer: string, result: MergeResult): Outcome {
+function receipt(layers: Array<Detail>, viewer: string, result: MergeResult, method: string): Outcome {
   const state = result.status === "enqueued" ? "queued" : result.status === "merged" ? "merged" : "pending";
   return {
     state,
@@ -27,7 +27,7 @@ function receipt(layers: Array<Detail>, viewer: string, result: MergeResult): Ou
     observe:
       state === "merged"
         ? undefined
-        : async (api) => receipt(layers, viewer, await refreshOutcome(api, layers, viewer, result)),
+        : async (api) => receipt(layers, viewer, await refreshOutcome(api, layers, viewer, result, method), method),
   };
 }
 
@@ -136,7 +136,7 @@ export async function pullAction(target: Target, args: Args, scope: ReadScope): 
       if ("stack" in result) {
         throw new Error("Expected a merge receipt.");
       }
-      return receipt(layers, scope.viewer, result);
+      return receipt(layers, scope.viewer, result, method);
     },
   };
 }

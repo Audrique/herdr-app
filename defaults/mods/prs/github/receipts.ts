@@ -34,6 +34,18 @@ export function validReceipt(id?: string): id is string {
   return !!id && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id);
 }
 
+// GitHub can omit fields on a final response. A contradictory receipt
+// cannot establish the outcome, even if its status says "merged".
+export function matchesReceipt(report: Receipt, pr: Detail, method: string, uuid?: string) {
+  return (
+    !report.invalid &&
+    (!report.uuid || (validReceipt(report.uuid) && (!uuid || uuid === report.uuid))) &&
+    (!report.head || report.head === pr.headRefOid) &&
+    (!report.action || report.action === (method === "queue" ? "merge_queue" : "direct_merge")) &&
+    (method === "queue" || !report.method || report.method === method)
+  );
+}
+
 // gh exits nonzero on HTTP errors. In particular a 409 can carry the
 // receipt for a request already running. A lost response or a proxy error
 // cannot establish rejection. Never infer acceptance from stderr.
@@ -53,7 +65,8 @@ export function mergeResponse(result: ExecResult): JsonObject {
     );
   }
   if (code === 409 && isObject(body) && body.status === "pending") {
-    return body;
+    // This could be an earlier merge of a different version of the PR.
+    return mergeReport(body).head ? body : {};
   }
   if (code === 409 && isObject(body) && typeof body.message === "string") {
     throw new MergeRejected(body.message);
@@ -139,7 +152,13 @@ export async function mergeOutcome(
 
 // A manual refresh can only GET an existing receipt and read the affected
 // PRs. In particular, never reconstruct a merge from a pending result.
-export async function refreshOutcome(client: Observer, layers: Array<Detail>, viewer: string, previous: MergeResult) {
+export async function refreshOutcome(
+  client: Observer,
+  layers: Array<Detail>,
+  viewer: string,
+  previous: MergeResult,
+  method: string,
+) {
   const { uuid } = previous;
   const target = layers.at(-1);
   if (target && validReceipt(uuid)) {
@@ -147,8 +166,7 @@ export async function refreshOutcome(client: Observer, layers: Array<Detail>, vi
     if (raw) {
       const report = mergeReport(raw);
       if (
-        (!report.uuid || report.uuid === uuid) &&
-        (!report.head || report.head === target.headRefOid) &&
+        matchesReceipt(report, target, method, uuid) &&
         (report.status === "merged" || report.status === "failed" || report.status === "enqueued")
       ) {
         return mergeOutcome(client, layers, viewer, report);
