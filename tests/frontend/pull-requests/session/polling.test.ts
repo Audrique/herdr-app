@@ -66,16 +66,16 @@ test("returning to one checkout reuses the list until its original deadline and 
   await reopen();
   expect(currentPage(panel).recent).toBeTrue();
   expect(currentPage(panel).nextRefresh).toBe(deadline);
-  expect(calls).toEqual(["graphql"]);
+  expect(calls).toEqual(["graphql", "identity"]);
   panel.refresh(cx);
   await tick();
-  expect(calls).toEqual(["graphql", "graphql"]);
+  expect(calls).toEqual(["graphql", "identity", "graphql"]);
   host.branch = "changed";
   await reopen();
-  expect(calls).toHaveLength(3);
+  expect(calls).toHaveLength(4);
   host.status = "working";
   await reopen();
-  expect(calls).toHaveLength(4);
+  expect(calls).toHaveLength(5);
   host.labels = { "herdr.pr.11": pr.url };
   await reopen();
   expect(calls.at(-1)).toBe("repos/Owner/Repo/pulls/11");
@@ -108,7 +108,7 @@ test("a stale list is labeled when offline and a failed update is never cached a
     host.open = [];
     panel.reset(visit);
     await tick();
-    expect(calls).toHaveLength(3);
+    expect(calls).toEqual(["graphql", "identity", "graphql", "graphql"]);
     expect(ids()).not.toContain("pr:11");
     expect(currentPage(panel).note).toBeUndefined();
   } finally {

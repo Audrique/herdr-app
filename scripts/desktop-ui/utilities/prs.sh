@@ -1020,11 +1020,44 @@ PY
   await shared_state '.whistle.shortcutLabel == "?" and .whistle.navigation.files == ""'
   printf '%s\n' '{}' >"$HERDR_APP_HOME/whistle.json"
   await shared_state '.whistle.navigation | .move == "j/k" and .files == "f" and .next == "]" and .visual == "v"'
+  key ctrl+d j l l
+  # Wait until both the cursor and horizontal thumb have moved. The
+  # outline itself is identical during the preceding frames.
+  batch_moved() {
+    shot batch-two-patch
+    [[ $(magick "$evidence/batch-two-patch.png" -format \
+      '%[fx:p{914,713}.b>p{914,693}.b && p{935,729}.b<p{980,729}.b]' info:) == 1 ]]
+  }
+  await batch_moved
   key Escape
   # File 102 (ranking.test.ts) is the middle row of the last batch.
   await outlined large-return 300 358 200 905 1280 42
   [[ $(grep -cF 'pulls/99/files?per_page=100&page=1' "$HOME/requests") -eq 1 ]]
   [[ $(grep -cF 'pulls/99/files?per_page=100&page=2' "$HOME/requests") -eq 1 ]]
+  # R refreshes Conversation and the diff data. The same head and base
+  # still own file 102, its cursor, viewport and horizontal pan.
+  local details
+  details=$(wc -l <"$HOME/large-reads")
+  key Escape
+  await shared_state '.["nix-whistle.pr-view"].page == "detail"'
+  key shift+r
+  refreshed_detail() { [[ $(wc -l <"$HOME/large-reads") -gt $details ]]; }
+  await refreshed_detail
+  await shared_state '.["nix-whistle.pr-view"].page == "detail" and .["nix-whistle.pr-view"].action != "loading"'
+  key f
+  await outlined batch-two-refresh 300 358 200 905 1280 42
+  [[ $(grep -cF 'pulls/99/files?per_page=100&page=1' "$HOME/requests") -eq 1 ]]
+  [[ $(grep -cF 'pulls/99/files?per_page=100&page=2' "$HOME/requests") -eq 2 ]]
+  key Return
+  await shared_state '.["nix-whistle.pr-view"].page == "diff"'
+  patch_restored() {
+    shot batch-two-restored
+    [[ $(magick "$evidence/batch-two-patch.png" "$evidence/batch-two-restored.png" -crop 310x524+931+197 +repage \
+      -compose Difference -composite -colorspace Gray -threshold 8% -format '%[fx:round(mean*w*h)]' info:) -lt 20 ]]
+  }
+  await patch_restored
+  key Escape
+  await shared_state '.["nix-whistle.pr-view"].page == "files"'
   key x
   await whistle_pane "$left"
   [[ ! -s $HOME/left.input ]]

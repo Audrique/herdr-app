@@ -116,7 +116,9 @@ export function renderPanel(panel: PanelControls, frame: Frame, t: Theme) {
     if (reveal && diff) {
       // The native default scrolls just far enough to reveal its target.
       // Request the cursor directly for motion, including G and paging.
-      if (page.top === undefined) {
+      // The virtual handle survives a round trip through Conversation.
+      // Re-centering an already restored, fractional row shifts the patch.
+      if (page.top === undefined || Math.abs(page.top * patchHeight() - panel.lines.offset().y) < 1) {
         panel.lines.scroll_to_item(page.at);
       } else {
         const center = readingCenter(

@@ -1,15 +1,17 @@
 import type { Activity, Timeline, Comment, Detail, FileChange } from "../../../types/pulls.js";
 import type { github } from "../github/client.js";
+import type { ReadScope } from "../github/responses.js";
 
 type Client = ReturnType<typeof github>;
 export type PageReads = Pick<Client, "pull" | "files" | "activity" | "timeline" | "inline">;
 type Current = () => boolean;
 type Snapshot = Awaited<ReturnType<Client["pull"]>>;
 
-// Only completed, successful reads are shared. A pending request belongs to
-// its page and can stop between commands when the user leaves that page.
+// Coalesce reads within one verified checkout. A late reply cannot repopulate
+// a cleared cache or outlive every page waiting for it.
 class Entries<T> {
   private items = new Map<string, { value: T; at: number; size: number }>();
+  private pending = new Map<string, { result: Promise<T>; readers: Set<Current>; owner: Current }>();
   private size = 0;
 
   private readonly lifetime: number;
@@ -21,8 +23,18 @@ class Entries<T> {
   }
 
   clear() {
+    this.pending.clear();
     this.items.clear();
     this.size = 0;
+  }
+
+  retain(keep: (value: T) => boolean) {
+    this.pending.clear();
+    for (const [key, item] of this.items) {
+      if (!keep(item.value)) {
+        this.remove(key);
+      }
+    }
   }
 
   private remove(key: string) {
@@ -68,16 +80,46 @@ class Entries<T> {
     if (value !== undefined) {
       return value;
     }
-    const result = await load();
-    if (current()) {
-      this.put(key, result);
+    const existing = this.pending.get(key);
+    if (existing && existing.owner()) {
+      existing.readers.add(current);
+      return existing.result;
     }
+    const readers = new Set([current]);
+    const result = load()
+      .then((data) => {
+        if (this.pending.get(key)?.readers === readers && [...readers].some((active) => active())) {
+          this.put(key, data);
+        }
+        return data;
+      })
+      .finally(() => {
+        if (this.pending.get(key)?.readers === readers) {
+          this.pending.delete(key);
+        }
+      });
+    this.pending.set(key, { result, readers, owner: current });
     return result;
   }
 }
 
 const revision = (pr: Detail) => [pr.url, pr.number, pr.headRefOid, pr.baseRefOid];
-const snapshot = (pr: Detail) => JSON.stringify([...revision(pr), pr.updatedAt, pr.state]);
+const snapshot = (pr: Detail) =>
+  JSON.stringify([
+    ...revision(pr),
+    pr.updatedAt,
+    pr.state,
+    pr.isDraft,
+    pr.mergeable,
+    pr.mergeStateStatus,
+    pr.headRefName,
+    pr.baseRefName,
+    pr.headRepository?.nameWithOwner,
+    pr.stack?.number,
+    pr.stack?.position,
+    pr.stack?.size,
+    pr.stack?.base.ref,
+  ]);
 
 // Owned by one PR panel and one checkout visit. These responses never go
 // into the persistent store that holds the user's links and drafts.
@@ -95,6 +137,14 @@ export class ReviewCache {
     this.checks.clear();
     this.posts.clear();
     this.threads.clear();
+  }
+
+  // On a successful background poll keep full Conversations only while
+  // the card's revision, membership and last update still agree. Other
+  // entries already include that identity in their own keys.
+  reconcile(cards: ReadonlyArray<Detail>) {
+    const available = new Map(cards.map((pr) => [pr.number, snapshot(pr)]));
+    this.details.retain((pr) => !!pr.updatedAt && available.get(pr.number) === snapshot(pr));
   }
 
   remember(pr: Snapshot) {
@@ -120,16 +170,35 @@ export class ReviewCache {
 
 export const POLL_INTERVAL = 30_000;
 
+export interface ListPosition {
+  selected?: string;
+  top?: string;
+  folded: Array<"session" | "repository">;
+}
+
+interface Recent {
+  pulls: Array<Detail>;
+  scope: ReadScope;
+  cache: ReviewCache;
+  position?: ListPosition;
+}
+
 // Keep just the last fully loaded list for a brief return to the panel.
 // The scope includes the session, checkout folder, discovered origin and branch,
 // current session links, reports and work status. Recheck all of them first.
 export class ListCache {
-  private last?: { key: string; at: number; length: number; pulls: Array<Detail> };
+  private last?: Recent & { key: string; at: number; length: number };
   private verified = new WeakMap<Detail, number>();
 
-  save(key: string, pulls: Array<Detail>, at: number) {
+  save(key: string, { pulls, scope, cache }: Recent, at: number) {
     const length = pulls.length <= 1000 ? JSON.stringify(pulls).length : Infinity;
-    this.last = length <= 2_000_000 ? { key, at, length, pulls } : undefined;
+    this.last = length <= 2_000_000 ? { key, at, length, pulls: [...pulls], scope, cache } : undefined;
+  }
+
+  rememberPosition(cache: ReviewCache, position: ListPosition) {
+    if (this.last?.cache === cache) {
+      this.last.position = position;
+    }
   }
 
   resume(key: string) {
@@ -140,7 +209,7 @@ export class ListCache {
     if (age < 0 || age >= 120_000) {
       return;
     }
-    return { pulls: this.last.pulls, expires: this.last.at + POLL_INTERVAL };
+    return { ...this.last, expires: this.last.at + POLL_INTERVAL };
   }
 
   clear() {
@@ -151,7 +220,7 @@ export class ListCache {
     if (!this.verified.has(pr)) {
       this.verified.set(pr, Date.now());
     }
-    // An Conversation can discover a new revision or stack between list polls.
+    // A Conversation can discover a new revision or stack between list polls.
     // Keep the newer card without extending the list's deadline.
     if (this.last) {
       const index = this.last.pulls.findIndex((row) => row.number === pr.number);

@@ -3,6 +3,9 @@ import type { Visit } from "../checkout.js";
 import type { Storage } from "gpui-kit";
 import type { Detail } from "../../../types/pulls.js";
 import { ListCache, POLL_INTERVAL, ReviewCache } from "./cache.js";
+import type { ListPosition } from "./cache.js";
+import { sameScope } from "../github/responses.js";
+import type { ReadScope } from "../github/responses.js";
 import { discoverCheckout } from "../shared/projects/checkout.js";
 import { github } from "../github/client.js";
 import { Review, checkoutPulls } from "../review/drafts.js";
@@ -14,6 +17,7 @@ export type ListWarning = "incomplete" | { error: string };
 interface ListRequest {
   readBack: boolean;
   onRepositoryChange: () => void;
+  restore: (position: ListPosition) => void;
   automatic: boolean;
   opening: boolean;
   active: () => Visit | undefined;
@@ -24,6 +28,7 @@ interface ListRequest {
 }
 
 export class PullSession {
+  scope?: ReadScope;
   checkout: Review | null = null;
   cache = new ReviewCache();
   private lists = new ListCache();
@@ -38,8 +43,12 @@ export class PullSession {
     return this.checkout;
   }
 
-  reset() {
-    // Only the keyed list snapshot can be resumed on a later visit.
+  reset(position?: Pick<ListPosition, "selected" | "top">) {
+    if (position) {
+      this.lists.rememberPosition(this.cache, { ...position, folded: [...this.folded] });
+    }
+    // Nothing is exposed to a new visit until its scope is verified.
+    this.scope = undefined;
     this.cache = new ReviewCache();
     this.checkout = null;
     this.branch = undefined;
@@ -85,12 +94,11 @@ export class PullSession {
     if (!current) {
       return;
     }
-    if (!automatic || this.checkout?.repo !== repo) {
+    if (!automatic || this.checkout?.repo !== repo || this.branch !== branch) {
       this.cache = new ReviewCache();
-    } else {
-      this.cache.reset();
     }
-    if (this.checkout?.repo !== repo) {
+    if (this.checkout?.repo !== repo || this.branch !== branch) {
+      this.scope = undefined;
       this.pulls = [];
       this.folded.clear();
       host.onRepositoryChange();
@@ -110,24 +118,58 @@ export class PullSession {
         reports,
         review.rows([]).map(({ number }) => number),
       ]);
-    const recent = opening && this.lists.resume(signature());
+    const api = github(run, repo);
+    let recent = opening ? this.lists.resume(signature()) : undefined;
+    if (recent) {
+      // Credentials and a repository's owner can change without a pane
+      // change. Verify both before showing any cached GitHub content.
+      const identity = await api.scope().catch(() => undefined);
+      if (!active()) {
+        return;
+      }
+      if (!sameScope(recent.scope, identity)) {
+        recent = undefined;
+      }
+    }
     if (recent) {
       this.pulls = recent.pulls;
+      this.cache = recent.cache;
+      this.scope = recent.scope;
+      if (recent.position) {
+        for (const section of recent.position.folded) {
+          this.folded.add(section);
+        }
+        host.restore(recent.position);
+      }
       if (Date.now() < recent.expires) {
         return { reports, nextRefresh: recent.expires, recent: true };
       }
     }
-    this.lists.clear();
+    // Keep the last complete snapshot until the replacement arrives.
+    // Opening a child can abandon this background poll between requests.
+    if (!automatic && !recent) {
+      this.lists.clear();
+    }
     notify();
 
-    const api = github(run, repo);
     const cached = new Map(this.pulls.map((pr) => [pr.number, pr]));
     let warning: ListWarning | undefined;
     try {
-      const open = await api.openPulls();
+      let identity: ReadScope | undefined;
+      const open = await api.openPulls((value) => {
+        identity = value;
+      });
       if (!active()) {
         return;
       }
+      if (this.scope && !sameScope(this.scope, identity)) {
+        this.cache = new ReviewCache();
+        cached.clear();
+        this.folded.clear();
+        host.onRepositoryChange();
+      }
+      this.scope = identity;
+      this.cache.reconcile(open);
       review.associate(checkoutPulls(branch, open, repo), "Checkout");
       this.pulls = open;
     } catch (error) {
@@ -174,8 +216,10 @@ export class PullSession {
       notify(warning);
     }
     const completed = Date.now();
-    if (!warning && active()) {
-      this.lists.save(signature(), this.pulls, completed);
+    if (warning || !this.scope) {
+      this.lists.clear();
+    } else if (active()) {
+      this.lists.save(signature(), { pulls: this.pulls, scope: this.scope, cache: this.cache }, completed);
     }
     return { reports, nextRefresh: completed + POLL_INTERVAL };
   }

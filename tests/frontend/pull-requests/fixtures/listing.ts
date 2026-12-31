@@ -1,4 +1,4 @@
-import { feed, result } from "./github";
+import { result } from "./github";
 import { currentPage, tasks, view } from "./panel";
 import type { pull } from "./pulls";
 import { fork, pr, rest, store } from "./pulls";
@@ -17,6 +17,9 @@ export function listing(overrides: object = {}) {
     ),
     details: new Map<number, object>([[11, rest(pr)]]),
     offline: false,
+    viewer: "user-1",
+    repository: "repo-1",
+    offlineIdentity: false,
   };
   const { panel } = view({
     spaces: () => [{ active: true, id: "s", tabs: [{ id: "tab" }], status: host.status }],
@@ -27,9 +30,19 @@ export function listing(overrides: object = {}) {
       if (cmd === "git") {
         return { code: 0, stderr: "", stdout: args[0] === "branch" ? host.branch : host.origin };
       }
-      calls.push(args[3]);
+      const identity = args[3] === "graphql" && args[5]?.includes("HerdrReadScope");
+      calls.push(identity ? "identity" : args[3]);
       if (args[3] === "graphql") {
-        return host.offline ? { code: 1, stdout: "", stderr: "offline" } : feed(host.open);
+        if (identity ? host.offlineIdentity : host.offline) {
+          return { code: 1, stdout: "", stderr: "offline" };
+        }
+        const page = identity ? undefined : { nodes: host.open, pageInfo: { hasNextPage: false, endCursor: null } };
+        return result({
+          data: {
+            viewer: { id: host.viewer },
+            repository: { id: host.repository, nameWithOwner: "Owner/Repo", pullRequests: page },
+          },
+        });
       }
       return result(host.details.get(Number(args[3].split("/").at(-1))));
     },

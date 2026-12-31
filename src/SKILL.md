@@ -323,9 +323,11 @@ those files or the generated guide. The app rewrites them on start.
   group independently. The header refresh icon or `R` refreshes
   the list or Conversation, bypassing cached answers. Pane focus alone keeps
   the reviewed checkout. Use `R` to open another checkout's list. **Recent** indicates
-  reuse within 30 seconds after checkout and session validation. The open
+  reuse within 30 seconds after validating the account, repository,
+  checkout and session. The open
   list loads GitHub stack positions together where available. Verified file
-  pages are keyed to both revisions. Publishing always rechecks GitHub.
+  pages are keyed to both revisions. After refreshing Conversation, f keeps
+  the last file and line if both commits match. Publishing always rechecks GitHub.
   Use `gg` and `G` to reach the first and last PR, layer, post, file or line.
   Use `j/k` for nearby actions and headings. Shift+Tab from content reaches
   the toolbar. Esc or Backspace returns directly. After creating a PR, report its URL from your own

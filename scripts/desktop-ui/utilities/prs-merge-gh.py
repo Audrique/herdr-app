@@ -94,10 +94,14 @@ if path == "graphql":
             pr.update(state="MERGED" if done else "OPEN", isInMergeQueue=case == "queue" and not done)
             values[f"p{pr['number']}"] = pr
         graphql(nameWithOwner=repo, **values)
+    if "HerdrReadScope(" in query:
+        graphql(id="repo-1", nameWithOwner=repo)
     if "pullRequests(states:" in query:
         record("lists", size)
         page = dict(hasNextPage=False, endCursor=None)
-        graphql(pullRequests=dict(nodes=[card(i) for i in range(size, 0, -1)], pageInfo=page))
+        graphql(id="repo-1", nameWithOwner=repo, pullRequests=dict(
+            nodes=[card(i) for i in range(size, 0, -1)], pageInfo=page,
+        ))
     if "mergeQueue(branch:" in query:
         assert fields["branch"] == "main" and fields["ref"] == "refs/heads/main"
         graphql(

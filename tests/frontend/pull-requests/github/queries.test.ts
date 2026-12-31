@@ -98,6 +98,30 @@ test("all open pages include drafts and fork PRs, deduplicate numbers and verify
   await rejects(wrong.openPulls(), /different PR/);
 });
 
+test("a list cannot combine pages from different accounts or repository identities", async () => {
+  for (const [viewer, project] of [
+    ["user-2", "repo-1"],
+    ["user-1", "repo-2"],
+    ["", ""],
+  ]) {
+    let first = true;
+    const api = github(async () => {
+      const pageInfo = { hasNextPage: first, endCursor: first ? "more" : null };
+      const data = {
+        viewer: { id: first ? "user-1" : viewer },
+        repository: {
+          id: first ? "repo-1" : project,
+          nameWithOwner: repo,
+          pullRequests: { nodes: [], pageInfo },
+        },
+      };
+      first = false;
+      return result({ data });
+    }, repo);
+    await rejects(api.openPulls(), /account or repository changed/);
+  }
+});
+
 test("a repeated pagination cycle stops even when it spans several cursors", async () => {
   const cursors = ["a", "b", "a"];
   let reads = 0;
