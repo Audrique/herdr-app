@@ -724,7 +724,9 @@ visible during an update. If that fails, the panel flags the previous
 results and retries on the next poll.
 
 Revisiting Conversation can reuse details, checks and comments for up to
-20 seconds. Verified changes stay in a bounded memory cache for up to
+20 seconds. **m** can reuse the same details and checks. It always reads
+current merge rules and permissions. Closing a large preview stops later
+groups of requests. Verified changes stay in a bounded memory cache for up to
 five minutes, keyed to the PR, head and base commits, and page. Refresh
 to bypass the cache. Posting a review, stacking and merging always check
 GitHub again. Cached patches and comments never go in the local draft store.

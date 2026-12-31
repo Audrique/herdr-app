@@ -224,13 +224,26 @@ function check(value: Json): Check {
   };
 }
 
-export function snapshot(response: Json, repo: string, pr: Detail) {
-  const node = object(repository(response).pullRequest);
+export function snapshot(response: Json, repo: string, pr: Detail, alias = "pullRequest") {
+  const node = object(repository(response)[alias]);
   const id = identity(repo, node.number, node.url, pr.number);
   if (!pr.headRefOid || !pr.baseRefOid || node.headRefOid !== pr.headRefOid || node.baseRefOid !== pr.baseRefOid) {
     throw new Error("The diff changed. Refresh and review it again.");
   }
   return { ...id, headRefOid: pr.headRefOid, baseRefOid: pr.baseRefOid, id: text(node.id), node };
+}
+
+export function stackPreviewOf(response: Json, repo: string, layers: ReadonlyArray<Detail>, expected: ReadScope) {
+  if (!sameScope(readScope(response, repo), expected)) {
+    throw new Error("GitHub account or repository changed. Refresh the list.");
+  }
+  return layers.map((pr) => {
+    const value = snapshot(response, repo, pr, `p${pr.number}`);
+    if (value.node.state !== "OPEN") {
+      throw new Error(`#${pr.number} is no longer open.`);
+    }
+    return { live: card(value.node, repo), activity: activityOf(value) };
+  });
 }
 
 export function messagesOf({ node }: ReturnType<typeof snapshot>) {
@@ -372,6 +385,7 @@ export function checkedMergeRules(data: Json, repo: string) {
     });
   return {
     viewer,
+    repository: text(values.id),
     queue: values.mergeQueue !== null || nodes.some((rule) => rule.type === "MERGE_QUEUE"),
     preferred: preference === "merge" || preference === "squash" || preference === "rebase" ? preference : undefined,
     merge: !linear && permitted("MERGE") && flag(values.mergeCommitAllowed),

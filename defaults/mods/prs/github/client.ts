@@ -18,6 +18,7 @@ import {
   readScope,
   sameScope,
   snapshot,
+  stackPreviewOf,
   timelineOf,
 } from "./responses.js";
 import { FILES_PER_BATCH } from "./files.js";
@@ -29,15 +30,17 @@ type Execute = (command: string, args: Array<string>) => Promise<ExecResult>;
 // Request only card fields so a page stays well below the host output limit
 // even when every PR has a long body. GitHub includes drafts in OPEN.
 const membership = "stackEntry { position stack { number size baseRefName } }";
+const cardFields = `
+  number url title author { login } isDraft state updatedAt
+  headRepository { nameWithOwner } headRefName headRefOid baseRefName baseRefOid
+  changedFiles additions deletions`;
 const openQuery = `query($owner: String!, $name: String!, $cursor: String) {
   viewer { id }
   repository(owner: $owner, name: $name) {
     id nameWithOwner
     pullRequests(states: [OPEN], first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) {
       nodes {
-        number url title author { login } isDraft state updatedAt mergeable mergeStateStatus
-        headRepository { nameWithOwner } headRefName headRefOid baseRefName baseRefOid
-        changedFiles additions deletions
+        ${cardFields} mergeable mergeStateStatus
         ${membership}
       }
       pageInfo { hasNextPage endCursor }
@@ -158,7 +161,7 @@ export function github(exec: Execute, repo: string) {
     const query = `query($owner: String!, $name: String!, $branch: String!, $ref: String!) {
       viewer { id }
       repository(owner: $owner, name: $name) {
-        nameWithOwner viewerDefaultMergeMethod
+        id nameWithOwner viewerDefaultMergeMethod
         mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
         mergeQueue(branch: $branch) { id }
         ref(qualifiedName: $ref) {
@@ -180,6 +183,26 @@ export function github(exec: Execute, repo: string) {
       repository(owner: $owner, name: $name) { id nameWithOwner }
     }`;
     return readScope(await graphql(query, ...repository), repo);
+  }
+
+  // Keep the command line small even with many checks. Only validated
+  // positive PR numbers become GraphQL aliases and integer literals.
+  async function stackPreview(layers: ReadonlyArray<Detail>, expected: ReadScope) {
+    const fields = layers.map(({ number }) => {
+      if (!Number.isSafeInteger(number) || number < 1) {
+        throw new Error("Invalid PR number.");
+      }
+      return `p${number}: pullRequest(number: ${number}) { ...Layer }`;
+    });
+    const query = `query HerdrStackPreview($owner: String!, $name: String!) {
+      viewer { id }
+      repository(owner: $owner, name: $name) {
+        id nameWithOwner
+        ${fields.join("\n")}
+      }
+    }
+    fragment Layer on PullRequest { id ${cardFields} ${membership} ${activityFields} }`;
+    return stackPreviewOf(await graphql(query, ...repository), repo, layers, expected);
   }
 
   async function openPulls(onScope?: (scope?: ReadScope) => void) {
@@ -271,6 +294,7 @@ export function github(exec: Execute, repo: string) {
     },
     policy,
     scope,
+    stackPreview,
     mergeRules,
     openPulls,
     pull,

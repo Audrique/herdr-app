@@ -84,7 +84,10 @@ PY
   for scenario in keyboard rejection stale lost interrupted queue; do
     echo "$scenario" >"$HOME/case"
     key g g k
-    await outlined "$scenario-stack" 105 205 200 905 1280 24
+    # Account for the saved scroll offset and previous outcome. Both
+    # edges of the stack heading must be visible before pressing m.
+    await view '.page == "list" and .action == "merge"'
+    await outlined "$scenario-stack" 105 220 200 905 1280 24
     confirm "$scenario"
     if grep -qsx "$scenario" "$HOME/writes"; then fail "Write before confirmation"; fi
     case $scenario in

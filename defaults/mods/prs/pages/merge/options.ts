@@ -3,7 +3,15 @@ import type { github } from "../../github/client.js";
 import type { Activity, Detail, PullRow, Stack } from "../../../../types/pulls.js";
 import { behind, rebaseAllowed } from "../../github/rebase.js";
 import { mergeStatus } from "../../github/client.js";
-import { mergeLayers, mergeMethods, mergeOptions, methodsFor, selectionStatus } from "../../github/mutations.js";
+import {
+  checkPull,
+  mergeLayers,
+  mergeMethods,
+  mergeOptions,
+  methodsFor,
+  previewStatus,
+  selectionStatus,
+} from "../../github/mutations.js";
 import { inStackOrder, resolveScope } from "../../github/scope.js";
 import type { MergeSource } from "../../github/scope.js";
 import type { RowActions } from "../controls.js";
@@ -70,6 +78,51 @@ function linkGuard(panel: RowActions, source: MergeSource) {
     );
 }
 
+// Only the preview may reuse review reads. Keep responses in stack
+// order, including when unrelated selections reply out of order.
+async function previewLayers(panel: RowActions, api: ReturnType<typeof github>, layers: Array<Detail>) {
+  const { page } = panel;
+  const { cache, scope } = panel.session;
+  const active = () => panel.page === page && panel.session.cache === cache && panel.session.scope === scope;
+  const client = scope ? cache.forPage(api, active) : api;
+  const open = layers.filter((layer) => layer.state === "OPEN");
+  const checked = [];
+  if (scope && open.length >= 4 && open.every((pr) => !!pr.stack)) {
+    try {
+      for (let i = 0; i < open.length; i += 25) {
+        if (!active()) {
+          throw new Error("Preview cancelled.");
+        }
+        const group = open.slice(i, i + 25);
+        const records = await cache.preview(api, group, scope, active);
+        for (const [j, { live, activity }] of records.entries()) {
+          checkPull(group[j], live);
+          checked.push(previewStatus(live, activity));
+        }
+      }
+      return checked;
+    } catch (error) {
+      // Older schemas and tokens without check permissions still have
+      // the detail path. Never retry a stale, incomplete or timed-out read.
+      if (
+        checked.length ||
+        !/Field 'stackEntry' doesn't exist on type 'PullRequest'|Resource not accessible by integration/i.test(
+          String(error),
+        )
+      ) {
+        throw error;
+      }
+    }
+  }
+  for (let i = 0; i < open.length; i += 4) {
+    if (!active()) {
+      throw new Error("Preview cancelled.");
+    }
+    checked.push(...(await Promise.all(open.slice(i, i + 4).map((layer) => selectionStatus(client, layer)))));
+  }
+  return checked;
+}
+
 export function listMerge(
   panel: RowActions,
   parent: PageOf<"list">,
@@ -108,10 +161,7 @@ export function listMerge(
       if (blocked) {
         throw new Error(`#${blocked.number} · ${blocked.isDraft ? "Draft" : "Closed"}`);
       }
-      const checked = [];
-      for (const pr of layers.filter((layer) => layer.state === "OPEN")) {
-        checked.push(await selectionStatus(api, pr));
-      }
+      const checked = await previewLayers(panel, api, layers);
       const live = new Map(checked.map(({ pr }) => [pr.number, pr]));
       const queue = checked.some(({ status }) => status.methods === "queue");
       const reason = checked
@@ -146,12 +196,24 @@ async function loadOptions(
   if (!pr) {
     throw new Error("Select a pull request to merge.");
   }
+  const { scope } = panel.session;
+  const { page } = panel;
   const [options, messages] = await Promise.all([
     mergeOptions(api, pr),
     layers.filter((layer) => layer.state === "OPEN").length === 1 && !queueOnly
       ? api.mergeMessages(pr).catch(() => undefined)
       : undefined,
   ]);
+  if (scope && (scope.viewer !== options.viewer || scope.repository !== options.repository)) {
+    if (panel.page === page && panel.session.scope === scope) {
+      panel.session.invalidateReads();
+    }
+    throw new Error(
+      options.viewer
+        ? "GitHub account or repository changed. Refresh the list."
+        : "Cannot verify merge rules. Refresh to try again.",
+    );
+  }
   options.messages = messages;
   const menu = { layers, queueOnly, reason, options };
   const methods = mergeRows(panel, { ...menu, parent, stackHeading });

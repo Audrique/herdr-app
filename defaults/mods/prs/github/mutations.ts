@@ -1,6 +1,6 @@
 import { mergeOutcome, validReceipt } from "./receipts.js";
 import { mergeReport, stackOrder } from "./responses.js";
-import type { Detail, MergeMessage, MergePolicy, Stack } from "../../../types/pulls.js";
+import type { Activity, Detail, MergeMessage, MergePolicy, Stack } from "../../../types/pulls.js";
 import type { github } from "./client.js";
 import { mergeStatus, withMergeState } from "./client.js";
 
@@ -14,6 +14,7 @@ export const mergeMethods = {
 export interface MergeOptions {
   policy: MergePolicy;
   viewer: string;
+  repository?: string;
   queue: boolean | null;
   preferred?: Exclude<keyof typeof mergeMethods, "queue">;
   messages?: Awaited<ReturnType<Client["mergeMessages"]>>;
@@ -38,6 +39,7 @@ export async function mergeOptions(client: Client, target: Detail, policySoFar?:
   return {
     policy: applyRules(policy, branch),
     viewer: branch?.viewer ?? "",
+    repository: branch?.repository,
     queue: branch?.queue ?? null,
     preferred: branch?.preferred,
   };
@@ -179,6 +181,7 @@ function checkPolicy(options: MergeOptions, current: MergeOptions, method: keyof
   if (
     !options.viewer ||
     options.viewer !== current.viewer ||
+    options.repository !== current.repository ||
     policy.id !== current.policy.id ||
     policy.default_branch !== current.policy.default_branch ||
     options.queue !== current.queue ||
@@ -358,10 +361,14 @@ export interface BatchPlan {
 
 // A list row can be minutes old. Pin both revisions and stack membership
 // before using fresh review and check data, just as in Conversation.
-export async function selectionStatus(client: Client, selected: Detail) {
+export async function selectionStatus(client: Pick<Client, "pull" | "activity">, selected: Detail) {
   const live = await client.pull(selected.number);
   checkPull(selected, live);
   const activity = await client.activity(live).catch(() => null);
+  return previewStatus(live, activity);
+}
+
+export function previewStatus(live: Detail, activity: Activity | null) {
   const pr = withMergeState(live, activity);
   const status = mergeStatus(pr, activity);
   if (status.methods === "none") {

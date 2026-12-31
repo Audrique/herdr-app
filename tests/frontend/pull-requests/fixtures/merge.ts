@@ -22,6 +22,7 @@ export function queueResponse(enabled: boolean, viewer = "user-1") {
     data: {
       viewer: { id: viewer },
       repository: {
+        id: "repo-1",
         nameWithOwner: repo,
         mergeQueue: enabled ? { id: "queue" } : null,
         ref: { refUpdateRule: null, rules: { nodes: [], pageInfo: { hasNextPage: false } } },
