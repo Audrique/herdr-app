@@ -99,7 +99,7 @@ impl AppWindow {
         name: &str,
         args: Value,
         person: bool,
-        reply: &mut Option<std::sync::mpsc::Sender<Value>>,
+        reply: &mut Option<crate::mods::ControlReply>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Value {
@@ -123,6 +123,34 @@ impl AppWindow {
         }
         if let Some(arg) = crate::commands::missing(command, &args) {
             return json!({ "error": format!("{name} needs {arg}") });
+        }
+        if name.starts_with("prs.") {
+            if reply.is_none() {
+                return json!({"error":"Use the Desktop CLI for structured PR requests."});
+            }
+            // Hidden utility views mount lazily. Instantiate the exact
+            // retained slot without selecting it or revealing the panel.
+            if !self.copies.contains_key("prs")
+                && let Some(inst) = self
+                    .mod_slots(crate::window::views::slots::Copies::Retained)
+                    .remove("prs")
+                    .filter(|inst| inst.name == "prs")
+            {
+                let copy = self.load_mod_copy(inst, window, cx);
+                self.copies.insert("prs".into(), copy);
+            }
+            let Some(copy) = self
+                .copies
+                .get("prs")
+                .filter(|copy| copy.inst.name == "prs" && copy.error().is_none())
+                .and_then(|copy| copy.mount.as_ref().ok())
+            else {
+                return json!({"error":"The PR utility is unavailable in this layout."});
+            };
+            if let Some(reply) = reply.take() {
+                copy.handle.request(name, args, reply);
+            }
+            return Value::Null;
         }
         if name == "browser.open" {
             if !person {
@@ -154,7 +182,13 @@ impl AppWindow {
         }
         match self.prepare_launch(name, &args, person, window) {
             Ok(Some(launch)) => {
-                self.start_launch(launch, name, reply.take(), window, cx);
+                self.start_launch(
+                    launch,
+                    name,
+                    reply.take().map(|reply| reply.channel),
+                    window,
+                    cx,
+                );
                 return json!({"ok": true});
             }
             Ok(None) => {}

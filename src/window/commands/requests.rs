@@ -32,7 +32,7 @@ impl AppWindow {
                                     json!({ "error": format!("cannot save screenshot: {error:#}") })
                                 }
                             };
-                            let _ = reply.send(body);
+                            let _ = reply.channel.send(body);
                             continue;
                         }
                         Request::Control { cmd, reply }
@@ -90,7 +90,7 @@ impl AppWindow {
                     self.control(cmd, window, cx)
                 };
                 if let Some(reply) = reply {
-                    let _ = reply.send(value);
+                    let _ = reply.channel.send(value);
                 }
             }
         }

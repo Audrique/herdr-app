@@ -299,8 +299,7 @@ export class Review {
     this.store.setItem(this.key, JSON.stringify(data));
   }
 
-  associate(reports: Iterable<number>, reason: "Reported" | "Checkout" = "Reported") {
-    const data = this.read();
+  private include(data: Record<number, Tracking>, reports: Iterable<number>, reason: "Reported" | "Checkout") {
     let changed = false;
     for (const number of reports) {
       data[number] ??= {};
@@ -310,14 +309,26 @@ export class Review {
         changed = true;
       }
     }
-    if (changed) {
+    return changed;
+  }
+
+  associate(reports: Iterable<number>, reason: "Reported" | "Checkout" = "Reported") {
+    const data = this.read();
+    if (this.include(data, reports, reason)) {
       this.store.setItem(this.key, JSON.stringify(data));
     }
   }
 
-  rows(pulls: Array<Detail>) {
+  rows(pulls: Array<Detail>, discovered?: { reports: Iterable<number>; branch: string | null }) {
+    const data = this.read();
+    if (discovered) {
+      // Read-only discovery projects the same automatic links without
+      // creating or updating a stored review for an unopened session.
+      this.include(data, discovered.reports, "Reported");
+      this.include(data, checkoutPulls(discovered.branch, pulls, this.repo), "Checkout");
+    }
     const byNumber = new Map(pulls.map((pr) => [pr.number, pr]));
-    return Object.entries(this.read()).flatMap(([key, item]) => {
+    return Object.entries(data).flatMap(([key, item]) => {
       const number = Number(key);
       const reason = trackedBy(item);
       if (!reason) {

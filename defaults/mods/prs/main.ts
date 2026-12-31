@@ -1,6 +1,7 @@
 import type { Anchor, Detail, Draft, MergeMessage, PullRow } from "../../types/pulls.js";
 import type { PageReads } from "./session/cache.js";
 import { activeVisit, deliveryHost, presented, sameVisit } from "./checkout.js";
+import { Requests } from "./control/requests.js";
 import { github, linkNumber } from "./github/client.js";
 import { refreshOutcome } from "./github/receipts.js";
 import { rebaseStack } from "./github/rebase.js";
@@ -60,6 +61,7 @@ function failureReason(error: unknown) {
 
 export default class PullRequests extends View {
   readonly session = new PullSession();
+  readonly requests = new Requests(this);
   readonly changes = new ChangeNavigator(this);
 
   declare nav: Utility;
@@ -105,6 +107,7 @@ export default class PullRequests extends View {
   init(_props: unknown, cx: AsyncContext) {
     this.nav = new Utility("prs", cx, (key, cx) => this.navigate(key, cx));
     if (!checking()) {
+      this.requests.listen(cx);
       cx.timer.every(200, (cx) => this.tick(cx));
     }
     this.scroll = ScrollHandle.new();

@@ -1,6 +1,6 @@
 import { visibleMod } from "./shared/desktop/visibility.js";
 import { checking, focused, layout, panes, shared, spaces, window } from "herdr";
-import type { SpaceInfo } from "herdr";
+import type { PaneInfo, SpaceInfo } from "herdr";
 
 export const deliveryHost = { focused, panes, spaces };
 
@@ -18,6 +18,19 @@ export function sameVisit(a?: Visit | null, b?: Visit | null) {
 
 export function presented() {
   return !!window()?.visible;
+}
+
+export function visitFor(space: SpaceInfo, pane: PaneInfo, cwd: string): Visit | undefined {
+  if (!cwd || !pane.terminal || space.machine) {
+    return;
+  }
+  return {
+    space,
+    cwd,
+    pane: pane.pane,
+    terminal: pane.terminal,
+    key: JSON.stringify([shared("layout"), space.id, cwd, pane.branch]),
+  };
 }
 
 // A session can show several working folders. Keep reading the checkout
@@ -45,14 +58,5 @@ export function activeVisit(previous?: Visit | null): Visit | undefined {
     );
   const pane = owner || all.find((p) => p.pane === f.pane && p.tab === f.tab);
   const cwd = pane?.cwd || (pane?.pane === f.pane ? f.cwd : undefined) || space.folder;
-  if (!cwd || !pane?.terminal) {
-    return;
-  }
-  return {
-    space,
-    cwd,
-    pane: pane.pane,
-    terminal: pane.terminal,
-    key: JSON.stringify([shared("layout"), space.id, cwd, pane.branch]),
-  };
+  return pane && cwd ? visitFor(space, pane, cwd) : undefined;
 }

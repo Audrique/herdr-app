@@ -853,6 +853,13 @@ Target IDs (`id`, `pane`, `space`, `terminal`) must be strings. Other non-null
 types are rejected before a current-target default applies; null means omitted.
 The main ones:
 
+- PRs in the running main layout, through the CLI only. `prs.status` gives
+  session and pane IDs, the displayed review and current controls. Read
+  `prs.list {space, pane?, repo?}` for open and session-linked PRs, then
+  `prs.inspect {space, pane?, repo, number, head?, base?, page?}` for checks,
+  merge readiness and an optional page of files. Supply both commit IDs or
+  neither. Use a local session and name the pane for multiple checkouts.
+  These reads leave the panel, focus, links and drafts unchanged.
 - Spaces: `space.new {name?, folder?, project?, tabs?, tab?, argv?, task?, machine?, focus?}`
   (machine: another machine from `hc machine ls`; omitted: the focused space's
   machine for keys and clicks, this computer for scripts; `""`: this computer.

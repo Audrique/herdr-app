@@ -134,6 +134,8 @@ import {
   shared,
   setShared,
   nextCommand,
+  nextControlRequest,
+  answerControlRequest,
   watchFolder,
 } from "herdr";
 
@@ -488,6 +490,8 @@ export default class KitchenSink extends View {
       await feedbackPickImages();
       await sendFeedback(preview.body, []);
       await nextCommand();
+      const request = await nextControlRequest();
+      answerControlRequest(request.id, { ok: true });
       await nextSystemNotificationClick();
       await localStorage.flush();
       this.events.push("async-done");

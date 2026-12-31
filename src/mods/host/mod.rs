@@ -3,6 +3,7 @@
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod browser;
 mod commands;
+mod control;
 mod desktop;
 mod input;
 mod notifications;

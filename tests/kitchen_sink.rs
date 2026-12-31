@@ -369,6 +369,7 @@ fn build_herdr_stub(state: Rc<RefCell<StubState>>) -> HostModule {
         "openOverlay",
         "closeOverlay",
         "notify",
+        "answerControlRequest",
     ] {
         let state = state.clone();
         let key = name.to_owned();
@@ -396,6 +397,10 @@ fn build_herdr_stub(state: Rc<RefCell<StubState>>) -> HostModule {
         ("feedbackPickImages", json!([])),
         ("sendFeedback", Value::Null),
         ("nextCommand", json!("focus")),
+        (
+            "nextControlRequest",
+            json!({"id":"1","name":"prs.status","args":null,"deadline":0}),
+        ),
         ("nextSystemNotificationClick", json!({ "tag": "ks" })),
     ];
     for (name, reply) in async_replies {

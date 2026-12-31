@@ -17,6 +17,36 @@ Actions use the current selection unless you give an explicit target.
 Some actions close terminals; read their descriptions before running them.
 Mods can add their own actions, which are not listed here.
 
+## `prs.status`
+
+Inspect PR selection, mode, local session checkouts and supported PR commands in the running Desktop.
+
+No arguments.
+
+## `prs.list`
+
+List open and session-linked PRs, revisions and stack membership without changing focus. Pass a pane for multiple checkouts.
+
+| Argument | Required |
+|---|---|
+| `space` | yes |
+| `pane` | no |
+| `repo` | no |
+
+## `prs.inspect`
+
+Read a PR by number in owner/repo, including revision, checks, merge readiness and optionally a changed-files page. Pass head and base together.
+
+| Argument | Required |
+|---|---|
+| `space` | yes |
+| `pane` | no |
+| `repo` | yes |
+| `number` | yes |
+| `head` | no |
+| `base` | no |
+| `page` | no |
+
 ## `space.new`
 
 Make a space: its name (default: none, so it's called after where its first terminal is), the folder its terminals start in (default: the focused terminal's), its first tab's name (default: none, so it's called by its number), optionally an agent (argv) and its first message (task), and the machine it lives on (`hc machine ls`; default the focused space's machine for keys and clicks, this computer for scripts; empty string: this computer; its terminals start in that machine's home unless folder). It is shown at once; focus false keeps the shown space and tab (with no space shown, the new space is shown). A saved local project can pass its root as project, its checkout as folder and optional tabs: [{name?, panes: [argv, ...], split?: 'right' or 'down'}]. Each argv is literal; [] starts a shell.

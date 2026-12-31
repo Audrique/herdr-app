@@ -24,6 +24,22 @@ This fork does not collect usage reports, send feedback or check for
 updates. Upgrades are handled outside Desktop. Networked mods, SSH,
 browser navigation and enabled automations still use their configured services.
 
+## Inspect pull requests
+
+Use the running Desktop and the installed PR utility. Get the native session
+and pane IDs from `prs.status`. Use the repository and revisions returned by
+`prs.list` when inspecting a specific version.
+
+```sh
+herdr-app do prs.status
+herdr-app do prs.list --space "$space" --pane "$pane"
+herdr-app do prs.inspect --space "$space" --pane "$pane" --repo "$repo" --number 42 --head "$head" --base "$base" --page 1
+```
+
+These queries leave focus and saved links unchanged. The PR panel can be
+closed. Local checkouts only. Check `ok`, `error` and `readiness.rulesKnown`.
+Missing checks are unknown. Readiness is advisory and changes over time.
+
 ## Show something when asked
 
 New spaces and tabs are shown immediately unless the person moves elsewhere

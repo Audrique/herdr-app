@@ -2,7 +2,7 @@
 //! and `herdr-app status`: drive a running window from a shell (agents, tests)
 //! over `$HERDR_APP_HOME/herdr-app.sock`, one JSON line each way.
 
-use crate::mods::Request;
+use crate::mods::{ControlReply, Request};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 #[cfg(unix)]
@@ -12,12 +12,17 @@ use std::time::Duration;
 #[cfg(windows)]
 use uds_windows::{UnixListener, UnixStream};
 
+const PR_TIMEOUT: Duration = Duration::from_secs(120);
+
 fn reply_timeout(cmd: &Value) -> Duration {
     if cmd.get("shot").is_some() {
         return Duration::from_secs(30);
     }
     if let Some(name) = cmd.get("do").and_then(Value::as_str) {
         let action = crate::commands::action_name(name);
+        if action.starts_with("prs.") {
+            return PR_TIMEOUT;
+        }
         if matches!(
             action,
             "space.new" | "tab.new" | "pane.split" | "terminal.open"
@@ -69,7 +74,7 @@ fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
             let (reply_tx, reply_rx) = std::sync::mpsc::channel();
             let _ = tx.send_blocking(Request::Control {
                 cmd,
-                reply: reply_tx,
+                reply: ControlReply::new(reply_tx, timeout),
             });
             reply_rx
                 .recv_timeout(timeout)
