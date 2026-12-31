@@ -131,4 +131,30 @@ test_prs_cli() {
     jq -e --arg plan "$plan" '.stack == 20 and (if $plan == "create" then .state == "created" and .added == 3 else .state == "appended" and .added == 1 end)' "$evidence/$plan-result.json" >/dev/null
   done
   [[ $(cat "$HOME/writes") == $'comment\nreview\ncli-create\ncli-append' && ! -s $HOME/unexpected ]]
+  # Same fake 24-layer stack and outcomes as the keyboard and click suite.
+  echo 24 >"$HOME/stack-size"
+  local -a stack=("${scope[@]}" --action merge --number 224 --head commit-24 --base commit-23)
+  local scenario method state
+  for scenario in queue lost rejection; do
+    echo "$scenario" >"$HOME/case"
+    method=squash
+    if [[ $scenario == queue ]]; then method=queue; fi
+    action prs.preview "${stack[@]}" --method "$method" >"$evidence/$scenario-preview.json"
+    token=$(jq -er 'select((.preview.open | length) == 24) | .token' "$evidence/$scenario-preview.json")
+    if [[ $scenario == rejection ]]; then
+      if action prs.confirm "${scope[@]}" --token "$token" --confirm true >"$evidence/rejected.json"; then
+        fail "Rejected merge reported success"
+      fi
+      jq -e '.state == "failed" and .error == "Required review missing"' "$evidence/rejected.json" >/dev/null
+      continue
+    fi
+    action prs.confirm "${scope[@]}" --token "$token" --confirm true >"$evidence/$scenario-result.json"
+    state=pending
+    if [[ $scenario == queue ]]; then state=queued; fi
+    jq -e --arg state "$state" '.state == $state and (.layers|length) == 24' "$evidence/$scenario-result.json" >/dev/null
+    touch "$HOME/resolve-$scenario"
+    action prs.result "${scope[@]}" --token "$token" >"$evidence/$scenario-verified.json"
+    jq -e '.state == "merged" and all(.layers[]; .state == "Merged")' "$evidence/$scenario-verified.json" >/dev/null
+  done
+  [[ $(tail -n 3 "$HOME/writes") == $'queue\nlost\nrejection' && $(wc -l <"$HOME/writes") == 7 && ! -s $HOME/unexpected ]]
 }

@@ -137,8 +137,8 @@ pub const COMMANDS: &[Command] = &[
     ),
     cmd(
         "prs.preview",
-        &[req("space"), opt("pane"), req("repo"), req("action"), opt("number"), opt("head"), opt("base"), opt("id"), opt("targets")],
-        "Preview comment (one draft ID), review or handoff with number/head/base. For create or append pass the ordered targets from prs.stack. Returns a five-minute single-use token. No writes.",
+        &[req("space"), opt("pane"), req("repo"), req("action"), opt("number"), opt("head"), opt("base"), opt("id"), opt("targets"), opt("method")],
+        "Preview comment (one draft ID), review or handoff with number/head/base. Create or append with targets from prs.stack. Merge by number or exact targets with method merge, squash, rebase or queue. Five-minute single-use token. No writes.",
     ),
     cmd(
         "prs.confirm",
@@ -153,7 +153,7 @@ pub const COMMANDS: &[Command] = &[
     cmd(
         "prs.result",
         &[req("space"), opt("pane"), req("repo"), req("token")],
-        "Read a PR action's result in the current Desktop. No action is replayed.",
+        "Read an action result. Check queued or pending merges against GitHub without replaying the write.",
     ),
     // What exists.
     cmd(

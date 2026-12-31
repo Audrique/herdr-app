@@ -5,12 +5,22 @@ import { isObject, parseJson } from "../shared/json.js";
 import { mergeReport, repository } from "./responses.js";
 
 // The reconciliation path has no write-capable interface.
-interface Observer {
+export interface Observer {
   getReceipt(number: number, uuid: string): Promise<JsonObject>;
   outcomes(pulls: ReadonlyArray<Detail>, viewer: string): Promise<ReadonlyMap<number, PullOutcome>>;
 }
 type Receipt = ReturnType<typeof mergeReport>;
 type PullOutcome = "Merged" | "Queued" | "Open" | "Closed" | "Changed";
+
+// Only an explicit GitHub rejection is a failed dispatch. Transport
+// failures leave the outcome unknown until a read can establish it.
+export class MergeRejected extends Error {
+  readonly rejected = true;
+}
+
+export function rejected(error: unknown): error is MergeRejected {
+  return error instanceof Error && "rejected" in error && error.rejected === true;
+}
 
 export interface MergeResult {
   changed?: Array<number>;
@@ -38,13 +48,15 @@ export function mergeResponse(result: ExecResult): JsonObject {
   }
   if (code && [400, 401, 403, 404, 405, 422, 429].includes(code)) {
     const reason = isObject(body) && (mergeReport(body).message ?? body.message);
-    throw new Error(typeof reason === "string" && reason.trim() ? reason : `GitHub rejected the merge (HTTP ${code}).`);
+    throw new MergeRejected(
+      typeof reason === "string" && reason.trim() ? reason : `GitHub rejected the merge (HTTP ${code}).`,
+    );
   }
   if (code === 409 && isObject(body) && body.status === "pending") {
     return body;
   }
   if (code === 409 && isObject(body) && typeof body.message === "string") {
-    throw new Error(body.message);
+    throw new MergeRejected(body.message);
   }
   if (result.code !== 0 || (code && code !== 200 && code !== 202) || !isObject(body)) {
     return {};
@@ -93,7 +105,7 @@ export async function mergeOutcome(
 ): Promise<MergeResult> {
   const target = layers.at(-1);
   if (!target || result.status === "failed") {
-    throw new Error(result.message || "GitHub could not merge this pull request.");
+    throw new MergeRejected(result.message || "GitHub could not merge this pull request.");
   }
   const open = layers.filter((pr) => pr.state === "OPEN");
   const merged: MergeResult = { status: "merged", note: `✓ Merged ${target.stack ? "through " : ""}#${target.number}` };

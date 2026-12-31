@@ -879,6 +879,10 @@ The main ones:
   membership from a local suggestion. Pass `proposal.action` and the
   complete `proposal.targets` array to `prs.preview` to create or append.
   The first append target pins the existing tip.
+  For `action: merge` choose a permitted method (`squash`, `merge`,
+  `rebase` or `queue`). One PR includes its native dependencies. Explicit
+  targets must cover all affected open layers. Verify the preview before
+  confirming. Read `prs.result` for pending and queued outcomes.
 - Spaces: `space.new {name?, folder?, project?, tabs?, tab?, argv?, task?, machine?, focus?}`
   (machine: another machine from `hc machine ls`; omitted: the focused space's
   machine for keys and clicks, this computer for scripts; `""`: this computer.
