@@ -321,7 +321,8 @@ those files or the generated guide. The app rewrites them on start.
   using `gh api`. Herdr verifies both commit IDs before showing file changes
   or posting a review. Enter on This session or Other open PRs folds each
   group independently. The header refresh icon or `R` refreshes
-  the list or Conversation, bypassing cached answers. **Recent** indicates
+  the list or Conversation, bypassing cached answers. Pane focus alone keeps
+  the reviewed checkout. Use `R` to open another checkout's list. **Recent** indicates
   reuse within 30 seconds after checkout and session validation. The open
   list loads GitHub stack positions together where available. Verified file
   pages are keyed to both revisions. Publishing always rechecks GitHub.

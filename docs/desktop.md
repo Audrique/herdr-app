@@ -700,6 +700,11 @@ You can also click **PRs** in the top bar and then click a PR.
 
 #### List and refresh
 
+Moving between panes in one session keeps the current checkout, scroll
+position and selection. To review a different checkout, focus its terminal
+and press **R** in PRs. Herdr opens that checkout's list. Return to the
+reviewed checkout before confirming an action.
+
 The list includes drafts and contributions from forks. The header
 refresh icon or **R** refreshes the list or Conversation. The
 visible list also updates when an agent finishes work, a PR report arrives

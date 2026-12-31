@@ -1,4 +1,5 @@
 import type { exec, SpaceInfo } from "herdr";
+import type { Visit } from "../checkout.js";
 import type { Storage } from "gpui-kit";
 import type { Detail } from "../../../types/pulls.js";
 import { ListCache, POLL_INTERVAL, ReviewCache } from "./cache.js";
@@ -6,11 +7,7 @@ import { discoverCheckout } from "../shared/projects/checkout.js";
 import { github } from "../github/client.js";
 import { Review, checkoutPulls } from "../review/drafts.js";
 
-export interface Visit {
-  key: string;
-  space: SpaceInfo;
-  cwd: string;
-}
+export type { Visit } from "../checkout.js";
 
 export type ListWarning = "incomplete" | { error: string };
 

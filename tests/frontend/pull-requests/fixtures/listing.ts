@@ -3,7 +3,7 @@ import { currentPage, tasks, view } from "./panel";
 import type { pull } from "./pulls";
 import { fork, pr, rest, store } from "./pulls";
 
-export function listing() {
+export function listing(overrides: object = {}) {
   const calls: Array<string> = [];
   const host = {
     origin: "git@github.com:Owner/Repo.git",
@@ -33,6 +33,7 @@ export function listing() {
       }
       return result(host.details.get(Number(args[3].split("/").at(-1))));
     },
+    ...overrides,
   });
   const { cx, done } = tasks();
   const tick = async () => {

@@ -1,6 +1,6 @@
 import type { Anchor, Detail, Draft, MergeMessage, PullRow } from "../../types/pulls.js";
 import type { PageReads } from "./session/cache.js";
-import { activeVisit, deliveryHost } from "./checkout.js";
+import { activeVisit, deliveryHost, sameVisit } from "./checkout.js";
 import { github, linkNumber } from "./github/client.js";
 import { rebaseStack } from "./github/rebase.js";
 import type { PullAction } from "./github/mutations.js";
@@ -201,7 +201,7 @@ export default class PullRequests extends View {
 
   // A visit owns its requests, even if we leave and return to the same cwd.
   current(page: NewPage | null): this is this & { visit: Visit; page: Page } {
-    return !!this.visit && !!page && this.page === page && this.visit.key === activeVisit()?.key;
+    return !!this.visit && !!page && this.page === page && sameVisit(this.visit, activeVisit(this.visit));
   }
 
   // exec itself is bounded by the host. A hidden/replaced page cannot start
@@ -210,6 +210,11 @@ export default class PullRequests extends View {
     return (...args: Parameters<typeof exec>) => {
       if (!this.current(page)) {
         throw new Error("Review is no longer visible.");
+      }
+      // Reads belong to the session. Each publication step also requires
+      // the focused terminal to be in the checkout the user reviewed.
+      if (page.posting && this.visit.key !== activeVisit()?.key) {
+        throw new Error("Checkout changed. Return to the reviewed checkout and confirm again.");
       }
       // Another copy of this utility may have unlinked a layer since
       // confirmation, even while the preflight reads were in progress.
@@ -334,8 +339,8 @@ export default class PullRequests extends View {
     if (!page) {
       return;
     }
-    const visit = activeVisit();
-    if (!visit || this.visit?.key !== visit.key) {
+    const visit = activeVisit(this.visit);
+    if (!visit || !sameVisit(this.visit, visit)) {
       this.reset(null);
       cx.notify();
       return;
@@ -356,8 +361,8 @@ export default class PullRequests extends View {
   }
 
   refresh(cx: Context, automatic = false, note?: string) {
-    const visit = activeVisit();
-    if (!visit || this.visit?.key !== visit.key || !this.page || this.page.refreshing || this.page.loading) {
+    const visit = activeVisit(this.visit);
+    if (!visit || !sameVisit(this.visit, visit) || !this.page || this.page.refreshing || this.page.loading) {
       return;
     }
     const previous = this.page;
@@ -389,8 +394,8 @@ export default class PullRequests extends View {
           if (this.page !== page || !(page.loading || page.refreshing)) {
             return;
           }
-          const live = activeVisit();
-          return live?.key === visit.key ? live : undefined;
+          const live = activeVisit(visit);
+          return sameVisit(visit, live) ? live : undefined;
         },
         exec,
         storage: localStorage,
@@ -986,11 +991,19 @@ export default class PullRequests extends View {
         return mergeParent(page) ? this.dismissMerge(page, cx) : this.nav.close();
       case "review":
         return this.reviewPage(page, cx);
-      case "refresh":
+      case "refresh": {
+        // Explicit refresh can adopt another checkout in this session.
+        // Never carry a PR number or an outstanding action across it.
+        const selected = activeVisit();
+        if (selected && this.visit.key !== selected.key) {
+          this.reset(selected);
+          return this.refresh(cx);
+        }
         if (page.kind === "detail" && page.pr) {
           return this.open(page.pr.number, cx, true);
         }
         return this.refresh(cx);
+      }
       case "stack-action": {
         const action = stackAction(page);
         if (action) {
@@ -1194,8 +1207,8 @@ export default class PullRequests extends View {
   }
 
   syncVisit() {
-    const visit = activeVisit();
-    if (visit?.key !== this.visit?.key) {
+    const visit = activeVisit(this.visit);
+    if (!sameVisit(visit, this.visit)) {
       this.reset(visit);
     }
     return visit;

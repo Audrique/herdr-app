@@ -961,12 +961,16 @@ PY
   await cleared
   # Cold load on a different session. The checkout already has 98
   # GitHub layers plus two proposals. Opening the preview costs one query.
-  local rollout
+  local rollout sibling
   touch "$HOME/long-stack"
   requests=$(wc -l <"$HOME/requests")
   action space.new --name Rollout --folder "$folder" --argv "$(argv rollout 'Search rollout')" >/dev/null
   await test -f "$HOME/rollout.input"
   rollout=$(app status | jq -er .focused_pane)
+  action pane.split --direction right --argv "$(argv sibling 'Second terminal')" >/dev/null
+  await test -f "$HOME/sibling.input"
+  sibling=$(app status | jq -er .focused_pane)
+  action pane.focus --pane "$rollout" >/dev/null
   await whistle_pane "$rollout"
   key shift+u p
   field panel
@@ -990,6 +994,31 @@ PY
   # Check the selection in the actual frame at both ends of a full page.
   key ctrl+d
   await outlined rollout-page 525 765 200 905 1280 65
+  # Leave a scrolled, virtualized stack open while moving by keyboard
+  # and mouse. The exact layer must be outlined again with no refetch.
+  key p
+  await whistle_pane "$rollout"
+  key l
+  await whistle_pane "$sibling"
+  key h
+  await whistle_pane "$rollout"
+  click 712 327
+  await whistle_pane "$sibling"
+  click 368 327
+  await whistle_pane "$rollout"
+  key l
+  await whistle_pane "$sibling"
+  key l
+  field panel
+  key Return
+  field prs
+  await outlined rollout-refocused 525 765 200 905 1280 65
+  cmp "$evidence/rollout-page.y" "$evidence/rollout-refocused.y"
+  # Compare card content too. Exclude the transient scrollbar on the right.
+  [[ $(magick "$evidence/rollout-page.png" "$evidence/rollout-refocused.png" -crop 335x681+915+86 +repage \
+    -compose Difference -composite -colorspace Gray -format '%[fx:round(mean*w*h)]' info:) -eq 0 ]]
+  [[ $(wc -l <"$HOME/requests") -eq $((requests+1)) ]]
+  [[ ! -s $HOME/sibling.input ]]
   key shift+g j
   await outlined rollout-add 675 765 200 905 1280 40
   key Return
@@ -1013,7 +1042,7 @@ PY
   # Two independent changes to the same base. The fake server advances it
   # only after the first write, and a second Enter cannot resubmit a batch.
   key x
-  await whistle_pane "$rollout"
+  await whistle_pane "$sibling"
   touch "$HOME/batch"
   action space.new --name Batch --folder "$folder" --argv "$(argv batchpr 'Selected PRs')" >/dev/null
   await test -f "$HOME/batchpr.input"
