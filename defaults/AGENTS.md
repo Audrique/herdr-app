@@ -883,6 +883,9 @@ The main ones:
   `rebase` or `queue`). One PR includes its native dependencies. Explicit
   targets must cover all affected open layers. Verify the preview before
   confirming. Read `prs.result` for pending and queued outcomes.
+  For independent PRs, use `action: close` without a method or `action:
+  merge` with a common method. Check the order in `preview.independent`.
+  Inspect every result in `layers` before acting on a partial batch.
 - Spaces: `space.new {name?, folder?, project?, tabs?, tab?, argv?, task?, machine?, focus?}`
   (machine: another machine from `hc machine ls`; omitted: the focused space's
   machine for keys and clicks, this computer for scripts; `""`: this computer.

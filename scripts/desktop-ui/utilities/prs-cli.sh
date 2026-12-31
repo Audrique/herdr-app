@@ -157,4 +157,22 @@ test_prs_cli() {
     jq -e '.state == "merged" and all(.layers[]; .state == "Merged")' "$evidence/$scenario-verified.json" >/dev/null
   done
   [[ $(tail -n 3 "$HOME/writes") == $'queue\nlost\nrejection' && $(wc -l <"$HOME/writes") == 7 && ! -s $HOME/unexpected ]]
+  echo 3 >"$HOME/stack-size"
+  echo cli-close >"$HOME/case"
+  targets=$(action prs.list "${scope[@]}" | jq -cer '[.open[] | {number,head,base}] | sort_by(.number)')
+  token=$(action prs.preview "${scope[@]}" --action close --targets "$targets" | jq -er .token)
+  action prs.confirm "${scope[@]}" --token "$token" --confirm true >"$evidence/closed-batch.json"
+  jq -e '.state == "closed" and [.layers[].number] == [201,202,203] and all(.layers[]; .state == "Closed")' "$evidence/closed-batch.json" >/dev/null
+  echo cli-batch >"$HOME/case"
+  action prs.preview "${scope[@]}" --action merge --method squash --targets "$targets" >"$evidence/batch-preview.json"
+  token=$(jq -er 'select([.preview.independent[].number] == [201,202,203]) | .token' "$evidence/batch-preview.json")
+  if action prs.confirm "${scope[@]}" --token "$token" --confirm true >"$evidence/partial.json"; then
+    fail "Partial batch reported success"
+  fi
+  jq -e '.state == "partial" and [.layers[].state] == ["Merged","Failed","Not sent"]' "$evidence/partial.json" >/dev/null
+  if action prs.result "${scope[@]}" --token "$token" >"$evidence/partial-read.json"; then
+    fail "Reading a partial batch reported success"
+  fi
+  diff -u <(jq -S . "$evidence/partial.json") <(jq -S . "$evidence/partial-read.json")
+  [[ $(tail -n 5 "$HOME/writes" | cut -d/ -f5) == $'201\n202\n203\n201\n202' && $(wc -l <"$HOME/writes") == 12 && ! -s $HOME/unexpected ]]
 }

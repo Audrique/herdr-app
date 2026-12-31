@@ -11,7 +11,8 @@ repo = "example/project"
 uuid = "630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42"
 size = int((home / "stack-size").read_text())
 case = (home / "case").read_text().strip()
-native_size = 0 if case == "cli-create" else 2 if case == "cli-append" else size
+independent = case in {"cli-close", "cli-batch"}
+native_size = 0 if independent or case == "cli-create" else 2 if case == "cli-append" else size
 args = sys.argv[1:]
 assert args[:3] == ["api", "--hostname", "github.com"]
 path = args[3]
@@ -48,20 +49,34 @@ def gate(stage):
 def card(i):
     number = 200 + i
     entry = dict(position=i, stack=dict(number=20, size=native_size, baseRefName="main"))
+    base = 0 if independent else i - 1
+    advanced = case == "cli-batch" and (home / "advanced").exists()
     return dict(
         number=number, title=f"Search rollout, part {i}",
         url=f"https://github.com/{repo}/pull/{number}",
         author=dict(login="maya"), headRepository=dict(nameWithOwner=repo),
         state="OPEN", isDraft=False, changedFiles=2, additions=16, deletions=3,
         headRefName="review" if i == size else f"layer-{i}",
-        baseRefName="main" if i == 1 else f"layer-{i - 1}",
-        headRefOid=f"commit-{i}", baseRefOid=f"commit-{i - 1}",
+        baseRefName="main" if not base else f"layer-{base}",
+        headRefOid=f"commit-{i}", baseRefOid="landed" if advanced else f"commit-{base}",
         mergeable="MERGEABLE", mergeStateStatus="CLEAN", updatedAt="2026-09-11T12:00:00Z",
         stackEntry=entry if 1 < native_size and i <= native_size else None,
     )
 
 
 record("requests", f"{case} {path}")
+if independent and "--method" in args:
+    record("writes", f"{case} {path}")
+    if case == "cli-close":
+        assert "PATCH" in args and fields["state"] == "closed"
+        send(dict(number=int(path.split("/")[-1]), state="closed", merged=False))
+    assert "PUT" in args and fields["merge_method"] == "squash"
+    if path == f"repos/{repo}/pulls/201/merge":
+        assert fields["sha"] == "commit-1"
+        (home / "advanced").touch()
+        send(dict(merged=True, sha="landed"), 200)
+    assert path == f"repos/{repo}/pulls/202/merge" and fields["sha"] == "commit-2"
+    send(dict(message="Required review missing"), 422)
 if case in {"cli-create", "cli-append"} and "--method" in args:
     record("writes", case)
     assert "POST" in args

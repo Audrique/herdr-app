@@ -7,6 +7,7 @@ import type { ReadScope } from "../github/responses.js";
 import { reviewMerge } from "../pages/merge/options.js";
 import { mergePreview } from "../pages/merge/preview.js";
 import type { Outcome, Proposal } from "./confirm.js";
+import { independent } from "./batch.js";
 import { projectedLinks } from "./read.js";
 import type { Args, Target } from "./target.js";
 import { pins, positive, verifyRevision } from "./target.js";
@@ -84,9 +85,15 @@ async function selection(target: Target, args: Args, scope: ReadScope) {
   return { selected, pulls, links, exact };
 }
 
-export async function merge(target: Target, args: Args, scope: ReadScope): Promise<Proposal> {
-  const method = methodFor(args);
+export async function pullAction(target: Target, args: Args, scope: ReadScope): Promise<Proposal> {
+  const method = args.action === "close" ? "close" : methodFor(args);
+  if (method === "close" && args.method !== undefined) {
+    throw new Error("Closing cannot use a merge method.");
+  }
   const { selected, pulls, links, exact } = await selection(target, args, scope);
+  if (method === "close" || (selected.length > 1 && selected.every((pr) => !pr.stack))) {
+    return independent(target, selected, method, scope, links(selected));
+  }
   const { layers, queue, warnings } = await reviewMerge(target.api, selected, pulls, exact ? "visual" : "card", scope);
   const top = layers.at(-1);
   if (!top) {

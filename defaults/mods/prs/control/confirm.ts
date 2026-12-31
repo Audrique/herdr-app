@@ -22,6 +22,8 @@ export interface Outcome {
     | "appended"
     | "queued"
     | "merged"
+    | "closed"
+    | "partial"
     | "pending";
   detail?:
     | { recipient: string; kept: number }
@@ -46,6 +48,11 @@ export interface Proposal {
   preview:
     | { url: string; drafts: Array<Draft>; recipient?: Recipient; message?: string; keepsDrafts: boolean }
     | { stack: number | null; destination: string; adding: Array<number>; tip?: number }
+    | {
+        method: string;
+        independent: Array<{ number: number; destination: string; effect: string }>;
+        warnings: Array<string>;
+      }
     | {
         method: string;
         destination: string;
