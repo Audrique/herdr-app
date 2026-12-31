@@ -5,8 +5,7 @@ import { readPull, result, snapshotResult } from "../fixtures/github";
 import { actionPanel, queueResponse } from "../fixtures/merge";
 import { currentPage, place, required, tasks, view } from "../fixtures/panel";
 import { pr, repo, rest, store } from "../fixtures/pulls";
-import { middle } from "../fixtures/stacks";
-import { baseLayer, liveTip } from "../stacks/publication.test";
+import { baseLayer, liveTip, middle } from "../fixtures/stacks";
 import { expect, test } from "bun:test";
 
 test("REST conflict detection is independent of merge restrictions, checks, reviews and draft state", async () => {

@@ -9,3 +9,9 @@ export const middle = { ...pr, ...ready, state: "OPEN", baseRefOid: "a", headRef
 export const top = { ...child, state: "OPEN", baseRefOid: "b", isDraft: true };
 
 export const stackMembers = [middle, top, foundation];
+
+export const baseStack = { number: 42, size: 2, base: { ref: "master" } };
+
+export const baseLayer = { ...foundation, stack: { ...baseStack, position: 1 } };
+
+export const liveTip = { ...middle, stack: { ...baseStack, position: 2 } };

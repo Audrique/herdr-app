@@ -55,6 +55,11 @@ test("rendering the fallback never starts a browser and only web addresses cross
 test("profile selection and routing are independent and cancellation discards pending results", async () => {
   const h = harness();
   h.move("down");
+  expect(h.view.selected).toBe("address");
+  h.move("row-end");
+  expect(h.view.selected).toBe("settings");
+  h.move("row-start");
+  h.move("right");
   h.move("pick");
   expect(h.view.selected).toBe("profile");
   h.move("pick");
@@ -82,7 +87,7 @@ test("profile selection and routing are independent and cancellation discards pe
 
 test("hidden, checking and remote launchers cannot open or change preferences", async () => {
   const h = harness();
-  h.move("down");
+  h.move("right");
   h.move("pick");
   h.move("pick");
   h.space.id = "new";

@@ -22,7 +22,6 @@ test("preview is local, follows keyboard selection through regrouping and reject
     "repository",
     "pr:12",
     "action:Link a pull request",
-    "refresh",
   ]);
   page.at = page.selection.reconcile(before, 2);
   panel.session.review.associate([12]);
@@ -31,7 +30,7 @@ test("preview is local, follows keyboard selection through regrouping and reject
   panel.pick(page, rowId(before[1]), cx);
   expect(currentPage(panel)).toBe(page);
   panel.navigate("first", cx);
-  panel.navigate("down", cx);
+  panel.navigate("up", cx);
   panel.navigate("pick", cx);
   expect(currentPage(panel).kind).toBe("stack");
   const map = visiblePage(panel, "stack");
@@ -60,20 +59,18 @@ test("a stack preview from Overview starts on the current layer and Back preserv
     pr: middle,
     parent: currentPage(panel),
     at: 1,
-    tab: 0,
   });
   panel.page = detail;
   const rows = panel.rows(detail);
   expect(rows[2]).toMatchObject({ title: "Preview stack", tag: "2 of 3" });
-  detail.selection.reconcile(rows, 1);
-  panel.navigate("down", cx);
+  detail.at = detail.selection.reconcile(rows, 2);
   panel.navigate("pick", cx);
   expect(currentPage(panel).kind).toBe("stack");
   expect(panel.rows(currentPage(panel))[currentPage(panel).at]).toMatchObject({ current: true, position: 2 });
-  panel.navigate("first", cx);
+  panel.navigate("previous-region", cx);
   panel.navigate("pick", cx);
   expect(currentPage(panel)).toBe(detail);
-  expect(detail.tab).toBe(0);
+  expect(detail.at).toBe(2);
 });
 
 test("a partial GitHub stack keeps the real layer number and hides unlinked PRs, even at the base", async () => {
@@ -140,6 +137,9 @@ test("the header badge follows GitHub membership independently of session sugges
       expect(rows.some((r) => r.id === "merge-options")).toBeFalse();
     }
     page.at = page.selection.reconcile(rows, 0);
+    panel.navigate("next-region", cx);
+    panel.navigate("up", cx);
+    expect(page.control).toBe("summary");
     panel.navigate("pick", cx);
     const map = visiblePage(panel, "stack");
     const layers = panel.rows(map);

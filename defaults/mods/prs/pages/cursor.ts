@@ -1,6 +1,9 @@
 import { listIndex, listMotion } from "../shared/input/selection.js";
 import { cardStep } from "./measurements.js";
-import type { Page } from "./navigation.js";
+import { commentButtons, mergeParent, previousPage, reviewable } from "./navigation.js";
+import type { Page, PageControl, PageTarget } from "./navigation.js";
+import { resolveFocus, stepRegion } from "../shared/input/focus.js";
+import type { PullRow } from "../../../types/pulls.js";
 import type { ScrollHandle } from "gpui-base";
 
 type Measured = Pick<ScrollHandle, "list_position" | "scroll_to_item" | "viewport_size">;
@@ -21,25 +24,14 @@ export function rememberTop(page: Page, scroll: Measured, prepend = false) {
   }
 }
 
-export function restoreTab(page: Page) {
-  const previous = page.tabFrom && page.selection.indexOf(page.tabFrom);
-  if (typeof previous === "number" && previous >= 0) {
-    page.at = previous;
-  }
-  page.tabFrom = undefined;
-}
-
 // One Markdown document can be much taller than the viewport. Read to
 // its edge with the same motions before stepping to the adjacent row.
 export function scrollPost(page: Page, key: string, scroll: Measured) {
   const start = page.measuredFrom;
-  if (start === undefined || page.onBack || !["up", "down", "page-up", "page-down"].includes(key)) {
+  if (start === undefined || page.control || !["up", "down", "page-up", "page-down"].includes(key)) {
     return false;
   }
-  // Paging straight from the pinned tabs should not skip a description
-  // longer than the entire pane. It may follow a stack preview link.
-  const fromTabs = page.at < start && key === "page-down" && page.kind === "detail";
-  const at = fromTabs ? page.selection.indexOf("body") : page.at;
+  const at = page.at;
   if (at < start) {
     return false;
   }
@@ -54,10 +46,6 @@ export function scrollPost(page: Page, key: string, scroll: Measured) {
     : Math.min(row.height - height, row.offset + delta);
   if (Math.abs(offset - row.offset) < 1) {
     return false;
-  }
-  if (fromTabs) {
-    page.at = at;
-    page.tabFrom = undefined;
   }
   scroll.scroll_to_item(row.index, offset);
   return true;
@@ -74,52 +62,149 @@ function pageStep(page: Page, key: string, viewport: Viewport) {
   if (page.cardSizes) {
     return cardStep(page.cardSizes, page.at, height, direction);
   }
-  // Pinned tabs take no space in the measured file list.
-  const pinned = page.kind === "files" && direction > 0 ? Math.max(0, (page.measuredFrom ?? 0) - page.at) : 0;
-  return pinned + direction * Math.max(1, Math.floor(height / line));
+  return direction * Math.max(1, Math.floor(height / line));
 }
 
-// The header stays mounted while a child loads. Its selection must survive
-// the response, even if the first selectable row moves before Enter.
+export function canRefresh(page: Page) {
+  return (
+    !page.loading && !page.posting && !page.error && (page.kind === "list" || (page.kind === "detail" && !!page.pr))
+  );
+}
+
+export function stackAction(page: Page) {
+  const last = page.selection.idAt((page.selection.count ?? 0) - 1);
+  return page.kind === "stack" && (last === "create-stack" || last === "extend-stack") ? last : undefined;
+}
+
+function control(id: PageControl, region: string, start: number, row = 0): PageTarget {
+  return { id, region, row, start, role: "control", control: id };
+}
+
+// The body keeps its own cursor when inspecting pinned controls. A patch
+// has immutable rows for one file and revision, so only its current anchor
+// participates in region traversal, even for a very large diff.
+export function pageTargets(page: Page) {
+  const { selection } = page;
+  const targets: Array<PageTarget> = [];
+  if (mergeParent(page)) {
+    if (!page.posting) {
+      targets.push(control("close", "body", 0, -1));
+    }
+  } else {
+    if (previousPage(page)) {
+      targets.push(control("back", "toolbar", 0));
+    }
+    if (stackAction(page)) {
+      targets.push(control("stack-action", "toolbar", 1));
+    }
+    if (reviewable(page)) {
+      targets.push(control("review", "toolbar", 2));
+    }
+    if (canRefresh(page)) {
+      targets.push(control("refresh", "toolbar", 3));
+    }
+    targets.push(control("close", "toolbar", 4));
+  }
+  if (page.loading || page.posting) {
+    return targets;
+  }
+  if (selection.idAt(1) === "tabs") {
+    if (selection.summary) {
+      targets.push({ ...control("summary", "tabs", 0), end: 1 });
+    }
+    targets.push(control("conversation", "tabs", 0, 1), control("files", "tabs", 1, 1));
+  }
+  if (page.kind === "diff") {
+    targets.push({ id: "patch", region: "body", row: page.at, start: 0, role: "content" });
+  } else if (selection.count) {
+    for (const target of selection.targets) {
+      targets.push(commentButtons(page) ? { ...target, row: 0, start: target.row } : target);
+    }
+  }
+  return targets;
+}
+
+// Reconcile the body even while a pinned control is selected. If an
+// identity vanishes, require a new motion before another Enter can act.
+export function reconcileCursor(page: Page, rows: Array<PullRow>) {
+  if (page.loading || page.posting || page.kind === "diff" || (!rows.length && page.refreshing)) {
+    return;
+  }
+  const { selection, control } = page;
+  const summary = selection.idAt(0);
+  page.at = selection.reconcile(rows, page.at);
+  if (
+    control &&
+    ((control === "summary" && selection.idAt(0) !== summary) ||
+      !pageTargets(page).some((target) => target.control === control))
+  ) {
+    page.control = undefined;
+    page.at = -1;
+    return;
+  }
+  if (!control && !selection.targets.length) {
+    if (mergeParent(page)) {
+      page.control = "close";
+    } else if (selection.idAt(1) === "tabs") {
+      page.control = page.kind === "files" ? "files" : "conversation";
+    }
+  }
+}
+
+function select(page: Page, target: PageTarget, column?: number) {
+  const at = !target.control && page.kind !== "diff" ? page.selection.indexOf(target.id) : page.at;
+  const moved = page.at !== at || page.control !== target.control;
+  page.control = target.control;
+  page.at = at;
+  page.column = column;
+  return moved;
+}
+
 export function moveCursor(page: Page, key: string, viewport: Viewport) {
-  if (page.parent && (key === "first" || ((key === "up" || key === "page-up") && (page.loading || page.at <= 0)))) {
-    page.onBack = true;
-    return true;
-  }
-  if (page.loading) {
-    return false;
-  }
-  if (page.onBack) {
-    if (!["down", "right", "page-down", "last"].includes(key)) {
+  const traversal = key === "next-region" || key === "previous-region";
+  const paging = key === "page-up" || key === "page-down";
+  if (page.kind === "diff" && !page.control && !traversal) {
+    const at = listIndex(page.at + pageStep(page, key, viewport), key, page.rows.length);
+    if (at === page.at) {
       return false;
     }
-    page.onBack = false;
-    page.at = 0;
-    if (key === "down" || key === "right") {
-      return true;
-    }
+    page.at = at;
+    return true;
   }
-  if (key === "left" || key === "right") {
-    const tabs = page.selection.indexOf("tabs");
-    if (tabs >= 0) {
-      if (page.at !== tabs) {
-        page.tabFrom = page.selection.idAt(page.at);
-      }
-      page.at = tabs;
-      page.tab = key === "left" ? 0 : 1;
-      return true;
+  const targets = pageTargets(page);
+  const id = page.control ?? (page.kind === "diff" ? "patch" : page.selection.idAt(page.at));
+  const here = targets.find((target) => target.id === id);
+  if (traversal) {
+    const saved = (page.regions ??= new Map([["tabs", page.kind === "files" ? "files" : "conversation"]]));
+    if (here) {
+      saved.set(here.region, here.id);
     }
-    if (key === "left" && page.parent) {
-      page.onBack = true;
-      return true;
-    }
-    key = key === "right" ? "down" : "up";
+    // Tab reaches tabs first, then the toolbar. Shift+Tab goes straight
+    // from content to Back or Refresh. Restore the exact body selection.
+    const next = stepRegion(targets, here?.region ?? "body", key === "next-region" ? -1 : 1, saved);
+    return next && select(page, next);
   }
-  const count = page.kind === "diff" ? page.rows.length : page.selection.count;
-  if (!count || (!listMotion(key) && key !== "page-up" && key !== "page-down")) {
+  if (!here && (page.loading || (!listMotion(key) && !paging))) {
     return false;
   }
-  page.tabFrom = undefined;
-  page.at = listIndex(page.at + pageStep(page, key, viewport), key, count);
-  return true;
+  if (!here) {
+    const eligible = targets.filter((target) => target.region === "body");
+    const start = eligible[0];
+    const next = start && resolveFocus(eligible, start.id, key === "last" || key === "up" ? "last" : "first");
+    return next && select(page, next.target);
+  }
+  if (paging) {
+    if (here.region !== "body" || commentButtons(page)) {
+      return false;
+    }
+    const goal = here.row + pageStep(page, key, viewport);
+    const rows = targets.filter((target) => target.region === here.region);
+    const next =
+      key === "page-down"
+        ? (rows.find((target) => target.row >= goal) ?? rows.at(-1))
+        : (rows.findLast((target) => target.row <= goal) ?? rows[0]);
+    return next && select(page, next);
+  }
+  const next = resolveFocus(targets, here.id, key, page.column);
+  return next && select(page, next.target, next.column);
 }

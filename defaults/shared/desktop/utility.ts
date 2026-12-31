@@ -69,8 +69,13 @@ export class Utility {
     if (!this.enabled) {
       return;
     }
-    this.input(false);
-    run(`nix-whistle.field:${this.field}`);
+    // Release and select in one transition. A second, delayed field jump
+    // can otherwise cancel the first stroke of a motion after Escape.
+    if (this.ownsInput) {
+      this.input(false, "release");
+    } else if (!this.inside || shared("whistle")?.mode !== "whistle") {
+      run(`nix-whistle.field:${this.field}`);
+    }
   }
 
   // Return native focus without changing which terminal is on screen.

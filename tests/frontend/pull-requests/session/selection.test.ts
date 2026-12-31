@@ -58,7 +58,7 @@ test("navigation immediately after a fold uses the new rows before the next pain
   expect(paint().id).toBe("repository");
   keys("pick", "down");
   expect(paint()?.title).toBe("Link a pull request");
-  keys("up", "pick", "first", "down");
+  keys("up", "pick", "first");
   expect(paint()?.id).toBe(`pr:${pr.number}`);
 });
 
@@ -83,18 +83,13 @@ test("Back is reachable from every PR child, including a loading page and a virt
   Object.assign(panel, { lines: { offset: () => ({ y: 0 }), viewport_size: () => ({ height: 300 }) } });
   for (const child of children) {
     const page = place(panel, child);
-    page.selection.reconcile([{ id: "a" }, { id: "b" }], 0);
-
-    for (const key of ["up", "up", "down", "down"]) {
-      panel.navigate(key, cx);
-    }
-    expect(page.at).toBe(1);
-    panel.navigate("first", cx);
+    panel.navigate("previous-region", cx);
+    expect(page.control).toBe("back");
     panel.navigate("pick", cx);
     expect(currentPage(panel)).toBe(required(page.parent));
   }
   place(panel, { kind: "detail", parent: list, loading: true, at: 1 });
-  panel.navigate("up", cx);
+  panel.navigate("previous-region", cx);
   currentPage(panel).loading = false;
   panel.navigate("pick", cx);
   expect(currentPage(panel)).toBe(list);
@@ -141,7 +136,7 @@ test("paging across a stack and the repository heading lands on the first standa
   panel.session.review.associate([10, 11, 12]);
   panel.session.pulls = [...stackMembers, ...Array.from({ length: 10 }, (_, i) => pull(20 + i, `topic-${i}`, "main"))];
   const page = place(panel, { kind: "list" });
-  const rows = panel.rows(page).slice(0, -1);
+  const rows = panel.rows(page);
   const sizes = required(cardSizes(rows));
   expect(rows[0]).toMatchObject({ id: "session", tag: "3" });
   expect(rows[5]).toMatchObject({ id: "repository", tag: "10" });
@@ -151,7 +146,7 @@ test("paging across a stack and the repository heading lands on the first standa
   expect(next + cardStep(sizes, next, 220, -1)).toBe(0);
 });
 
-test("page movement counts the actual card heights, including from the pinned refresh button", () => {
+test("page movement counts the actual card heights, including beyond the last visible card", () => {
   const sizes = [38, 68, 122, 122, 158, 158, 38];
   expect(cardStep(sizes, 0, 228, 1)).toBe(3);
   expect(cardStep(sizes, 3, 228, -1)).toBe(-3);
@@ -187,13 +182,18 @@ test("long Files changed lists page by measured file height and preserve file id
   panel.navigate("page-up", cx);
   expect(page.at).toBe(2);
   panel.navigate("left", cx);
-  expect(rows[page.at].tabs).toBeTruthy();
+  expect(rows[page.at].file).toBe(files[0]);
+  panel.navigate("next-region", cx);
+  expect(page.control).toBe("files");
   expect(viewContext(page, rows).row).toBe("tabs");
+  panel.navigate("previous-region", cx);
   panel.navigate("page-down", cx);
   expect(rows[page.at].file).toBe(files[5]);
   expect(viewContext(page, rows)).toEqual({ page: "files", lines: 0, row: "file" });
-  expect(viewContext({ ...page, onBack: true }, rows).row).toBe("back");
+  expect(viewContext({ ...page, control: "back" }, rows).row).toBe("back");
   panel.navigate("last", cx);
+  expect(viewContext(page, rows).row).toBe("file");
+  panel.navigate("down", cx);
   expect(viewContext(page, rows).row).not.toBe("file");
   panel.navigate("up", cx);
   expect(rows[page.at].file).toBe(files.at(-1));
@@ -213,15 +213,16 @@ test("tab motions never launch helpers and Back keeps priority over a pending ac
   const cx = { notify() {} };
   const calls: Array<number> = [];
   panel.changes.showBatch = (_pr: object, n: number) => calls.push(n);
-  page.selection.reconcile(panel.rows(page), 1);
+  page.at = page.selection.reconcile(panel.rows(page), 1);
   for (const key of ["last", "page-up", "page-down", "left", "right", "first"]) {
     panel.navigate(key, cx);
   }
   expect(calls).toEqual([]);
+  panel.navigate("previous-region", cx);
   panel.navigate("pick", cx);
   expect(currentPage(panel)).toBe(list);
   panel.page = page;
-  for (const key of ["down", "right", "pick"]) {
+  for (const key of ["previous-region", "right", "pick"]) {
     panel.navigate(key, cx);
   }
   expect(calls).toEqual([1]);
@@ -240,7 +241,6 @@ test("virtual diff page motions use the viewport, clamp, and leave the header re
     at: 5,
     parent: files,
     rows: Array.from({ length: 10 }, () => ({ text: "line" })),
-    onBack: false,
   });
   Object.assign(panel, { lines: { viewport_size: () => ({ height: 72 }), offset: () => ({ y: 0 }) } });
 
@@ -254,19 +254,22 @@ test("virtual diff page motions use the viewport, clamp, and leave the header re
   ] as const) {
     panel.navigate(key, cx);
     expect(page.at).toBe(index);
-    expect(page.onBack).toBe(false);
+    expect(page.control).toBeUndefined();
   }
   panel.navigate("page-up", cx);
-  expect(page.onBack).toBe(true);
+  expect(page.control).toBeUndefined();
   panel.navigate("last", cx);
   expect(page.at).toBe(9);
-  expect(page.onBack).toBe(false);
+  expect(page.control).toBeUndefined();
   panel.navigate("first", cx);
+  expect(page.at).toBe(0);
+  panel.navigate("previous-region", cx);
+  expect(page.control).toBe("back");
   panel.navigate("pick", cx);
   expect(currentPage(panel)).toBe(page.parent);
 });
 
-test("Overview keeps G then Enter on refresh even with local drafts", () => {
+test("Overview keeps G on content and refreshes independently with local drafts", () => {
   const { panel } = view();
   const cx = { notify() {} };
   const page = preparePage({ kind: "detail", pr, parent: currentPage(panel), at: 1 });
@@ -276,9 +279,11 @@ test("Overview keeps G then Enter on refresh even with local drafts", () => {
   panel.session.review.save(pr.number, draft);
   const seen: Array<number> = [];
   panel.open = (number: number) => seen.push(number);
-  page.selection.reconcile(panel.rows(page), page.at);
+  page.at = page.selection.reconcile(panel.rows(page), page.at);
   panel.navigate("last", cx);
-  panel.navigate("pick", cx);
+  expect(currentPage(panel).control).toBeUndefined();
+  expect(seen).toEqual([]);
+  panel.navigate("refresh", cx);
   expect(seen).toEqual([pr.number]);
   expect(panel.session.review.rows([])[0].reason).toBe("Reported");
 });

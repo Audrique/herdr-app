@@ -67,6 +67,7 @@ export interface Step {
   handled?: boolean;
 }
 export interface Input {
+  repeat?: boolean;
   command?: string;
   key?: string;
   tick?: boolean;

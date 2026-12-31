@@ -21,20 +21,20 @@ export function renderComment(
 ) {
   const anchor = location(page.draft.anchor);
   const above = (diff.at - (diff.top ?? 0)) * patchHeight() > panel.lines.viewport_size().height / 2;
-  const actions = h_flex().flex_none().flex_wrap().gap(6).items_center();
+  const actions = h_flex().flex_none().gap(4).items_center();
   for (const [index, item] of rows.entries()) {
     if (!item.action || !item.title) {
       continue;
     }
     const title = item.title;
-    const label = panel.narrow ? title.replace(" to GitHub", "").replace(" draft", "") : title;
+    const label = title.replace(" to GitHub", "").replace(" draft", "");
     const button = actionButton(panel, `pr-comment-${index}`, label, (cx) => panel.pick(page, rowId(item), cx), t)
       .tooltip(item.subtitle ?? title)
       .text_size(12)
       .font_medium()
       .bg(index === 0 ? t.ansi2 : t.selected)
       .text_color(index === 0 ? t.canvas : title === "Discard draft" ? t.ansi1 : t.foreground);
-    actions.child(panel.nav.mark(button, !panel.typing && !page.onBack && page.at === index));
+    actions.child(panel.nav.mark(button, !panel.typing && !page.control && page.at === index));
   }
   const popup = v_flex()
     .id("pr-comment-popup")

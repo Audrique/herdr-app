@@ -84,28 +84,35 @@ PY
   await shared_state '.whistle.fullscreen.id == "prs"'
   key Escape
   await shared_state '.whistle.fullscreen == null and .whistle.field == "prs"'
-  # The field can become active before the first GitHub page arrives.
-  await outlined repository-heading 95 160 200
+  # Require both edges at the restored panel position. An old fullscreen
+  # frame can show the same selected row with only one edge in this band.
+  await outlined repository-heading 95 160 200 905 1280 24
+  # Three entrances to this panel, including the toolbar and Shift+U p,
+  # share the same fresh list after rediscovering the local checkout.
+  [[ $(wc -l <"$HOME/lists") -eq 1 ]]
   key Return j
   await outlined folded-link 135 205 200
   key k Return
-  key g g j
+  key g g
   await outlined prs-ready 130 360 200 905 1280 37
+  # The outline must stay on the same PR for every horizontal motion.
+  for stroke in l h 0 dollar; do
+    key "$stroke"
+    await outlined "same-pr-$stroke" 130 360 200 905 1280 37
+    [[ $(<"$evidence/same-pr-$stroke.y") == "$(<"$evidence/prs-ready.y")" ]]
+  done
   [[ ! -e $HOME/views && ! -e $HOME/links ]]
   stored() { grep -qsF "$1" "$HERDR_APP_HOME"/data/prs/store-*.json; }
   sleep .5
   shot repository
-  # Three entrances to this panel, including the toolbar and Shift+U p,
-  # share the same fresh list after rediscovering the local checkout.
-  [[ $(wc -l <"$HOME/lists") -eq 1 ]]
   if stored Branch; then return 1; fi
-  # The link form owns TYPE. Back via arrows and a click must not fetch details.
-  key shift+g k Return
+  # The link form owns TYPE. Back via the toolbar must not fetch details.
+  key shift+g j Return
   typing
   text hjklx
   key Escape
   field prs
-  key Up
+  key shift+Tab
   await outlined link-back 46 80 20
   click 933 62
   await outlined repository-return 188 355 200
@@ -113,7 +120,7 @@ PY
   core label "$terminal" herdr.pr.42=https://github.com/example/project/pull/42 >/dev/null
   await stored Reported
   await test -f "$HOME/views"
-  key shift+g k Return
+  key shift+g j Return
   typing
   text 57
   shot link
@@ -125,7 +132,7 @@ PY
   click 1230 62 # Header refresh icon
   await files_verified 2
   sleep .5
-  key g g
+  key g g k
   await outlined expanded 95 160 200
   # The outline stays on the heading. Wait for the cards underneath it
   # to disappear and return before moving to the first PR.
@@ -154,18 +161,20 @@ PY
   await selection_painted pr-selection
   key Escape
   await shared_state '.["nix-whistle.pr-view"].pulls == null and .whistle.field == "prs"'
-  key g g j
+  key g g
   await outlined prs 130 360 200 905 1280 37
   key Return
   await files_verified 3
   sleep .5
+  await outlined first-post 223 318 200
+  key Tab dollar
   await outlined detail 176 259 110 905 1280 29
-  key Left
+  key 0
   await outlined overview 176 259 110 905 1280 29
   # Read through a single fenced block taller than the viewport, then
   # select the second comment after the submitted review. Wait for paint
   # before paging a measured Markdown row or sampling its position.
-  key j
+  key shift+Tab
   await outlined opening-post 223 318 200
   key ctrl+d
   await outlined end-of-post 675 765 200
@@ -192,8 +201,12 @@ PY
       -compose Difference -composite -colorspace Gray -threshold 10% -format '%[fx:round(mean*w*h)]' info:)
     (( changed == 0 ))
   }
-  key Right Return
-  await files_verified 4
+  # Count from the first file visit. Automatic list polling may have
+  # verified #42 earlier on slower desktops.
+  local verified
+  verified=$(( $(wc -l <"$HOME/views") + 1 ))
+  key Tab Right Return
+  await files_verified "$verified"
   await outlined changes 199 309 200 905 1280 44
   key Escape
   await same_comment reading-return
@@ -210,7 +223,7 @@ PY
   cmp <(printf 'page\n') "$HOME/older"
   click 1160 "$(<"$evidence/detail.y")" # Files changed
   await outlined pointer-changes 199 309 200 905 1280 44
-  key Left
+  key Tab Left
   await outlined files-tabs 145 228 110 905 1280 25
   click 988 "$(<"$evidence/files-tabs.y")" # Conversation
   await same_comment pointer-overview
@@ -231,7 +244,7 @@ PY
   # Revisiting Changes must reuse the verified page, including its SHA
   # check. Count the fake CLI calls made by the native view.
   [[ $(grep -cF 'pulls/42/files?' "$HOME/requests") -eq 1 ]]
-  [[ $(wc -l <"$HOME/views") -eq 4 ]]
+  [[ $(wc -l <"$HOME/views") -eq $verified ]]
   # The same selected file survives stacking the panel and restoring it.
   resize 520 640
   await outlined stacked-changes 330 610 200 269 520 48
@@ -336,7 +349,7 @@ TOML
   await file_changed clicked-file
   [[ $(grep -cF 'pulls/42/files?' "$HOME/requests") -eq 1 ]]
   [[ ! -s $HOME/left.input && ! -s $HOME/right.input ]]
-  key k k
+  key shift+Tab
   await outlined patch-back 46 80 20
   key Return
   sleep .2
@@ -346,7 +359,7 @@ TOML
   await outlined patch-return 705 749 200
   # Include context and a removed line. The selected range must be
   # saved on the old side without posting or typing into the terminal.
-  key g g j j # Return to the first line after revisiting the header.
+  key g g j # First code line under the hunk header.
   key shift+v j
   await shared_state '."nix-whistle.pr-view" == {"page":"diff","lines":2,"hunks":false}'
   visual_painted() {
@@ -376,7 +389,7 @@ TOML
   field prs
   key r
   await outlined review-local 81 155 200
-  key j j j Return
+  key j j Return
   await outlined agent-confirm 81 155 200
   [[ ! -s $HOME/left.input && ! -s $HOME/right.input && ! -f $HOME/reviews ]]
   key j Return
@@ -385,7 +398,7 @@ TOML
   stored "test whitespace only input"
   [[ ! -s $HOME/left.input && ! -f $HOME/reviews ]]
   await outlined sent-review 125 205 200
-  key j j j j Return
+  key j j j Return
   await outlined review-confirm 81 155 200
   [[ ! -f $HOME/reviews ]]
   key j Return
@@ -402,8 +415,8 @@ TOML
   [[ ! -f $HOME/posts ]]
   key Down j j j Return
   sleep .5
-  await outlined thread 83 162 200
-  key g g
+  await outlined thread 155 262 200 905 1280 65
+  key shift+Tab
   await outlined thread-back 46 80 20
   key Return
   await outlined patch-thread 705 749 200
@@ -416,18 +429,55 @@ TOML
     shot "$1"
     changed=$(magick "$evidence/patch-thread.png" "$evidence/$1.png" -crop 310x230+930+130 +repage \
       -compose Difference -composite -colorspace Gray -threshold 10% -format '%[fx:round(mean*w*h)]' info:)
-    if [[ $1 == panned ]]; then (( changed > 500 )); else (( changed == 0 )); fi
+    if [[ $1 == panned* ]]; then (( changed > 500 )); else (( changed == 0 )); fi
   }
   await patch_position restored
   key l
   await patch_position panned
   key h
   await patch_position unpanned
-  # Page up lands on the hunk. One more k reaches Back. From the
+  key dollar
+  await patch_position panned-end
+  key 0
+  await patch_position unpanned-start
+  # Route all eight motions through remapped, native strokes while the
+  # same patch is mounted. A key that leaks into the terminal fails below.
+  cat >"$aliases" <<'TOML'
+[movement]
+left = ["b"]
+down = ["d"]
+up = ["w"]
+right = ["z"]
+[normal]
+first = ["q"]
+last = ["L"]
+row-start = ["1"]
+row-end = ["9"]
+TOML
+  await shared_state '.whistle.navigation | .move == "d/w" and .pan == "b/z"'
+  key z
+  await patch_position panned-alias
+  key b
+  await patch_position unpanned-alias
+  key 9
+  await patch_position panned-end-alias
+  key 1
+  await patch_position unpanned-start-alias
+  key q q
+  await shared_state '."nix-whistle.pr-view".row == "heading"'
+  key d
+  await shared_state '."nix-whistle.pr-view".row == null'
+  key w
+  await shared_state '."nix-whistle.pr-view".row == "heading"'
+  key shift+l
+  await shared_state '."nix-whistle.pr-view".row == null'
+  unlink "$aliases"
+  await shared_state '.whistle.navigation | .move == "j/k" and .pan == "h/l"'
+  # Page up clamps on the hunk. Shift+Tab reaches Back. From the
   # first row, page down clamps to the last line even past the edge.
-  key ctrl+u k
+  key ctrl+u k shift+Tab
   await outlined page-back 46 80 20
-  key Down ctrl+d j j k k k k i
+  key Tab ctrl+d j j k k k k i
   typing
   text reviewnote
   await stored reviewnote
@@ -448,19 +498,19 @@ TOML
   key Escape
   field prs
   await outlined edit-done 685 767 20 905 1280 16
-  key g g
+  key shift+Tab
   await outlined edit-back 46 80 20
   key Return
   await outlined patch-draft 705 749 200
   key Escape
   await outlined file-return 199 309 200 905 1280 44
-  key g g
+  key shift+Tab
   await outlined changes-back 46 80 20
   key Return
   # Open the agent picker, then leave without starting a program.
-  key shift+g k k Return
+  key shift+g ctrl+d ctrl+d k Return
   await outlined agents 81 155 200
-  key g g
+  key shift+Tab
   await outlined agents-back 46 80 20
   key Return
   key k Return
@@ -469,7 +519,7 @@ TOML
   field prs
   key j Return
   await outlined confirm 81 155 200
-  key g g
+  key shift+Tab
   await outlined confirm-back 46 80 20
   [[ ! -f $HOME/posts ]]
   key Return
@@ -487,7 +537,7 @@ TOML
   field panel
   key Return
   field prs
-  key g g
+  key shift+Tab
   await outlined reentered-back 46 80 20
   key Return
   await outlined reentered-list 130 360 200 905 1280 37
@@ -510,11 +560,11 @@ TOML
   }
   refresh_stack() {
     views=$(wc -l <"$HOME/views")
-    key shift+g Return
+    key shift+r
     await files_verified "$((views+1))"
     await stack_ready
-    key g g j
-    await outlined "$1" 125 232 200 905 1280 24
+    key g g k
+    await outlined "$1" 139 182 200 905 1280 24
   }
   await stack_ready
   refresh_stack stack-list
@@ -524,13 +574,13 @@ TOML
   key ctrl+d
   await outlined stack-footer 280 480 200 905 1280 40
   key ctrl+u
-  await outlined stack-heading 83 154 200 905 1280 23
-  key Down j
+  await outlined stack-top 108 213 200 905 1280 44
+  key j h l
   await outlined stack-middle 150 287 200 905 1280 44
   [[ $(wc -l <"$HOME/requests") == "$requests" ]]
   key Return
-  await outlined layer-overview 163 277 105 905 1280 28
-  key j
+  await outlined layer-overview 220 475 200 905 1280 40
+  key k
   await outlined stack-offer 220 310 200 905 1280 23
   key Return
   await outlined stack-current 150 287 200 905 1280 44
@@ -538,16 +588,16 @@ TOML
   await outlined narrow-stack 328 612 175 269 520 45
   resize 1280 800
   await outlined stack-restored 150 287 200 905 1280 44
-  key g g
+  key shift+Tab
   await outlined stack-back 46 80 20
   key Return
   await outlined stack-offer-return 220 310 200 905 1280 23
   key Escape
   await outlined stack-middle-return 150 287 200 905 1280 44
-  key k k k
+  key shift+Tab
   await outlined stack-first-back 46 80 20
   key Return
-  await outlined stack-list-return 125 232 200 905 1280 24
+  await outlined stack-list-return 139 182 200 905 1280 24
 
   # Starting from the session list, create a native stack from the
   # three-layer preview. Inspecting and cancelling must remain local.
@@ -560,7 +610,7 @@ TOML
   key Return
   await shared_state '."nix-whistle.pr-view".page == "stack"'
   [[ $(wc -l <"$HOME/requests") == "$requests" && ! -e $HOME/created ]]
-  key shift+g Return
+  key shift+g j Return
   await outlined create-recheck 81 155 200
   key shift+g Return
   await test -f "$HOME/created"
@@ -569,8 +619,8 @@ TOML
   await shared_state '."nix-whistle.pr-view".page == "list"'
   await stack_ready
   cmp <(printf 'create\n') "$HOME/created"
-  key g g j
-  await outlined creation-list 125 232 200 905 1280 24
+  key g g k
+  await outlined creation-list 139 182 200 905 1280 24
   merge_popup() {
     shot "$1"
     magick "$evidence/$1.png" -crop 350x320+910+250 -depth 8 -format '%c' histogram:info: |
@@ -601,7 +651,7 @@ TOML
   opened_preview() { shared_state '."nix-whistle.pr-view".page == "stack"'; }
   await opened_preview
   [[ $(wc -l <"$HOME/requests") == "$requests" && ! -f $HOME/appended ]]
-  key shift+g Return
+  key shift+Tab l Return
   await outlined addition-recheck 81 155 200
   key shift+g Return
   await test -f "$HOME/appended"
@@ -618,35 +668,35 @@ TOML
   await shared_state '.["nix-whistle.pr-view"].page == "merge" and .["nix-whistle.pr-view"].popup'
   await merge_popup stack-methods
   key Return
-  await shared_state '.["nix-whistle.pr-view"].page == "confirm-action" and .["nix-whistle.pr-view"].row == "back"'
+  await shared_state '.["nix-whistle.pr-view"].page == "confirm-action" and .["nix-whistle.pr-view"].row == "toolbar"'
   key Return
   await shared_state '.["nix-whistle.pr-view"].page == "list"'
   [[ ! -e $HOME/merged ]]
-  await outlined confirmed-return 125 232 200 905 1280 24
+  await outlined confirmed-return 139 182 200 905 1280 24
 
   # PR cards remain directly accessible. The badge inside Conversation
   # still navigates to the current layer, even without a description.
   key j j
   await outlined native-middle 190 342 200 905 1280 37
   click 1050 "$(<"$evidence/native-middle.y")"
-  await outlined confirmed-layer 163 277 105 905 1280 28
-  key k
+  await outlined confirmed-layer 220 475 200 905 1280 40
+  key Tab k
   await outlined layer-summary 82 206 200 905 1280 78
   click 1012 139
   await opened_preview
   await outlined current-member 123 241 200 905 1280 43
   key Escape
   await shared_state '."nix-whistle.pr-view".page == "detail"'
-  key shift+g k Return
+  key shift+Tab shift+g ctrl+d ctrl+d Return
   await stored Hidden
-  key g g j
-  await outlined partial-list 125 232 200 905 1280 24
+  key g g k
+  await outlined partial-list 139 182 200 905 1280 24
   requests=$(wc -l <"$HOME/requests")
   key m
   await shared_state '.["nix-whistle.pr-view"].popup and .["nix-whistle.pr-view"].action == "return"'
   [[ $(wc -l <"$HOME/requests") == "$requests" ]]
   key x
-  await outlined partial-return 125 232 200 905 1280 24
+  await outlined partial-return 139 182 200 905 1280 24
 
   # Sample the rail below the first card's badge. Removing the middle
   # layer must break the connector between the two remaining cards.
@@ -663,7 +713,7 @@ TOML
   # Review the bottom PR. Confirming once must issue one SHA-pinned
   # squash to the fake GitHub CLI.
   key Return
-  await outlined merge-overview 163 277 105 905 1280 28
+  await outlined merge-overview 223 318 200
   await shared_state '."nix-whistle.pr-view".action == "merge"'
   key question
   opened help
@@ -677,8 +727,11 @@ TOML
   await shared_state '."nix-whistle.pr-view".page == "detail"'
   # Merge is in the box below the discussion. Its pointer target and
   # the selected GitHub method must stay reachable under the terminal.
+  # Pass the Checks heading and its three entries, then the stack
+  # heading and both loaded layers. The trunk label is inert.
+  key shift+g j j j j j j j j
+  await outlined wide-merge 400 768 200 905 1280 45
   resize 520 640
-  key shift+g k k k
   await outlined narrow-merge 421 613 150 269 520 45
   click 380 "$(<"$evidence/narrow-merge.y")"
   await shared_state '."nix-whistle.pr-view".page == "merge"'
@@ -689,7 +742,7 @@ TOML
   await outlined merge-confirm 80 155 200
   # The title and body are local until the explicit final confirmation.
   # Enter in the title edits the body. Escape returns to the same field.
-  key j j j
+  key j
   await shared_state '."nix-whistle.pr-view".row == "commit"'
   key i
   typing
@@ -701,7 +754,9 @@ TOML
   field prs
   await shared_state '."nix-whistle.pr-view".row == "commit"'
   [[ ! -f $HOME/merged ]]
-  key g g Return
+  key g g
+  await outlined merge-cancel 80 155 200
+  key Return
   await shared_state '."nix-whistle.pr-view".page == "merge"'
   [[ ! -f $HOME/merged ]]
   key Return
@@ -718,20 +773,21 @@ TOML
 
   # Browse and filter a 103-file PR. Preview the next batch without
   # committing the selection, then reopen it from cache and choose a file.
-  key shift+g k k Return
-  await outlined large-overview 163 277 105 905 1280 28
+  key shift+g Return
+  await outlined large-overview 205 475 200 905 1280 40
   # Page through wrapped activity below the pinned title and tabs. A
   # jump to the last row skips checks and reviews we haven't measured.
   key ctrl+d
   await outlined large-activity 192 493 200 905 1280 55
-  key shift+g k
+  key shift+g ctrl+d
   await outlined large-footer 705 770 200 905 1280 27
   key ctrl+u
   await outlined large-review 192 493 200 905 1280 55
-  key g g
+  key shift+Tab
   await outlined large-back 46 80 20
-  key j
-  await outlined large-summary 81 287 200 905 1280 78
+  key shift+Tab
+  await outlined large-tabs 142 252 110 905 1280 25
+  key shift+Tab
   # The draft has no merge action and ignores m.
   key m
   await shared_state '."nix-whistle.pr-view" == {"page":"detail","lines":0}'
@@ -741,7 +797,7 @@ TOML
   # Click file 100, move to file 101 in the next batch, and return.
   key ctrl+d
   await outlined file-page 650 765 200 905 1280 40
-  key shift+g
+  key shift+g j
   await outlined more-files 679 765 200 905 1280 25
   key k
   await outlined last-file 609 746 200 905 1280 40
@@ -763,9 +819,9 @@ TOML
   await batch_title batch-return
   key Escape
   await outlined last-file-return 630 765 200 905 1280 40
-  key h
+  key Tab h
   await outlined pinned-tabs 142 252 110 905 1280 25
-  key j
+  key shift+Tab g g
   await outlined first-file-return 187 312 200 905 1280 42
   key f
   await shared_state '."nix-whistle.pr-view".page == "browse"'
@@ -923,18 +979,18 @@ PY
   await shared_state '.["nix-whistle.pr-view"].pulls == 100'
   await selection_painted rollout-selection
   key Escape
-  key g g j
+  key g g k
   # The virtual list may keep its heading in view or scroll it offscreen.
   # Both edges of the preview action fit above the first full card in either case.
-  await outlined rollout-list 125 232 200 905 1280 24
+  await outlined rollout-list 110 190 200 905 1280 24
   key Return
   await shared_state '."nix-whistle.pr-view".action == "extend"'
-  await outlined rollout-preview 104 248 200 905 1280 65
+  await outlined rollout-preview 82 226 200 905 1280 65
   # The panel may still publish its cursor if a render runs out of time.
   # Check the selection in the actual frame at both ends of a full page.
   key ctrl+d
   await outlined rollout-page 525 765 200 905 1280 65
-  key shift+g
+  key shift+g j
   await outlined rollout-add 675 765 200 905 1280 40
   key Return
   await outlined rollout-confirm 81 155 200
@@ -942,19 +998,16 @@ PY
   await outlined rollout-return 675 765 200 905 1280 40
   key ctrl+u
   await outlined rollout-up 82 345 200 905 1280 65
-  # A card near the bottom can have the same outline as the first one.
-  # Wait for the back button and heading to paint between them.
-  key g g
+  # Check Back and the first actual layer independently.
+  key shift+Tab
   await outlined rollout-back-key 46 80 20
-  key j
-  await outlined rollout-heading 81 171 200 905 1280 24
-  key j
-  await outlined rollout-first 104 248 200 905 1280 65
+  key Tab g g
+  await outlined rollout-first 82 226 200 905 1280 65
   key Escape
-  await outlined rollout-back 125 232 200 905 1280 24
-  click 1050 168
+  await outlined rollout-back 110 190 200 905 1280 24
+  click 1050 "$(<"$evidence/rollout-back.y")"
   await opened_preview
-  await outlined rollout-click 104 248 200 905 1280 65
+  await outlined rollout-click 82 226 200 905 1280 65
   [[ $(wc -l <"$HOME/requests") -eq $((requests+1)) ]]
   [[ ! -s $HOME/rollout.input ]]
   # Two independent changes to the same base. The fake server advances it

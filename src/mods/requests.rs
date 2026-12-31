@@ -38,6 +38,7 @@ pub enum Request {
     /// Only the managed anchor can change this window's presentation.
     WhistleFullscreen {
         anchor: u64,
+        generation: u64,
         target: Option<Value>,
     },
     /// Copies whose reads changed re-render.

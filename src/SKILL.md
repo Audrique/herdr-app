@@ -320,13 +320,14 @@ those files or the generated guide. The app rewrites them on start.
 - `U p` loads all open PRs and drafts from the local github.com origin
   using `gh api`. Herdr verifies both commit IDs before showing file changes
   or posting a review. Enter on This session or Other open PRs folds each
-  group independently. The header refresh icon or `G` then Enter refreshes
+  group independently. The header refresh icon or `R` refreshes
   the list or Conversation, bypassing cached answers. **Recent** indicates
   reuse within 30 seconds after checkout and session validation. The open
   list loads GitHub stack positions together where available. Verified file
   pages are keyed to both revisions. Publishing always rechecks GitHub.
-  In a nested PR view, `gg` selects Back and Enter
-  follows it. Backspace returns directly. After creating a PR, report its URL from your own
+  Use `gg` and `G` to reach the first and last PR, layer, post, file or line.
+  Use `j/k` for nearby actions and headings. Shift+Tab from content reaches
+  the toolbar. Esc or Backspace returns directly. After creating a PR, report its URL from your own
   terminal, for example `hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
   Substitute the actual number and URL. The visible list updates on reports,
   when work finishes and every 30 seconds. It remembers a unique open PR
@@ -363,7 +364,7 @@ those files or the generated guide. The app rewrites them on start.
   Check the full list and target branch before confirming. Rebase stack
   on GitHub opens the PR in a browser; GitHub offers the rebase when
   needed. Refresh before reviewing the updated stack.
-  Use h/l then Enter for Conversation or Files changed. In the diff, [ and ] move
+  Press Tab, then h/l or 0/$ and Enter for Conversation or Files changed. In the diff, [ and ] move
   between files, { and } jump between hunks. Use Ctrl+D and Ctrl+U for
   pages of code. Returning to a file restores the selected line.
   Press f in Conversation for Files changed. Long lists keep the PR title and tabs
@@ -372,7 +373,7 @@ those files or the generated guide. The app rewrites them on start.
   Press f in Files changed or a diff for the file browser. Wider panels show
   changed files beside the code. Resizing keeps your place. In the browser use
   i to filter paths, j/k to select, h/l for another batch and Enter to open
-  or Esc to cancel. In the diff use h/l to pan and i to draft a comment. Back
+  or Esc to cancel. In a diff, h/l pans, 0/$ jumps to either edge and i drafts a comment. Back
   returns to the current file in Files changed. In narrow panels, hover over the
   filename for its full path. Use the arrows in the file strip to step files.
   v or Shift+V starts Visual Line. Extend with j/k and press c to open

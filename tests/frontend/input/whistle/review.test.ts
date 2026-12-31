@@ -118,8 +118,9 @@ test("the guide offers only actions available for the current PR page", () => {
   assert.ok(offers("detail", "merge", "m"));
   assert.ok(!offers("detail", undefined, "m"));
   assert.ok(!offers("detail", "merge", "m", '{"map":{"m":null}}'));
-  assert.ok(offers("stack", "extend", "G Enter"));
-  assert.ok(!offers("stack", "extend", "G Enter", '{"map":{"G":null}}'));
+  assert.ok(offers("detail", "merge", "R"));
+  assert.ok(!offers("detail", "merge", "R", '{"map":{"R":null}}'));
+  assert.ok(!offers("stack", "extend", "G Enter"));
   assert.ok(!offers("stack", undefined, "G Enter"));
   assert.ok(section("stack", "extend").rows.some((row) => row.label.includes("additions")));
   assert.ok(section("stack", "create").rows.some((row) => row.label.includes("creating")));
@@ -142,8 +143,8 @@ test("published aliases and help respect native reservations without copying pri
       ),
     );
   assert.equal(nav().next, "]");
-  assert.equal(nav().activateLast, "G Enter");
-  assert.equal(nav('{"map":{"G":null}}').activateLast, "");
+  assert.equal(nav().refresh, "R");
+  assert.equal(nav('{"map":{"R":null}}').refresh, "");
   assert.equal(nav('{"map":{"v":null}}').visual, "V");
   const keys = nav(configFiles.user);
   assert.equal(keys.next, "");
@@ -180,4 +181,53 @@ test("explicitly mapped, disabled and editing keys take precedence over review",
     assert.deepEqual(runs("prs", [key], bindings(["Help", "app.help"])), [{ run: "app.help", args: {} }]);
     assert.deepEqual(runs("prs", [key], { layout }, { utilityInput: "prs" }), []);
   }
+});
+
+test("the active guide resolves row edges, region keys and refresh after remaps and unbinds", () => {
+  const custom = {
+    ...full,
+    layout,
+    prView: { page: "files", lines: 0, row: "tabs" as const },
+  };
+  const rows = shortcutGuide("prs", custom)[0].rows;
+  assert.ok(rows.some(({ shortcut }) => shortcut === "1 / 9"));
+  assert.ok(rows.some(({ shortcut }) => shortcut.includes("Tab")));
+  assert.ok(!rows.some(({ label }) => label.includes("draft")));
+  const hidden = { ...custom, configFiles: { ...full.configFiles, user: '{"map":{"1":null,"9":null}}' } };
+  assert.ok(!shortcutGuide("prs", hidden)[0].rows.some(({ label }) => label.includes("end of this row")));
+  assert.deepEqual(actions(["1", "9", "tab", "shift-tab"], custom), [
+    "row-start",
+    "row-end",
+    "next-region",
+    "previous-region",
+  ]);
+  assert.deepEqual(actions(["1", "9"], hidden), []);
+});
+
+test("a held activation does not act again in a confirmation or a newly selected field", () => {
+  for (const [pick, close] of [
+    ["enter", "x"],
+    ["w", "d"],
+  ]) {
+    const bindings = JSON.stringify({ movement: { pick: [pick] }, actions: { close: [close] } });
+    const current = { ...world, layout, configFiles: { defaults, user: null, bindings } };
+    const field = { ...start(), mode: "whistle" as const, field: "prs" };
+    for (const key of [pick, close]) {
+      const out = step(field, { key, repeat: true }, current);
+      assert.equal(out.handled, true);
+      assert.ok(!out.effects.some((e) => "run" in e || "overlay" in e));
+    }
+    assert.deepEqual(actions([pick], current), ["pick"]);
+  }
+});
+
+test("the guide distinguishes a horizontal draft row and a focused popup close button", () => {
+  const draft = shortcutGuide("prs", { layout, prView: { page: "edit", row: "buttons", lines: 0 } })[0];
+  assert.ok(draft.rows.some(({ shortcut, label }) => shortcut.includes("h") && label === "Choose a comment action"));
+  assert.ok(!draft.rows.some(({ label }) => label === "Move through comments and actions"));
+  const confirm = shortcutGuide("prs", {
+    layout,
+    prView: { page: "confirm-action", row: "toolbar", popup: true, lines: 0 },
+  })[0];
+  assert.ok(confirm.rows.some(({ shortcut, label }) => shortcut === "Enter" && label === "Close without submitting"));
 });

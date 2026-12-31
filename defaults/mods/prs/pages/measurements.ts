@@ -33,8 +33,7 @@ export function cardSizes(rows: Array<PullRow>) {
   });
 }
 
-// Include the pinned refresh button just after the last card. Stepping
-// up from it must still land a page above the bottom of the list.
+// Count all rendered cards, including any skipped labels, for page motion.
 export function cardStep(sizes: Array<number>, at: number, height: number, direction: -1 | 1) {
   let distance = 0;
   let index = at;

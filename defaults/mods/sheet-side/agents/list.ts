@@ -1,3 +1,4 @@
+import { lineTarget } from "../shared/input/focus.js";
 import { sameOrder } from "../shared/input/selection.js";
 import { AgentPins } from "./pins.js";
 import { AgentHistory, helperChoices, setHelperFold } from "./history.js";
@@ -424,7 +425,7 @@ export class AgentList {
         run("nix-whistle.agents-up");
         return;
       }
-      const next = edge ? rows.at(command === "keynav-first" ? 0 : -1) : rows[index + (motion === "up" ? -1 : 1)];
+      const next = lineTarget(rows, index, edge ? command.slice("keynav-".length) : motion);
       if (!next) {
         return;
       }

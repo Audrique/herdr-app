@@ -119,6 +119,9 @@ function stickyDefaults(
     if (axis === "horizontal") {
       bind("row-start", first);
       bind("row-end", last);
+    } else if (axis === "grid") {
+      bind("row-start", ["Start of row", "whistle.row-start"]);
+      bind("row-end", ["End of row", "whistle.row-end"]);
     }
   } else {
     bind("first", shipped.g);
@@ -182,7 +185,7 @@ export function configured(model: Model, world: World): Configured {
     ? visualBlocks[model.visual.kind].move === "vertical"
       ? "vertical"
       : "horizontal"
-    : motion === "horizontal" || motion === "vertical"
+    : motion === "horizontal" || motion === "vertical" || motion === "grid"
       ? motion
       : null;
   let body: LayoutNode | undefined;

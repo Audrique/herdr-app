@@ -1,3 +1,4 @@
+import { lineTarget } from "../shared/input/focus.js";
 // Resolve targets from a single layout snapshot. Navigation follows the outline,
 // while actions may follow a newer hover in the same field.
 import type { Field, Model, Target, World } from "../model.js";
@@ -250,6 +251,6 @@ export function listStep(target: Target, direction: string) {
     return;
   }
   const forward = delta > 0;
-  const id = index < 0 ? items.at(forward ? 0 : -1) : items[index + delta];
+  const id = lineTarget(items, index, direction, target.kind === "tab");
   return { id, exit: forward && index >= 0 && !id };
 }

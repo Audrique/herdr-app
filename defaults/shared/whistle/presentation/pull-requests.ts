@@ -8,7 +8,7 @@ const pair = (a: string, b: string) => [a, b].filter(Boolean).join(" ");
 // too, while the bar only needs short labels for the current cursor.
 export function reviewHelp(
   view: Shared["nix-whistle.pr-view"] | undefined,
-  k: ReviewKeys & { guide?: string },
+  k: ReviewKeys & { guide?: string; contentEdges?: string; rowEdges?: string },
   target: "guide" | "bar",
 ) {
   const groups: Array<ShortcutGroup> = [];
@@ -41,7 +41,11 @@ export function reviewHelp(
     } else if (here && view?.popup) {
       if (action !== "loading" && action !== "return" && action !== "result") {
         add(k.move, "Move between controls", "move");
-        add(k.pick, "Activate the selected control", "select");
+        if (row === "toolbar") {
+          add(k.pick, "Close without submitting", "close");
+        } else {
+          add(k.pick, "Activate the selected control", "select");
+        }
       }
       add(k.close, "Close the merge popup", "close");
     } else if (here && row === "missing") {
@@ -55,11 +59,40 @@ export function reviewHelp(
         add(k.pick, "Retry loading pull requests", "retry");
       }
       add(parent, "Go back", "back", back);
-    } else if (here && row === "back" && page !== "diff" && page !== "files") {
-      add(k.pick, "Return to the previous view", "back");
-      add(k.move, "Move to the first row", "move");
+    } else if (here && row === "summary") {
+      add(k.pick, "Open the stack or linked session", "open");
+      add(k.move, "Return to the tabs", "tabs");
+      add(k.regions, "Switch regions and restore the selection", "region");
+      add(parent, "Go back", "back", back);
+    } else if (here && (row === "back" || row === "toolbar" || row === "tabs")) {
+      const tabs = row === "tabs";
+      const activate =
+        row === "back"
+          ? page === "diff"
+            ? "Return to Files changed"
+            : page === "files"
+              ? "Return to Conversation"
+              : "Return to the previous view"
+          : tabs
+            ? "Open the selected tab"
+            : "Activate the selected control";
+      add(k.pan, tabs ? "Choose a tab" : "Choose a toolbar action", tabs ? "tabs" : "toolbar");
+      add(k.rowEdges ?? "", "Move to either end of this row");
+      add(k.pick, activate, row === "back" ? (page === "files" ? "Conversation" : "back") : tabs ? "switch" : "select");
+      add(k.regions, "Switch regions and restore the selection", "region");
+      add(parent, "Go back", "back", back);
     } else {
       describe(add);
+      if (
+        here &&
+        title !== "Visual Line" &&
+        ["list", "detail", "files", "stack", "diff", "browse"].includes(page ?? "")
+      ) {
+        add(k.contentEdges ?? "", view?.lines ? "Extend to the edge of this hunk" : "First or last content item");
+      }
+      if (title !== "Visual Line" && title !== "File browser" && !view?.lines) {
+        add(k.regions, "Move between content, tabs and toolbar", "region");
+      }
     }
     if (rows.length) {
       groups.push({ title: "Pull requests · " + title, here, rows });
@@ -93,6 +126,7 @@ export function reviewHelp(
       add(k.after, "Next hunk");
     }
     add(k.pan, "Pan left / right");
+    add(k.rowEdges ?? "", "Pan to either edge without changing lines");
     add(k.files, "Browse files without leaving the diff", "browse");
     add(k.review, "Review local comments", "review");
     add(k.cancel, view?.lines ? "Cancel selection" : "Back to the previous view", "back", back);
@@ -123,7 +157,7 @@ export function reviewHelp(
     if (action === "merge") {
       add(k.merge, "Review merge options for this PR or stack", "merge");
     }
-    add(k.activateLast, "Refresh the list from GitHub", "refresh");
+    add(k.refresh, "Refresh the list from GitHub", "refresh");
     add(parent, "Return to the panel frame", "back", back);
   });
   group("Selected PRs", page === "batch", (add) => {
@@ -141,26 +175,15 @@ export function reviewHelp(
       add(k.merge, "Review merge options when available", "merge");
     }
     add(k.move, "Move between actions, checks and reviews");
-    add(k.pan, "Select Conversation or Files changed");
     add(k.pick, "Activate the selected tab or action");
     add(k.review, "Review local comments", "review");
     add(k.type, "Draft a comment", "comment");
-    add(k.activateLast, "Refresh this PR from GitHub", "refresh");
+    add(k.refresh, "Refresh this PR from GitHub", "refresh");
     add(parent, "Return to the previous view", "back", back);
   });
   group("Files changed", page === "files", (add) => {
-    if (page === "files" && row === "back") {
-      add(k.pick, "Return to Conversation", "Conversation");
-      add(k.move, "Choose a file or another batch", "files");
-      return;
-    }
-    add(k.move, "Choose a file or another batch", row === "tabs" ? undefined : "files");
-    add(k.pan, "Select Conversation or Files changed", row === "tabs" ? "tabs" : undefined);
-    add(
-      k.pick,
-      "Open a file or activate the selected tab",
-      row === "tabs" ? "switch" : row === "file" ? "diff" : undefined,
-    );
+    add(k.move, "Choose a file or another batch", "files");
+    add(k.pick, "Open the selected file or batch", row === "file" ? "diff" : undefined);
     add(k.files, "Open the file browser and diff", "browse");
     add(k.review, "Review local comments");
     add(k.type, "Draft a comment on the PR");
@@ -168,11 +191,11 @@ export function reviewHelp(
   });
   group("Stack", page === "stack", (add) => {
     if (page !== "stack") {
-      add(k.activateLast, "Review creating or extending a stack");
+      add(k.pick, "Review creating or extending a stack from its action");
     } else if (action === "extend") {
-      add(k.activateLast, "Review additions to this stack", "add to stack");
+      add(k.stackAction, "Review additions from the action below the last layer", "add to stack");
     } else if (action === "create") {
-      add(k.activateLast, "Review creating a GitHub stack", "create stack");
+      add(k.stackAction, "Review creating a GitHub stack below the last layer", "create stack");
     }
     add(k.move, "Move between layers", "layers");
     add(k.pick, "Open a layer or review the selected action", "open");
@@ -199,7 +222,12 @@ export function reviewHelp(
       add(k.review, "Review local comments", "review");
     }
     add(parent, "Return to the previous view", "back", back);
-    add(k.move, "Move through comments and actions", page === "link" ? undefined : "move");
+    if (page === "edit" && row === "buttons") {
+      add(k.pan, "Choose a comment action", "move");
+      add(k.rowEdges ?? "", "Move to either end of this row");
+    } else {
+      add(k.move, "Move through comments and actions", page === "link" ? undefined : "move");
+    }
   });
   group("Review and handoff", page === "review" || page === "agents", (add) => {
     add(k.move, "Select a draft, agent or action", page === "review" ? "drafts" : "agents");

@@ -7,12 +7,20 @@ import type { PullAction } from "./github/mutations.js";
 import { mergeMethods, publishAction, publishBatch, suggestedMessage } from "./github/mutations.js";
 import type { Request } from "./pages/controls.js";
 import { loadOlder, readPull } from "./pages/pulls/read.js";
-import { moveCursor, rememberTop, restoreTab, scrollPost } from "./pages/cursor.js";
+import {
+  canRefresh,
+  moveCursor,
+  pageTargets,
+  reconcileCursor,
+  rememberTop,
+  scrollPost,
+  stackAction,
+} from "./pages/cursor.js";
 import { pageRows } from "./pages/rows.js";
 import { affectedPulls } from "./pages/merge/feedback.js";
 import { mergeTitle, resultTitle } from "./pages/merge/confirmation.js";
 import { prepareBatch } from "./pages/merge/batch.js";
-import type { Agent, NewPage, Page, PageOf, PageUpdate } from "./pages/navigation.js";
+import type { Agent, NewPage, Page, PageOf, PageUpdate, PageControl } from "./pages/navigation.js";
 import {
   mergeParent,
   preparePage,
@@ -34,6 +42,7 @@ import { otherLinks } from "./session/links.js";
 import { PullSession } from "./session/pulls.js";
 import type { Visit } from "./session/pulls.js";
 import { Utility } from "./shared/desktop/utility.js";
+import { rowMotion } from "./shared/input/focus.js";
 import { visualLines } from "./shared/input/visual-lines.js";
 import { InputState, ScrollHandle, TextareaState, VirtualListScrollHandle } from "gpui-base";
 import type { AsyncContext, Context } from "gpui-kit";
@@ -120,7 +129,7 @@ export default class PullRequests extends View {
           return editor.blur();
         }
         if (kind === "confirm-action") {
-          this.page.onBack = false;
+          this.page.control = undefined;
           this.commitField = editor === this.commitTitle ? "title" : "body";
           const at = this.page.selection.indexOf(`commit:${this.commitField}`);
           if (at >= 0) {
@@ -151,7 +160,7 @@ export default class PullRequests extends View {
     });
     this.commitTitle.on("submit", () => {
       if (this.page?.kind === "confirm-action" && this.current(this.page) && this.typing) {
-        this.commitBody.focus();
+        this.focusCommit("body");
       }
     });
     this.fileInput.on("change", (_e, cx) => {
@@ -241,7 +250,6 @@ export default class PullRequests extends View {
   show(page: NewPage, cx: Context) {
     if (this.page && this.page !== page) {
       rememberTop(this.page, this.scroll);
-      restoreTab(this.page);
       if (this.page.kind === "files") {
         this.changes.remember(this.page);
       }
@@ -363,6 +371,8 @@ export default class PullRequests extends View {
     });
     if (previous.kind === "list" && this.session.checkout) {
       page.selection = previous.selection;
+      page.control = previous.control;
+      page.regions = previous.regions;
       page.at = previous.at;
       page.refreshing = true;
     }
@@ -440,8 +450,20 @@ export default class PullRequests extends View {
     if (refresh) {
       this.session.invalidateReads();
     }
-    const parent = this.page?.kind === "detail" && this.page.pr?.number === number ? this.page.parent : this.page;
+    const current = this.page?.kind === "detail" && this.page.pr?.number === number ? this.page : undefined;
+    const parent = current ? current.parent : this.page;
     const page: NewPage = { kind: "detail", title: `#${number}`, parent, at: 1 };
+    if (refresh && current) {
+      rememberTop(current, this.scroll);
+      Object.assign(page, {
+        selection: current.selection,
+        control: current.control,
+        column: current.column,
+        at: current.at,
+        resume: current.resume,
+        regions: current.regions,
+      });
+    }
     this.loadReview(page, cx, (api) => readPull(number, api, this.session, () => this.current(page)));
   }
 
@@ -462,6 +484,10 @@ export default class PullRequests extends View {
   }
 
   focusCommit(field: keyof MergeMessage) {
+    // A native focus transfer blurs the previous editor synchronously.
+    // Keep ownership across both fields so TYPE cannot be republished
+    // between Escape and the following navigation command.
+    this.commitField = field;
     (field === "title" ? this.commitTitle : this.commitBody).focus();
   }
 
@@ -578,8 +604,8 @@ export default class PullRequests extends View {
         }
         page.posting = false;
         if (this.current(page) && (page.kind === "confirm-action" || page.kind === "batch") && mergeParent(page)) {
-          page.onBack = affectedPulls(page).length < 2;
-          page.at = page.onBack ? 0 : 1;
+          page.control = affectedPulls(page).length < 2 ? "close" : undefined;
+          page.at = page.control ? 0 : 1;
           page.selection.resetList();
           this.reveal = true;
         }
@@ -648,13 +674,13 @@ export default class PullRequests extends View {
       page.note = undefined;
       if (page.visual !== undefined) {
         page.visual = undefined;
-      } else if (!page.onBack && page.rows[page.at]?.anchor) {
+      } else if (!page.control && page.rows[page.at]?.anchor) {
         page.visual = page.at;
       } else {
         page.note = "Choose a code line first.";
       }
     } else if (["comment", "pick", "type"].includes(key)) {
-      if (page.onBack || !page.rows[page.at]?.anchor) {
+      if (page.control || !page.rows[page.at]?.anchor) {
         return;
       }
       const { from, to } = visualLines(page.visual ?? page.at, page.at);
@@ -782,7 +808,7 @@ export default class PullRequests extends View {
     this.show(
       {
         kind: "confirm-action",
-        onBack: !!popup,
+        control: popup ? "close" : undefined,
         title:
           operation.kind === "restack"
             ? `Rebase stack #${operation.layers[0].stack?.number} → ${operation.layers[0].stack?.base.ref}?`
@@ -860,7 +886,7 @@ export default class PullRequests extends View {
     if (!this.current(page)) {
       return;
     }
-    restoreTab(page);
+    page.control = undefined;
     if (tab === 1 && page.kind === "detail" && page.pr) {
       this.changes.reopen(page, page.pr, cx);
     }
@@ -918,10 +944,12 @@ export default class PullRequests extends View {
       page.browsing = undefined;
     }
     this.nav.select();
-    page.onBack = false;
-    page.at = choice.at;
-    if (!item.tabs) {
-      page.tabFrom = undefined;
+    page.column = undefined;
+    page.control = undefined;
+    if (choice.at === 0 && page.selection.idAt(1) === "tabs") {
+      page.control = "summary";
+    } else {
+      page.at = choice.at;
     }
     this.reveal = !item.post;
     if (item.threads && page.pr) {
@@ -945,13 +973,51 @@ export default class PullRequests extends View {
     cx.notify();
   }
 
+  // Click and Enter use the same validated toolbar action. Never let a
+  // hidden or replaced control fall through to the underlying list cursor.
+  activateControl(page: Page, id: PageControl, cx: Context) {
+    if (!this.current(page) || page.posting || !pageTargets(page).some((target) => target.control === id)) {
+      return;
+    }
+    switch (id) {
+      case "back":
+        return this.back(cx);
+      case "close":
+        return mergeParent(page) ? this.dismissMerge(page, cx) : this.nav.close();
+      case "review":
+        return this.reviewPage(page, cx);
+      case "refresh":
+        if (page.kind === "detail" && page.pr) {
+          return this.open(page.pr.number, cx, true);
+        }
+        return this.refresh(cx);
+      case "stack-action": {
+        const action = stackAction(page);
+        if (action) {
+          this.pick(page, action, cx);
+        }
+        return;
+      }
+      case "summary":
+        return this.pick(page, 0, cx);
+      case "conversation":
+      case "files":
+        this.nav.select();
+        this.switchTab(page, id === "files" ? 1 : 0, cx);
+        cx.notify();
+    }
+  }
+
   navigate(key: string, cx: Context) {
     const page = this.page;
     if (this.typing || page?.posting || (page && !this.current(page))) {
       return;
     }
-    if (key === "close-popup" || (key === "pick" && page?.onBack && mergeParent(page))) {
+    if (key === "close-popup") {
       return page && this.dismissMerge(page, cx);
+    }
+    if (page?.control && key === "pick") {
+      return this.activateControl(page, page.control, cx);
     }
     if (key === "close-list") {
       if (page?.kind !== "list") {
@@ -964,7 +1030,7 @@ export default class PullRequests extends View {
     }
     if (page?.kind === "list" && (key === "visual" || key === "merge-options" || page.range)) {
       const rows = this.rows(page);
-      if (key === "merge-options" && !page.range && !page.onBack && !page.loading && !page.error) {
+      if (key === "merge-options" && !page.range && !page.control && !page.loading && !page.error) {
         const item = page.selection.pick(rows, page.at)?.item;
         if (item?.banner?.number && !item.banner.proposed) {
           return item.action?.(cx);
@@ -978,6 +1044,9 @@ export default class PullRequests extends View {
         this.reveal = true;
       }
       return cx.notify();
+    }
+    if (key === "refresh" && page && canRefresh(page)) {
+      return this.activateControl(page, "refresh", cx);
     }
     if (key === "skip" || key === "close-selection") {
       return;
@@ -1008,15 +1077,20 @@ export default class PullRequests extends View {
       if (key === "browse-files" || page.browsing) {
         return this.changes.browse(page, key, cx);
       }
-      if (!page.onBack && (key === "left" || key === "right")) {
-        const start = Math.min(patchMetrics(page, this.patchWidth).max, page.pan);
-        return this.pan(page, start + (key === "left" ? -48 : 48), cx);
+      if (!page.control && rowMotion(key)) {
+        const max = patchMetrics(page, this.patchWidth).max;
+        const start = Math.min(max, page.pan);
+        return this.pan(
+          page,
+          key === "row-start" ? 0 : key === "row-end" ? max : start + (key === "left" ? -48 : 48),
+          cx,
+        );
       }
       if (key === "visual" || key === "comment" || (page.visual !== undefined && key !== "review")) {
         return this.visual(page, key, cx);
       }
     }
-    if (key === "cancel" || key === "back" || (key === "pick" && page?.onBack)) {
+    if (key === "cancel" || key === "back") {
       return this.back(cx);
     }
     if (!page) {
@@ -1026,7 +1100,7 @@ export default class PullRequests extends View {
       return this.reviewPage(page, cx);
     }
     if (key === "pick" || key === "type") {
-      if (page.loading || page.onBack) {
+      if (page.loading || page.control) {
         return;
       }
       if (key === "pick" || page.kind === "diff") {
@@ -1061,7 +1135,7 @@ export default class PullRequests extends View {
         };
       })
     ) {
-      this.reveal = !page.onBack && !page.tabFrom;
+      this.reveal = !page.control;
       cx.notify();
     }
   }
@@ -1147,8 +1221,8 @@ export default class PullRequests extends View {
     const keys = whistle?.field === "prs" ? whistle.navigation : undefined;
     // Publish hints for the same row we draw, including after a refresh or reorder.
     const previous = page?.at;
-    if (page && rows.length && page.kind !== "diff") {
-      page.at = page.selection.reconcile(rows, page.at);
+    if (page) {
+      reconcileCursor(page, rows);
     }
     const view = page && viewContext(page, rows);
     if (this.nav.enabled) {

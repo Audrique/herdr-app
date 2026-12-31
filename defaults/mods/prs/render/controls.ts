@@ -2,7 +2,7 @@ import type { Shared, Theme } from "../../../frontend.js";
 import type { FileChange, PullRow } from "../../../types/pulls.js";
 import type { ChangeNavigator } from "../pages/changes/navigation.js";
 import type { Action } from "../pages/controls.js";
-import type { NewPage, Page, PageOf } from "../pages/navigation.js";
+import type { NewPage, Page, PageOf, PageControl } from "../pages/navigation.js";
 import type { PullSession, Visit } from "../session/pulls.js";
 import type { Utility } from "../shared/desktop/utility.js";
 import type { InputState, ScrollHandle, TextareaState, VirtualListScrollHandle } from "gpui-base";
@@ -64,7 +64,7 @@ export interface PanelControls {
   leaveInput(cx: Context): void;
   pick(page: Page, target: string | number, cx: Context): void;
   reviewPage(page: Page, cx: Context): void;
-  switchTab(page: Page, tab: number, cx: Context): void;
+  activateControl(page: Page, id: PageControl, cx: Context): void;
   readonly changes: Pick<
     ChangeNavigator,
     "browse" | "stepHunk" | "stepFile" | "chooseFile" | "turnBatch" | "fileColumn" | "fileCount"

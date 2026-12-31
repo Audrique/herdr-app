@@ -2,7 +2,7 @@ import { viewContext } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { actionPanel, queueResponse } from "../fixtures/merge";
 import { currentPage, required, visiblePage } from "../fixtures/panel";
 import { draft, pull, rest } from "../fixtures/pulls";
-import { baseLayer, baseStack, liveTip } from "../stacks/publication.test";
+import { baseLayer, baseStack, liveTip } from "../fixtures/stacks";
 import { expect, test } from "bun:test";
 
 function selectedPulls(
@@ -77,7 +77,7 @@ test("PR range skips cards, confirms a method, merges serially and accepts only 
   pick("Squash and merge…");
   const confirm = visiblePage(panel, "batch");
   expect(confirm.title).toBe("Merge 2 PRs?");
-  expect(viewContext(confirm)).toMatchObject({ popup: true, row: "back" });
+  expect(viewContext(confirm)).toMatchObject({ popup: true, row: "toolbar" });
   expect(panel.rows(confirm).map((row) => row.title)).toEqual(["Squash and merge"]);
   key("last");
   expect(calls.every((args) => !args.includes("PUT"))).toBeTrue();
@@ -181,6 +181,7 @@ test("m on a single painted card or a one-card range uses the regular merge conf
     );
     key("cancel");
     key("first");
+    key("up");
     key("merge-options");
     expect(currentPage(panel)).toBe(list);
     key("down");
@@ -198,7 +199,7 @@ test("m on a single painted card or a one-card range uses the regular merge conf
     expect(currentPage(panel).at).toBe(0);
     expect(calls.some((args) => args.includes("PUT"))).toBeFalse();
     expect(currentPage(panel).title).toBe("Merge #10?");
-    expect(currentPage(panel).onBack).toBeTrue();
+    expect(currentPage(panel).control).toBe("close");
     key("down");
     pick("Squash and merge");
     await done();

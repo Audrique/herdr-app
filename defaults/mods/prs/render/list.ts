@@ -126,20 +126,14 @@ export function renderListRow(
               .border_color(t.input)
               .hover((el) => el.bg(t.hover))
               .on_click((_e, cx) => {
-                if (!panel.current(page)) {
-                  return;
-                }
-                panel.nav.select();
-                page.onBack = false;
-                panel.switchTab(page, tab, cx);
-                cx.notify();
+                panel.activateControl(page, tab === 1 ? "files" : "conversation", cx);
               })
               .when(!panel.narrow, (el) => el.child(prIcon(tab ? "diff" : "discussion", t.muted)))
               .child(div().min_w(0).truncate().child(name))
               .when(!panel.narrow && counts[tab] !== undefined, (el) =>
                 el.child(div().px(6).text_size(11).rounded(10).bg(t.selected).child(String(counts[tab]))),
               ),
-            selected && (page.tab ?? 1 - active) === tab,
+            selected && page.control === (tab ? "files" : "conversation"),
             5,
           ),
         ),
@@ -175,7 +169,16 @@ export function renderListRow(
 }
 
 export function renderList(panel: PanelControls, page: Page, rows: Array<PullRow>, t: Theme, reveal: boolean) {
-  const active = panel.nav.inside && !panel.typing && !page.onBack ? page.at : -1;
+  const active =
+    panel.page !== page || !panel.nav.inside || panel.typing
+      ? -1
+      : page.control === "summary"
+        ? 0
+        : page.control === "conversation" || page.control === "files"
+          ? 1
+          : page.control
+            ? -1
+            : page.at;
   const paint = (item: PullRow, i: number) => renderListRow(panel, page, item, i, t, active === i);
   const files = page.kind === "files" && rows[1]?.tabs;
   page.cardSizes = page.kind === "list" || page.kind === "stack" ? cardSizes(rows) : undefined;

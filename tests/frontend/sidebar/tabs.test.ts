@@ -225,6 +225,7 @@ test("a delayed utility close cannot cross sessions, toggle a replacement or req
   const sheet = sheetTabs([], undefined, {
     spaces: () => [space],
     run: values.run,
+    shared: (key: string) => (key === "whistle" ? { mode: "whistle", field: "prs" } : null),
     findNode: (_root: object, id: string) => (id === "panel-body" ? body : id === "panel" ? { hidden: false } : null),
   });
   const { send } = sheet;

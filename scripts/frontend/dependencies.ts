@@ -53,7 +53,7 @@ function independentOfHost(path: string) {
     path === "shared/desktop/machines.ts" ||
     path === "shared/projects/dialog/form.ts" ||
     path === "frame/settings/pages/herd/inventory.ts" ||
-    /^shared\/input\/(selection|shortcut|visual-lines)\.ts$/.test(path) ||
+    /^shared\/input\/(focus|selection|shortcut|visual-lines)\.ts$/.test(path) ||
     pullState.test(path) ||
     /^shared\/automations\/(rules|calendar|rule-form|archive|metrics|run-info)\.ts$/.test(path) ||
     /^shared\/automations\/panel\/(pages|rule-list|form|details)\.ts$/.test(path)

@@ -4,7 +4,7 @@ import { STANDALONE } from "../shared/projects/selection.js";
 
 type Selection = NonNullable<Model["visual"]>;
 export type ListKind = Selection["kind"];
-type Motion = "vertical" | "horizontal" | "spatial";
+type Motion = "vertical" | "horizontal" | "spatial" | "grid";
 export type Action = Exclude<keyof Config["bindings"]["actions"], "guide"> | "pick" | "cancel";
 export interface RangeStart {
   kind: ListKind;
@@ -47,7 +47,8 @@ interface Block {
 
 const horizontal = { left: -1, right: 1 };
 const vertical = { down: 1, up: -1 };
-const motions = { horizontal, vertical, spatial: { ...horizontal, ...vertical } };
+const grid = { ...horizontal, ...vertical };
+const motions = { horizontal, vertical, spatial: grid, grid };
 
 // The builder runs once. It stores no focus, preferences or host objects.
 // An action sees only the target revalidated for this particular stroke.
@@ -189,7 +190,7 @@ const frame = whistle("spatial", {
   close: closeTool,
 }).resize("panel");
 
-const contents = whistle("vertical", {
+const contents = whistle("grid", {
   fullscreen: fullscreenUtility,
   edit: editAddress,
   pick: () => ({ keynav: "pick" }),
@@ -201,8 +202,10 @@ const contents = whistle("vertical", {
 
 // PR rows and diff lines belong to the utility. Queue rapid v x in order
 // even before paint, and never close the panel for a vanished selection.
-const review = whistle("vertical", {
+const review = whistle("grid", {
   ...contents.actions,
+  fold: () => ({ keynav: "next-region" }),
+  expand: () => ({ keynav: "previous-region" }),
   close: (target, { prView }) =>
     prView?.popup
       ? { keynav: "close-popup" }

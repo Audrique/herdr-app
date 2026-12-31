@@ -13,8 +13,28 @@ test_targets() {
   move 450 250
   key alt+l
   await selected "$right"
+  # A split pane and its tab can share the same focused_pane. Compare the
+  # visible scope before committing the one-pane close with a stationary pointer.
+  key shift+x
+  closed
+  live "$left_term"
+  live "$right_term"
+  key t x
+  opened confirm
+  shot scope-tab
+  key Escape
+  closed
+  key p v x
+  opened confirm
+  shot scope-visual-pane
+  key Escape
+  closed
+  await whistle_pane "$right"
+  live "$left_term"
+  live "$right_term"
   key x
   opened confirm
+  shot scope-pane
   key Return
   closed
   await selected "$left"

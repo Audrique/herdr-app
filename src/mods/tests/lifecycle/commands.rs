@@ -137,10 +137,29 @@ export default class extends View {
     let (_active, effects) = host.dispatch(active.id, Value::Null, || {
         load_fixture(cx, fixture.path(), policy)
     });
-    assert!(matches!(effects.as_slice(), [
-        Request::WhistleFullscreen { anchor, target: Some(target) },
-        Request::WhistleFullscreen { anchor: released, target: None },
-    ] if *anchor == active.id && anchor == released && target["id"] == "p"));
+    let [
+        Request::WhistleFullscreen {
+            anchor,
+            generation: enter,
+            target: Some(target),
+        },
+        Request::WhistleFullscreen {
+            anchor: released,
+            generation: exit,
+            target: None,
+        },
+    ] = effects.as_slice()
+    else {
+        panic!("expected fullscreen and release from the live anchor");
+    };
+    assert_eq!(*anchor, active.id);
+    assert_eq!(anchor, released);
+    assert_eq!(target["id"], "p");
+    // Deliver Escape before the queued fullscreen publication.
+    assert!(host.current_presentation(*released, *exit));
+    assert!(!host.current_presentation(*anchor, *enter));
+    host.keyboard.select(Some(passive.id));
+    assert!(!host.current_presentation(*released, *exit));
     assert!(incoming.is_empty());
 }
 

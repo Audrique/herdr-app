@@ -1,7 +1,7 @@
 import { ReviewCache } from "../../../../defaults/mods/prs/session/cache.ts";
 import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
 import { readPull, result, snapshotResult } from "../fixtures/github";
-import { currentPage, fakeClient, pickAction, required, tasks, view, visiblePage } from "../fixtures/panel";
+import { currentPage, fakeClient, required, tasks, view, visiblePage } from "../fixtures/panel";
 import { draft, file, parent, patch, pr, repo, rest, store } from "../fixtures/pulls";
 import { expect, test } from "bun:test";
 import { rejects } from "node:assert/strict";
@@ -47,7 +47,7 @@ test("revisiting Overview, Changes and a file uses successful reads, while Refre
   panel.back(cx);
   await open();
   expect(calls).toHaveLength(6);
-  pickAction(panel, "Refresh", cx, "refresh");
+  panel.navigate("refresh", cx);
   await done();
   expect(calls).toHaveLength(10);
   panel.changes.showBatch(required(currentPage(panel).pr), 1, cx);

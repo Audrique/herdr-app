@@ -75,8 +75,8 @@ export function renderDiffHints(
 ) {
   const visual = page.visual !== undefined;
   const selected = page.rows[page.at];
-  const code = !!selected?.anchor && !page.onBack;
-  const pick = page.onBack ? "Back" : selected?.threads ? "Thread" : "";
+  const code = !!selected?.anchor && !page.control;
+  const pick = page.control === "back" ? "Back" : page.control ? "Select" : selected?.threads ? "Thread" : "";
   const cancel = shortcut(keys?.cancel, "Cancel");
   return h_flex()
     .flex_none()
@@ -122,7 +122,7 @@ export function renderDiffHints(
                 : hints(shortcut(keys?.move, "Extend"), cancel)
               : hints(
                   code ? shortcut(keys?.visual, "Select") : pick ? shortcut(keys?.pick, pick) : "",
-                  shortcut(keys?.pan, "Pan"),
+                  shortcut(keys?.pan, page.control ? "Toolbar" : "Pan"),
                 ),
         ),
     )

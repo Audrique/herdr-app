@@ -242,7 +242,11 @@ function command(model: Model, world: World, c: string, p = parseCommand(c)): St
     model.resize || model.visual
       ? { model: { ...sequenceEnd(model), resize: null, visual: undefined }, effects: [] }
       : none;
-  if (model.utilityInput && p && ["mode", "switch-mode", "resize", "first", "last"].includes(p.name)) {
+  if (
+    model.utilityInput &&
+    p &&
+    ["mode", "switch-mode", "resize", "first", "last", "row-start", "row-end"].includes(p.name)
+  ) {
     return none;
   }
   switch (p?.name) {
@@ -271,6 +275,8 @@ function command(model: Model, world: World, c: string, p = parseCommand(c)): St
         effects: [],
       };
     }
+    case "row-start":
+    case "row-end":
     case "first":
     case "last":
       return world.sticky && inWhistle && !model.resize ? jumpToEdge(sequenceEnd(model), world, p.name) : none;
@@ -314,7 +320,7 @@ function command(model: Model, world: World, c: string, p = parseCommand(c)): St
 }
 
 // A key pressed in WHISTLE.
-function key(model: Model, world: World, name: string): Step {
+function key(model: Model, world: World, name: string, repeat?: boolean): Step {
   const checked = fieldsChecked(model, world);
   if (!checked.config) {
     return { model: checked, effects: [], handled: false };
@@ -323,6 +329,10 @@ function key(model: Model, world: World, name: string): Step {
   const field = fieldAt(world.layout, ready.field, ready.recent, world.shared);
   const stroke = fieldKeys(ready.config, field, world.platform).press(name, ready.sequence);
   const { act, sequence, action, review } = stroke;
+  // A held activation must not select a second action in the view it just opened.
+  if (repeat && world.sticky && (act?.own === "pick" || action === "close")) {
+    return held(ready, world, []);
+  }
   if (action === "guide") {
     const show = openGuide(ready, world, field);
     if (show) {
@@ -565,7 +575,9 @@ function running(model: Model, input: Input, world: World): Step {
     return standAside(model, input, world);
   }
   const pressed = (name: string | null | undefined) =>
-    !model.utilityInput && model.mode === "whistle" && name ? key(model, world, name) : { ...none, handled: false };
+    !model.utilityInput && model.mode === "whistle" && name
+      ? key(model, world, name, input.repeat)
+      : { ...none, handled: false };
   if (target) {
     return jump(model, world, target);
   }

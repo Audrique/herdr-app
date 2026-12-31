@@ -61,13 +61,7 @@ export function loadOlder(panel: HistoryHost, page: DetailPage, cx: Context) {
       seen.add(before);
       const known = new Set(timeline.items.map((post) => post.id));
       const added = earlier.items.filter((post) => !known.has(post.id));
-      const loader = page.selection.indexOf("older");
-      if (loader >= 0 && loader === page.at && !earlier.before) {
-        // The last page replaces the focused button at this index.
-        page.selection.resetList();
-      } else {
-        rememberTop(page, panel.scroll, true);
-      }
+      rememberTop(page, panel.scroll, true);
       page.timeline = { items: [...added, ...timeline.items], before: earlier.before };
     } catch {
       page.historyError = "Earlier activity unavailable. Try again.";

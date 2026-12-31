@@ -7,9 +7,9 @@ test("the visible list auto-loads, imports late reports, folds the session and r
   const { panel, host, calls, tick, rows, ids, cx } = listing();
   await tick();
   expect(calls).toEqual(["graphql"]);
-  expect(ids()).toEqual(["repository", "pr:11", "pr:13", "action:Link a pull request", "refresh"]);
+  expect(ids()).toEqual(["repository", "pr:11", "pr:13", "action:Link a pull request"]);
   expect(rows()[2].pr?.isDraft).toBeTrue();
-  expect(rows().at(-1)?.title).toBe("");
+  expect(rows().at(-1)?.title).toBe("Link a pull request");
   host.labels = { "herdr.pr.11": pr.url };
   await tick();
   expect(calls).toEqual(["graphql", "graphql", "repos/Owner/Repo/pulls/11"]);
@@ -18,8 +18,7 @@ test("the visible list auto-loads, imports late reports, folds the session and r
   page.at = page.selection.reconcile(rows(), 0);
   panel.navigate("pick", cx);
   expect(ids().slice(0, 3)).toEqual(["session", "repository", "pr:13"]);
-  panel.navigate("last", cx);
-  panel.navigate("pick", cx);
+  panel.navigate("refresh", cx);
   await tick();
   expect(calls.filter((name) => name === "graphql")).toHaveLength(3);
   expect(rows()[0].collapsed).toBeTrue();
@@ -39,13 +38,13 @@ test("repository folding survives a late session link without hiding either head
   const select = () => currentPage(panel).selection.reconcile(rows(), 0);
   select();
   panel.navigate("pick", cx);
-  expect(ids()).toEqual(["repository", "action:Link a pull request", "refresh"]);
+  expect(ids()).toEqual(["repository", "action:Link a pull request"]);
   host.labels = { "herdr.pr.11": pr.url };
   await tick();
   expect(rows()[2]).toMatchObject({ heading: "Other open PRs", tag: "1", collapsed: true });
   select();
   panel.pick(currentPage(panel), "session", cx);
-  expect(ids()).toEqual(["session", "repository", "action:Link a pull request", "refresh"]);
+  expect(ids()).toEqual(["session", "repository", "action:Link a pull request"]);
   panel.pick(currentPage(panel), "repository", cx);
   expect(ids().slice(0, 3)).toEqual(["session", "repository", "pr:13"]);
 });

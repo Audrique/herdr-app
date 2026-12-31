@@ -190,24 +190,33 @@ export function navigationKeys(config: Config, field: Field, world: World, visua
     pick,
     cancel: primary("cancel"),
     end,
-    activateLast: end && pick ? `${end} ${pick}` : "",
+    regions: [button("fold"), button("expand")].filter(Boolean).join(" / "),
     visual: visual || recipe(target, "visual", world) ? button("visual") : "",
     skip: button("skip"),
     close: visual || recipe(target, "close", world) ? button("close") : "",
     create: button("create"),
     edit: target?.kind !== "frame" || target.id === "browser" ? button("edit") : "",
-    ...reviewKeys(pr),
+    ...reviewKeys(pr, config, bound),
   };
 }
 
-export function reviewKeys(pr: ReturnType<typeof shortcuts>["pr"]) {
+export function reviewKeys(
+  pr: ReturnType<typeof shortcuts>["pr"],
+  config: Config,
+  bound: ReturnType<typeof shortcuts>["bound"],
+) {
+  const end = lastKey(config);
+  const down = bound("down")[0];
+  const pick = bound("pick")[0];
   return {
+    stackAction: end && down && pick ? [end, keyLabel(down), keyLabel(pick)].join(" ") : "",
     previous: pr("previous-file"),
     next: pr("next-file"),
     before: pr("previous-hunk"),
     after: pr("next-hunk"),
     files: pr("browse-files"),
     review: pr("review"),
+    refresh: pr("refresh"),
     merge: pr("merge-options"),
     comment: pr("comment"),
     back: pr("back"),

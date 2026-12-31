@@ -51,12 +51,12 @@ function world(platform = "linux") {
 const normal = (field: string): Model => ({ ...start(), mode: "whistle", field, pane: "p" });
 const actions = (out: Step) => out.effects.flatMap((e) => ("run" in e ? [e.run] : "typeKey" in e ? [e.typeKey] : []));
 
-type TestUtility = Pick<Utility, "input" | "close"> & { restoreFocus(editor: { blur(): void }): void };
+type TestUtility = Pick<Utility, "input" | "normal" | "close"> & { restoreFocus(editor: { blur(): void }): void };
 function utility(host: object, cx: object, move: (key: string) => void = () => {}) {
   return mountInstalled<TestUtility>("mods/prs/shared/desktop/utility.js", host, {
     name: "Utility",
     args: ["prs", cx, move],
-    methods: ["restoreFocus", "input", "close"],
+    methods: ["restoreFocus", "input", "normal", "close"],
   });
 }
 
@@ -125,6 +125,10 @@ test("the utility owner stops queued moves on focus and closes only its own sess
   await deliver();
   expect(moves).toHaveLength(3);
   expect(commands.at(-1)).toBe("nix-whistle.utility-input:prs");
+  nav.input(true);
+  nav.normal();
+  nav.normal();
+  expect(commands.slice(-2)).toEqual(["nix-whistle.utility-input:prs", "nix-whistle.utility-release:prs"]);
 });
 
 test("the default stack and the shipped utility shortcuts agree", () => {
@@ -380,6 +384,8 @@ for (const node of body.children) {
     const hidden = step(inside.model, { tick: true }, w);
     expect(state(hidden.model, w)).toMatchObject({ field: "main", onTerminal: true, mode: "whistle" });
     expect(actions(hidden)).toEqual([]);
+    const strip = step(hidden.model, { key: "u" }, w);
+    expect(state(step(strip.model, { tick: true }, w).model, w).field).toBe("utilities");
   });
 }
 
@@ -700,7 +706,28 @@ test("PR hints follow the current page, file browser and selected diff row", () 
   expect(prLabel("diff", { row: "thread" })).toContain("Enter thread");
   expect(prLabel("diff", { row: "back" })).toContain("Enter back");
   expect(prLabel("diff", { row: "heading" })).not.toContain("select");
-  expect(prLabel("stack", { action: "extend" })).toContain("G Enter add to stack");
+  expect(prLabel("stack", { action: "extend" })).toContain("G j Enter add to stack");
+  expect(
+    prLabel(
+      "stack",
+      { action: "extend" },
+      {
+        configFiles: {
+          defaults: mappings,
+          bindings: '{"movement":{"down":["z"],"pick":["w"]},"normal":{"last":["L"]}}',
+        },
+      },
+    ),
+  ).toContain("L z w add to stack");
+  expect(
+    prLabel(
+      "stack",
+      { action: "extend" },
+      {
+        configFiles: { defaults: mappings, user: '{"map":{"G":null}}' },
+      },
+    ),
+  ).not.toContain("add to stack");
   expect(prLabel("confirm-action")).toContain("Esc cancel");
   expect(prLabel("confirm-action", { row: "commit" })).toContain("i edit");
 });

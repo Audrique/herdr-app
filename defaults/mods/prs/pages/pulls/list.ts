@@ -1,7 +1,7 @@
 import type { PullRow, Stack } from "../../../../types/pulls.js";
 import { sessionStacks, trackedBy } from "../../review/drafts.js";
 import type { RowActions } from "../controls.js";
-import { refreshControl, row } from "../controls.js";
+import { row } from "../controls.js";
 import type { PageOf } from "../navigation.js";
 import type { ListWarning } from "../../session/pulls.js";
 import { editHint, prose } from "../text.js";
@@ -95,7 +95,7 @@ export function listRows(panel: RowActions): Array<PullRow> {
       rows.push(prose(linked.length ? "No other open pull requests." : "No open pull requests."));
     }
   }
-  return [...rows, row("Link a pull request", (cx) => panel.linkForm(cx)), refreshControl(panel)];
+  return [...rows, row("Link a pull request", (cx) => panel.linkForm(cx))];
 }
 
 function groupCards(

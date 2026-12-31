@@ -2,7 +2,10 @@ use super::WindowHost;
 use crate::mods::{Request, from_host, new_overlay_id, set_shared, to_host};
 use herdr_shell::{HostError, HostModule, HostValue};
 use serde_json::Value;
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 // Nested calls and early unwinding must restore the surrounding dispatch.
 fn scoped<T, R>(slot: &RefCell<Option<T>>, value: T, body: impl FnOnce() -> R) -> (R, T) {
@@ -21,6 +24,7 @@ fn scoped<T, R>(slot: &RefCell<Option<T>>, value: T, body: impl FnOnce() -> R) -
 pub(super) struct Dispatch {
     active: RefCell<Option<Keystroke>>,
     closing: RefCell<Option<(std::sync::Arc<crate::core::Core>, std::time::Instant)>>,
+    presentation: Cell<u64>,
 }
 
 struct Keystroke {
@@ -30,6 +34,12 @@ struct Keystroke {
 }
 
 impl WindowHost {
+    // A key runs synchronously and can overtake a tick that's still in the
+    // queue. An older publication must never put a dismissed view back.
+    pub fn current_presentation(&self, anchor: u64, generation: u64) -> bool {
+        self.keyboard.owner() == Some(anchor) && self.input.presentation.get() == generation
+    }
+
     // At quit the event loop stops before the next queued kill. The same
     // deadline bounds the synchronous Core call and the mod's cleanup.
     pub fn final_cleanup(
@@ -117,10 +127,13 @@ pub(super) fn bind(module: HostModule, route: Option<u64>, owner: Rc<WindowHost>
                 let target = value.get("fullscreen").filter(|_| {
                     value["v"] == 1 && value["enabled"] == true && value["inert"].is_null()
                 });
+                let generation = publish.input.presentation.get().wrapping_add(1);
+                publish.input.presentation.set(generation);
                 publish.request(
                     route,
                     Request::WhistleFullscreen {
                         anchor,
+                        generation,
                         target: target.cloned(),
                     },
                 );

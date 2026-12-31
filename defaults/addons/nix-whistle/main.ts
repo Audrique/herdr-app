@@ -242,7 +242,7 @@ export default class Whistle extends View {
       // modified press must not leave Whistle via a plain TYPE alias.
       const exitLetter = this.sticky && this.model.config?.own[name] === "type" && /^[a-z]$/.test(name);
       const modified = e.modifiers.shift || e.modifiers.function;
-      const out = this.feed({ key: exitLetter && modified ? name.toUpperCase() : name });
+      const out = this.feed({ key: exitLetter && modified ? name.toUpperCase() : name, repeat: e.is_held });
       if (out.handled) {
         cx.stop_propagation();
       }

@@ -1,54 +1,52 @@
+import { focusRows, resolveFocus } from "./focus.js";
+
 export function sameOrder<T>(rows: ReadonlyArray<T>, previous: ReadonlyArray<T> | null | undefined) {
   return previous?.length === rows.length && rows.every((id, i) => previous[i] === id);
 }
 
 export function listMotion(key: string | undefined) {
-  return key !== undefined && ["up", "down", "first", "last", "row-start", "row-end"].includes(key);
+  return key !== undefined && ["up", "down", "first", "last"].includes(key);
 }
 
 export function listIndex(at: number, key: string | undefined, count: number) {
-  if (key === "first" || key === "row-start") {
+  if (key === "first") {
     return 0;
   }
-  if (key === "last" || key === "row-end") {
+  if (key === "last") {
     return Math.max(0, count - 1);
+  }
+  if (key === "row-start" || key === "row-end") {
+    return at;
   }
   const delta = key === "up" ? -1 : key === "down" ? 1 : 0;
   return Math.max(0, Math.min(count - 1, at + delta));
 }
 
-// A two-button footer is one row. Vertical entry lands on its primary (right)
-// button. Only explicit Tab traversal cycles through the entire form.
-export function neighbor(rows: Array<Array<string>>, field: string, key: string) {
-  const y = rows.findIndex((row) => row.includes(field));
-  if (y < 0) {
+// A form without an explicit column enters its footer on the primary
+// (rightmost) button. Only Tab cycles through the whole form.
+export class FormFocus {
+  private column?: number;
+
+  move(rows: Array<Array<string>>, field: string, key: string) {
+    const targets = focusRows(rows);
+    if (key === "next" || key === "previous") {
+      const at = targets.findIndex((target) => target.id === field);
+      this.column = undefined;
+      return at < 0 ? field : targets[(at + (key === "next" ? 1 : -1) + targets.length) % targets.length].id;
+    }
+    const here = targets.find((target) => target.id === field);
+    const primary = here && rows[here.row].length === 1 ? Number.MAX_SAFE_INTEGER : undefined;
+    const next = resolveFocus(targets, field, key, this.column ?? primary);
+    if (next && next.target.id !== field) {
+      this.column = next.column;
+      return next.target.id;
+    }
     return field;
   }
-  const row = rows[y];
-  if (key === "first") {
-    return rows[0][0] ?? field;
-  }
-  if (key === "last") {
-    return rows.at(-1)?.at(-1) ?? field;
-  }
-  if (key === "row-start") {
-    return row[0];
-  }
-  if (key === "row-end") {
-    return row.at(-1) ?? field;
-  }
-  if (key === "next" || key === "previous") {
-    const fields = rows.flat();
-    const step = key === "next" ? 1 : -1;
-    return fields[(fields.indexOf(field) + step + fields.length) % fields.length];
-  }
-  if (key === "left" || key === "right") {
-    return row[row.indexOf(field) + (key === "left" ? -1 : 1)] ?? field;
-  }
-  if (key === "up" || key === "down") {
-    return rows[y + (key === "down" ? 1 : -1)]?.at(-1) ?? field;
-  }
-  return field;
+}
+
+export function neighbor(rows: Array<Array<string>>, field: string, key: string) {
+  return new FormFocus().move(rows, field, key);
 }
 
 export class ListSelection<T> {

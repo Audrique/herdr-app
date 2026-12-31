@@ -65,6 +65,16 @@ function dialog(props: object, managed = false) {
     clicks,
     text,
     scrolls,
+    batch(...keys: Array<string>) {
+      const handler = actions.get("key");
+      if (!handler) {
+        throw new Error("Missing handler");
+      }
+      for (const key of keys) {
+        handler({ key }, cx);
+      }
+      render();
+    },
     key(...keys: Array<string>) {
       for (const key of keys) {
         const handler = actions.get(key.startsWith("dialog.") ? key : "key");
@@ -162,4 +172,24 @@ test("h and l cross History pages at their shared edge and still move between ro
     ["close", "history"],
     ["app.reopen", { entry: 8 }],
   ]);
+});
+
+test("a burst before paint dispatches the new History row and row edges stay on that row", () => {
+  const d = dialog({ rows, closed }, true);
+  d.batch("j", "enter");
+  expect(d.calls.at(-1)).toEqual(["app.undo", { entry: 7 }]);
+  const recent = dialog({ closed, recentlyClosed: true }, true);
+  recent.batch("j", "$", "0", "l", "enter");
+  expect(recent.calls.at(-1)).toEqual(["app.reopen", { entry: 3, agent: "pi" }]);
+  const stale = [...rows];
+  const undo = dialog({ rows: stale }, true);
+  stale.shift();
+  undo.batch("enter");
+  expect(undo.calls).toEqual([]);
+  const layouts = [closed[1]];
+  const changed = dialog({ closed: layouts, recentlyClosed: true }, true);
+  changed.key("l");
+  layouts[0] = { ...layouts[0], count: 2 };
+  changed.batch("enter");
+  expect(changed.calls).toEqual([]);
 });
