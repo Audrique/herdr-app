@@ -138,6 +138,7 @@ export type NewPage = PageState &
     | {
         kind: "merge";
         stackHeading?: "session" | "repository";
+        requiredLinks?: Array<number>;
         layers: Array<Detail>;
         options?: MergeOptions;
         queueOnly?: boolean;

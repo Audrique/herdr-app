@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Uses the same isolated app, XTest driver and fixture checkout as --prs.
 test_prs_merge() {
-  local scenario expected x y
+  local scenario expected x y step crop
   view() { shared_state ".[\"nix-whistle.pr-view\"] | $1"; }
   list_ready() { await view '.page == "list" and .action != "loading"'; }
   # A read-only reconciliation keeps the result page mounted. Wait for
@@ -64,9 +64,19 @@ PY
   await outlined selected-stack 105 205 200 905 1280 24
   resize 520 640
   preview full
-  key shift+g k k v shift+g
+  # A single middle PR and its explicitly selected lower prefix have
+  # the same destination and create the same three squashed commits.
+  key shift+g k k
+  preview through
+  key v shift+g
   await view '.pulls == 3'
   preview prefix
+  for step in menu confirm; do
+    crop=210x178+285+382
+    if [[ $step == confirm ]]; then crop=210x130+285+396; fi
+    [[ $(magick "$evidence/through-$step.png" "$evidence/prefix-$step.png" -crop "$crop" +repage \
+      -compose Difference -composite -colorspace Gray -threshold 8% -format '%[fx:round(mean*w*h)]' info:) -lt 50 ]]
+  done
   resize 1280 800
 
   # A keyboard confirmation waits for both gates. Other cases activate

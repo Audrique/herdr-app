@@ -14,9 +14,10 @@ export function prepareBatch(
   pulls: Array<Detail>,
   merge: boolean,
   cx: Context,
+  source: "visual" | "card",
 ) {
   if (merge && (pulls.length === 1 || pulls.every((pr) => pr.stack))) {
-    return listMerge(panel, parent, pulls, cx);
+    return listMerge(panel, parent, pulls, cx, source);
   }
   panel.load(
     {

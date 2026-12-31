@@ -225,13 +225,12 @@ export default class PullRequests extends View {
       // confirmation, even while the preflight reads were in progress.
       // A repository heading explicitly selects the full GitHub stack,
       // independent of local links. publishAction rechecks every layer.
-      if (
-        page.kind === "confirm-action" &&
-        page.operation.layers.length > 1 &&
-        !(page.parent?.kind === "merge" && page.parent.stackHeading === "repository")
-      ) {
+      if (page.kind === "confirm-action" && (page.operation.layers.length > 1 || page.parent?.kind === "merge")) {
+        const required = page.parent?.kind === "merge" ? page.parent.requiredLinks : undefined;
         const linked = new Set(this.session.review.rows(this.session.pulls).map((row) => row.number));
-        if (page.operation.layers.some((pr) => !linked.has(pr.number))) {
+        const members =
+          required ?? (page.operation.layers.length > 1 ? page.operation.layers.map((pr) => pr.number) : []);
+        if (members.some((number) => !linked.has(number))) {
           throw new Error("Session links changed. Review the stack again.");
         }
       }
@@ -1176,9 +1175,10 @@ export default class PullRequests extends View {
           return item.action?.(cx);
         }
       }
+      const source = page.range ? "visual" : "card";
       const pulls = selectPulls(page, rows, key);
       if (pulls) {
-        return prepareBatch(this, page, pulls, key === "merge-options", cx);
+        return prepareBatch(this, page, pulls, key === "merge-options", cx, source);
       }
       if (page.range) {
         this.reveal = true;

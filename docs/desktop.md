@@ -829,13 +829,13 @@ or **G**. Selection skips closed PRs and headings. **Space** skips or
 restores a card. **Esc** cancels. For example, **v G** selects all visible
 open PRs from the current card to the end of the list.
 
-- **m** checks that all selected PRs are clean and offers the repository’s
-  direct merge methods. Choose a method, review the revisions and order,
-  then confirm. Use Conversation for GitHub stacks and merge queues.
+- **m** checks the selected PRs and offers the available methods. For a
+  GitHub stack, include every open layer from the base through the target.
+  Skipping a required PR blocks the selection.
 - **x** reviews closing the selected PRs **on GitHub without merging**.
   This does not discard local review drafts.
 
-Keep the panel open. It shows the current PR and processes one at a time
+Keep the panel open. For independent PRs it processes one at a time
 in list order. A shared base can advance to the result of the preceding
 merge. A conflict, unexpected revision or failed request stops the batch;
 earlier writes are not rolled back. Check the result before retrying.
@@ -848,6 +848,10 @@ with the final merge or queue button outlined. Check the target and press
 **Enter** again to submit, or use **x** or **×** to dismiss the popup.
 While Herdr checks the stack and submits the request, further clicks or
 keypresses cannot resubmit it. The result stays visible until dismissed.
+
+On a stacked PR, **m** includes that PR and its open dependencies below it.
+On the stack heading, **m** targets the whole stack. Check the count and
+destination before you confirm. Herdr submits one request through the target.
 
 The list and Conversation show GitHub’s merge status. **Ready** means
 GitHub reports a clean merge. **No conflicts** leaves other requirements
