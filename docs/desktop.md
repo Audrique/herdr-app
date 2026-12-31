@@ -765,6 +765,34 @@ use `prs.discard` with its ID and previous body. For text that looks like
 a JSON value, pass the whole argument object as JSON to preserve its type.
 These operations never publish to GitHub.
 
+#### Confirm a review action
+
+Preview before acting. Choose `comment` with a draft ID, `review` for all
+nonempty notes, or `handoff` for the visible idle agent beside the review.
+Inspect the returned content, PR, commits, account and destination. A
+preview never publishes anything.
+
+```sh
+herdr-app do prs.preview --space "$space" --pane "$pane" --repo "$repo" --number 42 --head "$head" --base "$base" --action review
+```
+
+Use the returned `token` with the same checkout. To stop, run
+`herdr-app do prs.cancel --space "$space" --pane "$pane" --repo "$repo" --token "$token"`.
+Only after explicit approval of that exact action, confirm once.
+
+```sh
+herdr-app do prs.confirm --space "$space" --pane "$pane" --repo "$repo" --token "$token" --confirm true
+herdr-app do prs.result --space "$space" --pane "$pane" --repo "$repo" --token "$token"
+```
+
+The running utility keeps up to 32 previews and results in memory. Preview
+tokens expire after five minutes and are consumed on confirmation, even
+when validation fails. Results last up to 30 minutes. Reloading the
+utility clears them. A confirmed post clears only the published drafts.
+A handoff keeps the notes and uses Core's idle check. On a lost reply,
+read the result. If it says `unconfirmed`, check the destination before
+making another request.
+
 #### List and refresh
 
 Moving between panes in one session keeps the current checkout, scroll

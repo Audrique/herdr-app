@@ -48,6 +48,17 @@ for a deletion. Edit with `--id` and `--previous` (the exact old body).
 Discard only a specifically requested note using `prs.discard` with those
 same two fields. None of these commands posts to GitHub.
 
+Use `prs.preview` with the same target and both commits. Select
+`--action comment --id "$id"` for one note, `--action review` for all
+notes, or `--action handoff` for the visible idle agent. Review the
+exact content, PR, commits, account and recipient. Cancel with
+`prs.cancel` using the same session, pane, repository and token.
+Only after explicit authorization for that action use `prs.confirm`
+with that scope, `--token "$token" --confirm true`. Tokens expire in
+five minutes and work once. Read `prs.result` after a lost reply.
+Check the destination before retrying an unconfirmed action. Handing
+off a review preserves the local drafts.
+
 ## Show something when asked
 
 For PRs, use `herdr-app do prs.open --space "$space" --pane "$pane"

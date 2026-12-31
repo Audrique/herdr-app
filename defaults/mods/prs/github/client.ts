@@ -324,7 +324,7 @@ export function github(exec: Execute, repo: string) {
       const comments = commentsOf(await api(`pulls/${pr.number}/comments?per_page=100&sort=created&direction=desc`));
       return threads(comments.reverse());
     },
-    async post(pr: Detail, draft: Draft, recheck: () => void) {
+    async post(pr: Detail, draft: Draft, recheck: () => void, beforeWrite?: () => Promise<void>) {
       const { anchor, body } = draft;
       if (!body.trim()) {
         throw new Error("Empty comment.");
@@ -333,6 +333,9 @@ export function github(exec: Execute, repo: string) {
         validateAnchor(anchor, pr);
       }
       await verify(pr);
+      if (beforeWrite) {
+        await beforeWrite();
+      }
       recheck();
       const args = ["--method", "POST", "-f", `body=${body}`];
       if (!anchor) {
@@ -356,7 +359,7 @@ export function github(exec: Execute, repo: string) {
         ),
       );
     },
-    async postReview(pr: Detail, drafts: Array<Draft>, recheck: () => void) {
+    async postReview(pr: Detail, drafts: Array<Draft>, recheck: () => void, beforeWrite?: () => Promise<void>) {
       if (!drafts.length || drafts.some((draft) => !draft.body.trim())) {
         throw new Error("Empty review comment.");
       }
@@ -394,6 +397,9 @@ export function github(exec: Execute, repo: string) {
       const { id } = await verify(pr);
       if (!id) {
         throw new Error("Missing GitHub PR identifier.");
+      }
+      if (beforeWrite) {
+        await beforeWrite();
       }
       recheck();
       const result = await graphql(query, "-f", `pr=${id}`, "-f", `head=${pr.headRefOid}`, ...fields);

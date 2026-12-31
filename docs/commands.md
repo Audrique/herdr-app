@@ -133,6 +133,55 @@ Discard a local draft only if its ID and previous body still match. No GitHub wr
 | `id` | yes |
 | `previous` | yes |
 
+## `prs.preview`
+
+Preview comment (one draft ID), review (all notes) or handoff (visible idle agent). Returns exact content and a five-minute, single-use token. No writes.
+
+| Argument | Required |
+|---|---|
+| `space` | yes |
+| `pane` | no |
+| `repo` | yes |
+| `action` | yes |
+| `number` | yes |
+| `head` | yes |
+| `base` | yes |
+| `id` | no |
+
+## `prs.confirm`
+
+Execute the reviewed action once. Requires the original session, checkout and token, plus explicit confirm=true.
+
+| Argument | Required |
+|---|---|
+| `space` | yes |
+| `pane` | no |
+| `repo` | yes |
+| `token` | yes |
+| `confirm` | yes |
+
+## `prs.cancel`
+
+Cancel a pending PR preview without making any writes.
+
+| Argument | Required |
+|---|---|
+| `space` | yes |
+| `pane` | no |
+| `repo` | yes |
+| `token` | yes |
+
+## `prs.result`
+
+Read a PR action's result in the current Desktop. No action is replayed.
+
+| Argument | Required |
+|---|---|
+| `space` | yes |
+| `pane` | no |
+| `repo` | yes |
+| `token` | yes |
+
 ## `space.new`
 
 Make a space: its name (default: none, so it's called after where its first terminal is), the folder its terminals start in (default: the focused terminal's), its first tab's name (default: none, so it's called by its number), optionally an agent (argv) and its first message (task), and the machine it lives on (`hc machine ls`; default the focused space's machine for keys and clicks, this computer for scripts; empty string: this computer; its terminals start in that machine's home unless folder). It is shown at once; focus false keeps the shown space and tab (with no space shown, the new space is shown). A saved local project can pass its root as project, its checkout as folder and optional tabs: [{name?, panes: [argv, ...], split?: 'right' or 'down'}]. Each argv is literal; [] starts a shell.

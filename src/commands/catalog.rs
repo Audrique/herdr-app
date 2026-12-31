@@ -130,6 +130,26 @@ pub const COMMANDS: &[Command] = &[
         &[req("space"), opt("pane"), req("repo"), req("number"), req("id"), req("previous")],
         "Discard a local draft only if its ID and previous body still match. No GitHub writes.",
     ),
+    cmd(
+        "prs.preview",
+        &[req("space"), opt("pane"), req("repo"), req("action"), req("number"), req("head"), req("base"), opt("id")],
+        "Preview comment (one draft ID), review (all notes) or handoff (visible idle agent). Returns exact content and a five-minute, single-use token. No writes.",
+    ),
+    cmd(
+        "prs.confirm",
+        &[req("space"), opt("pane"), req("repo"), req("token"), req("confirm")],
+        "Execute the reviewed action once. Requires the original session, checkout and token, plus explicit confirm=true.",
+    ),
+    cmd(
+        "prs.cancel",
+        &[req("space"), opt("pane"), req("repo"), req("token")],
+        "Cancel a pending PR preview without making any writes.",
+    ),
+    cmd(
+        "prs.result",
+        &[req("space"), opt("pane"), req("repo"), req("token")],
+        "Read a PR action's result in the current Desktop. No action is replayed.",
+    ),
     // What exists.
     cmd(
         "space.new",

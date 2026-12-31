@@ -12,17 +12,19 @@ import { ListSelection } from "../shared/input/selection.js";
 import { fileBatches } from "../github/files.js";
 import { visualLines, selectedRows } from "../shared/input/visual-lines.js";
 
+export const pullKey = (repo: string, number: number) => `pull:${repo.toLowerCase()}:${number}`;
+
 export function publicationKeys(page: PageOf<"confirm" | "deliver" | "batch" | "confirm-action">, repo: string) {
   if (page.kind === "confirm") {
-    return [page.draft.id];
+    return [pullKey(repo, page.pr.number), page.draft.id];
   }
   if (page.kind === "deliver") {
-    return page.drafts.map((draft) => draft.id);
+    return [pullKey(repo, page.pr.number), ...page.drafts.map((draft) => draft.id)];
   }
   const pulls = page.kind === "batch" ? (page.plan?.pulls ?? []) : page.operation.layers;
   const options =
     page.kind === "batch" ? page.plan?.options : page.operation.kind === "merge" ? page.operation.options : undefined;
-  const keys = pulls.map((pr) => `pull:${repo.toLowerCase()}:${pr.number}`);
+  const keys = pulls.map((pr) => pullKey(repo, pr.number));
   if (options) {
     keys.push(`settings:${options.policy.id}`);
   }

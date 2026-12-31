@@ -870,6 +870,11 @@ The main ones:
   IDs, a body and optionally a changed path and line. To edit a note
   with `prs.draft` or remove one with `prs.discard`, pass its `id` and
   exact `previous` body. These operations stay local.
+  For `prs.preview`, pass the same target, both revisions and `action`.
+  Use `comment` with one draft ID, `review` for all notes or `handoff`
+  for the idle neighboring agent. Only `prs.confirm` with the original
+  checkout, a live token and `confirm: true` performs a send. Cancel
+  with `prs.cancel` or read `prs.result` using the same scope and token.
 - Spaces: `space.new {name?, folder?, project?, tabs?, tab?, argv?, task?, machine?, focus?}`
   (machine: another machine from `hc machine ls`; omitted: the focused space's
   machine for keys and clicks, this computer for scripts; `""`: this computer.
