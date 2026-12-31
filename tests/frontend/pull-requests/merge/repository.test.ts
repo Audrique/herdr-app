@@ -43,7 +43,7 @@ test("Merge loads the branch queue and repository settings on demand, then filte
 });
 
 test("unknown queue status is explicit and a different or incomplete repository cannot open merge options", async () => {
-  for (const bad of [null, { id: 0 }, { default_branch: "" }, { full_name: "Someone/Else" }]) {
+  for (const bad of [null, undefined, { id: 0 }, { default_branch: "" }, { full_name: "Someone/Else" }]) {
     const { panel, pick, done } = actionPanel(
       () => ({}),
       () => (bad ? { ...repository, ...bad } : repository),
@@ -51,12 +51,18 @@ test("unknown queue status is explicit and a different or incomplete repository 
         throw Error("access denied");
       },
     );
+    if (bad === undefined) {
+      panel.session.scope = undefined;
+    }
     place(panel, { kind: "detail", pr: middle });
     pick("Merge pull request…");
     await done();
     const rows = panel.rows(currentPage(panel));
     if (bad) {
       expect(currentPage(panel).error).toContain("Cannot verify repository settings");
+      expect(rows.map((row) => row.title)).toEqual(["Go back"]);
+    } else if (panel.session.scope) {
+      expect(currentPage(panel).error).toContain("Cannot verify merge rules");
       expect(rows.map((row) => row.title)).toEqual(["Go back"]);
     } else {
       expect(rows.some((row) => row.text?.includes("Cannot verify merge rules"))).toBeTrue();

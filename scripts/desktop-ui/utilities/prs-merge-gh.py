@@ -33,7 +33,8 @@ def send(body, status=None):
 
 
 def graphql(**data):
-    send({"data": {"viewer": {"id": "user-1"}, "repository": data}})
+    changed = case == "account" and (home / "changed-viewer").exists()
+    send({"data": {"viewer": {"id": "user-2" if changed else "user-1"}, "repository": data}})
 
 
 def gate(stage):
@@ -178,6 +179,8 @@ if match := re.fullmatch(r"repos/example/project/pulls/(2\d\d)", path):
     pr = card(i)
     if case == "stale" and (home / "confirm-stale").exists():
         pr["headRefOid"] = "changed"
+    if i == 12 and case == "account" and (home / "confirm-account").exists():
+        (home / "changed-viewer").touch()
     send(dict(
         number=pr["number"], html_url=pr["url"], title=pr["title"], body="Search results",
         user=pr["author"], draft=False, merged=False, state="open", mergeable=True,

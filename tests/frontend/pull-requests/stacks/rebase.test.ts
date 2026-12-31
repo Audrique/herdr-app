@@ -32,7 +32,16 @@ test("a stack rewrite is limited to complete, writable, same-repository chains",
 test.skipIf(process.platform === "win32")(
   "isolated stack rebase preserves the checkout and never partially pushes",
   async () => {
-    for (const scenario of ["success", "conflict", "lease", "retarget", "advanced", "amended", "rewritten"]) {
+    for (const scenario of [
+      "success",
+      "conflict",
+      "lease",
+      "retarget",
+      "advanced",
+      "amended",
+      "rewritten",
+      "account",
+    ]) {
       const dir = mkdtempSync(join(tmpdir(), "herdr-test-stack-"));
       const remote = join(dir, "remote.git");
       const env = {
@@ -112,7 +121,19 @@ test.skipIf(process.platform === "win32")(
           pull: async (number) =>
             number === 10 ? layers[0] : scenario === "retarget" ? { ...layers[1], baseRefName: "other" } : layers[1],
         });
-        const outcome = rebaseStack(client, layers, repository, run, run, () => {});
+        const outcome = rebaseStack(
+          client,
+          layers,
+          repository,
+          run,
+          run,
+          () => {},
+          async () => {
+            if (scenario === "account") {
+              throw new Error("Account changed");
+            }
+          },
+        );
         const ref = (name: string) => git("--git-dir", remote, "rev-parse", name);
         const success = scenario === "success" || scenario === "advanced";
         if (success) {
@@ -127,7 +148,7 @@ test.skipIf(process.platform === "win32")(
           expect(failure).toMatch(
             scenario === "conflict"
               ? /#11 · Conflict/
-              : scenario === "retarget"
+              : scenario === "retarget" || scenario === "account"
                 ? /changed/
                 : scenario === "lease"
                   ? /rejected|failed/i

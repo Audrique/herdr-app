@@ -16,7 +16,15 @@ function stack(size = 28) {
     stack: { number: 2, position: i + 1, size, base: { ref: "master" } },
   }));
   const counts = { details: 0, checks: 0, policy: 0, rules: 0, writes: 0, peak: 0 };
-  const host = { viewer: "user-1", repository: "repo-1", changed: 0, grouped: false, missing: 0, reads: 0 };
+  const host = {
+    viewer: "user-1",
+    repository: "repo-1",
+    changed: 0,
+    grouped: false,
+    missing: 0,
+    reads: 0,
+    switchAt: 0,
+  };
   let running = 0;
   const first = Promise.withResolvers<void>();
   const gate = Promise.withResolvers<void>();
@@ -34,6 +42,11 @@ function stack(size = 28) {
         return result(repository);
       }
       if (args[3] === "graphql") {
+        if (args[5].includes("HerdrReadScope(")) {
+          return result({
+            data: { viewer: { id: host.viewer }, repository: { id: host.repository, nameWithOwner: repo } },
+          });
+        }
         if (args[5].includes("HerdrStackPreview(")) {
           if (!host.grouped) {
             return { code: 1, stderr: "Field 'stackEntry' doesn't exist on type 'PullRequest'", stdout: "" };
@@ -76,6 +89,9 @@ function stack(size = 28) {
       await gate.promise;
       running--;
       const n = Number(args[3].split("/").at(-1));
+      if (host.switchAt === n) {
+        host.viewer = "another-user";
+      }
       const pr = members[n - 1];
       const data = rest(pr);
       if (n === host.changed) {
@@ -127,6 +143,27 @@ test("a large stack reuses grouped previews, rechecks rules, and reads all revis
   await done();
   expect(currentPage(panel).error).toContain("#28");
   expect(counts).toEqual({ details: 28, checks: 0, policy: 3, rules: 3, writes: 0, peak: 1 });
+});
+
+test("an account switch halfway through the live stack checks stops the PUT", async () => {
+  const { host, panel, open, done, gate, cx, counts } = stack();
+  host.grouped = true;
+  open();
+  gate.resolve();
+  await done();
+  const menu = visiblePage(panel, "merge");
+  const rows = panel.rows(menu);
+  menu.at = menu.selection.reconcile(
+    rows,
+    rows.findIndex((r) => r.id === "method:squash"),
+  );
+  panel.navigate("pick", cx);
+  host.switchAt = 14;
+  panel.navigate("pick", cx);
+  await done();
+  expect(host.viewer).toBe("another-user");
+  expect(counts.writes).toBe(0);
+  expect(currentPage(panel).error).toContain("account or repository");
 });
 
 test("a missing or stale layer and a different viewer stop the grouped read without fallback", async () => {

@@ -81,7 +81,7 @@ PY
 
   # A keyboard confirmation waits for both gates. Other cases activate
   # the painted button directly, with the same scope and result popup.
-  for scenario in keyboard rejection stale lost interrupted mismatch queue; do
+  for scenario in keyboard rejection stale account lost interrupted mismatch queue; do
     echo "$scenario" >"$HOME/case"
     key g g k
     # Account for the saved scroll offset and previous outcome. Both
@@ -111,11 +111,16 @@ PY
         click "$x" "$y" ;;
     esac
     expected=result
-    if [[ $scenario == rejection || $scenario == stale ]]; then expected=return; fi
+    if [[ $scenario == rejection || $scenario == stale || $scenario == account ]]; then expected=return; fi
     await view ".action == \"$expected\" and .popup"
     shot "$scenario-outcome"
-    if [[ $scenario == stale ]]; then
-      if grep -qx stale "$HOME/writes"; then fail "Stale PR merged"; fi
+    if [[ $scenario == stale || $scenario == account ]]; then
+      if grep -qx "$scenario" "$HOME/writes"; then fail "Changed target merged"; fi
+      if [[ $scenario == account ]]; then
+        [[ -e $HOME/changed-viewer ]]
+        grep -qx 'account repos/example/project/pulls/224' "$HOME/requests"
+        mv "$HOME/changed-viewer" "$HOME/viewer-restored"
+      fi
     else
       [[ $(grep -cx "$scenario" "$HOME/writes") -eq 1 ]]
     fi
