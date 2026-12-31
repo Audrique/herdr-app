@@ -314,6 +314,9 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
   if (item.mapHeader) {
     return mapTitle(line, item, item.mapHeader, t);
   }
+  if (item.id === "merge-scope" && heading) {
+    return line.py(6).font_semibold().whitespace_normal().child(heading);
+  }
   if (item.id?.startsWith("method:") && title && subtitle) {
     return line
       .border_1()

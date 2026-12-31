@@ -7,6 +7,7 @@ import { row } from "../controls.js";
 import { mergeParent } from "../navigation.js";
 import type { PageOf } from "../navigation.js";
 import { prose } from "../text.js";
+import { mergePreview } from "./preview.js";
 
 function mergeScope(layers: Array<Detail>) {
   const open = layers.filter((pr) => pr.state === "OPEN");
@@ -21,8 +22,8 @@ export function mergeTitle(action: Extract<PullAction, { kind: "merge" }>) {
   if (!stack) {
     return `${verb} ${scope}?`;
   }
-  const whole = stack.position === stack.size ? `stack #${stack.number} · ` : "";
-  return `${verb} ${whole}${scope} → ${stack.base.ref}?`;
+  const label = stack.position === stack.size ? `stack #${stack.number}` : `through #${target.number}`;
+  return `${verb} ${label}?`;
 }
 
 export function resultTitle(layers: Array<Detail>, status: MergeResult["status"]) {
@@ -59,6 +60,9 @@ export function confirmationRows(panel: RowActions, page: PageOf<"confirm-action
     return [row("No layers to publish", (cx) => panel.back(cx))];
   }
   if (operation.kind === "merge" && mergeParent(page)) {
+    const { pulls, effect } = mergePreview(operation.layers);
+    const join = operation.method === "queue" || operation.method === "rebase" ? " · " : " → ";
+    const description = pulls + join + effect[operation.method];
     const edit = row("Edit commit message…", (cx) => {
       page.editMessage = true;
       page.selection.resetList();
@@ -67,12 +71,12 @@ export function confirmationRows(panel: RowActions, page: PageOf<"confirm-action
     });
     return [
       ...(suggestedMessage(operation) ? (page.editMessage ? messageFields(panel) : [edit]) : []),
-      { ...row(mergeMethods[operation.method], (cx) => panel.publish(page, cx)), primary: true },
+      { ...row(mergeMethods[operation.method], (cx) => panel.publish(page, cx), description), primary: true },
     ];
   }
   const active = operation.layers.filter((pr) => pr.state === "OPEN");
   const create = operation.kind === "create";
-  const destination = target.stack?.base.ref ?? target.baseRefName;
+  const preview = mergePreview(operation.layers);
   const verb = !create && operation.method === "queue" ? "Queue" : "Merge";
   const title = create
     ? "Create stack on GitHub"
@@ -89,12 +93,12 @@ export function confirmationRows(panel: RowActions, page: PageOf<"confirm-action
     prose(
       create
         ? "Group these PRs on GitHub from bottom to top. Branches and commits stay unchanged."
-        : `${verb} into ${destination} on GitHub.${active.length > 1 ? " This includes every open lower layer." : ""}`,
+        : preview.scope +
+            " · " +
+            preview.effect[operation.method] +
+            (active.length > 1 ? " Includes every open lower layer." : ""),
     ),
     ...active.map((pr) => prose(`#${pr.number}  ${pr.headRefName} (${pr.headRefOid.slice(0, 7)}) → ${pr.baseRefName}`)),
-    ...(!create && operation.method === "squash" && active.length > 1
-      ? [prose(`GitHub creates ${active.length} commits, one per pull request.`)]
-      : []),
     ...(suggestedMessage(operation)
       ? messageFields(panel)
       : !create && active.length === 1 && (operation.method === "merge" || operation.method === "squash")

@@ -850,6 +850,12 @@ finishes computing or you resolve a conflict. **Blocked** or **Behind**
 can require a branch update, review or merge queue. Conversation also calls
 out pending or failed checks, including optional ones.
 
+The method picker shows the destination branch and what each method adds.
+**Through #N** includes the selected PR and its open dependencies below it.
+**Full stack** includes all open layers. Already merged layers do not add
+commits. For example, squashing three open PRs adds three commits to the
+destination branch. The confirmation shows this count again.
+
 To merge an open PR, press **m** in **Conversation** or choose
 **Merge pull request** below the checks. Herdr checks the repository's
 [merge methods](images/prs/merge-methods.png), your access and the target
