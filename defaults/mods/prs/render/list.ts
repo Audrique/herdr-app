@@ -11,7 +11,7 @@ import type { PanelControls } from "./controls.js";
 import { Input, Scrollbar, Textarea, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { div, list as measuredList } from "gpui-kit";
 
-function renderMeasuredList(
+export function renderMeasuredList(
   panel: PanelControls,
   page: Page,
   rows: Array<PullRow>,

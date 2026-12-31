@@ -843,6 +843,12 @@ Hiding the panel prevents further requests but cannot cancel one already sent.
 
 #### Merge options
 
+From the PR list press **m** and choose a method. The confirmation opens
+with the final merge or queue button outlined. Check the target and press
+**Enter** again to submit, or use **x** or **×** to dismiss the popup.
+While Herdr checks the stack and submits the request, further clicks or
+keypresses cannot resubmit it. The result stays visible until dismissed.
+
 The list and Conversation show GitHub’s merge status. **Ready** means
 GitHub reports a clean merge. **No conflicts** leaves other requirements
 unconfirmed. **Checking** and **Conflicts** let you refresh after GitHub

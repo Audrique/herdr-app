@@ -9,9 +9,16 @@ test_prs() {
   fi
   git init -q -b review "$folder"
   git -C "$folder" remote add origin https://github.com/example/project.git
-  printf '#!%s\n' "$BASH" >"$root/bin/gh"
-  cp "$helpers/../../tests/frontend/pull-requests/fixtures/description.md" "$HOME/description.md"
-  cat "$helpers/utilities/prs-gh.sh" >>"$root/bin/gh"
+  if [[ $suite == prs-merge ]]; then
+    printf '#!%s\n' "$python" >"$root/bin/gh"
+    cat "$helpers/utilities/prs-merge-gh.py" >>"$root/bin/gh"
+    echo 1 >"$HOME/stack-size"
+    echo preview >"$HOME/case"
+  else
+    printf '#!%s\n' "$BASH" >"$root/bin/gh"
+    cp "$helpers/../../tests/frontend/pull-requests/fixtures/description.md" "$HOME/description.md"
+    cat "$helpers/utilities/prs-gh.sh" >>"$root/bin/gh"
+  fi
   # Both panes report the same idle agent. Focus the left pane and verify
   # that only the rightmost one receives a confirmed review.
   local idle=$'\033]7501;state=idle:app=fixture\007'
@@ -51,6 +58,10 @@ PY
   click 818 27 # PRs, first of five utilities at the fixture's 1280px width
   field panel
   await test -f "$HOME/lists"
+  if [[ $suite == prs-merge ]]; then
+    test_prs_merge
+    return
+  fi
   # Resize belongs to the frame. The review keeps its own r below.
   key r h h
   await utility_frame prs-wide resize 416 722
@@ -701,10 +712,12 @@ TOML
   key m
   await merge_popup stack-keyboard
   key Return
-  await shared_state '.["nix-whistle.pr-view"].page == "confirm-action" and .["nix-whistle.pr-view"].row == "toolbar"'
+  await shared_state '.["nix-whistle.pr-view"].page == "confirm-action" and .["nix-whistle.pr-view"].row == null'
   workspace_return
-  await shared_state '.["nix-whistle.pr-view"].page == "confirm-action" and .["nix-whistle.pr-view"].row == "toolbar"'
+  await shared_state '.["nix-whistle.pr-view"].page == "confirm-action" and .["nix-whistle.pr-view"].row == null'
   shot stack-confirm-return
+  key k
+  await shared_state '.["nix-whistle.pr-view"].row == "toolbar"'
   key Return
   await shared_state '.["nix-whistle.pr-view"].page == "list"'
   workspace_return

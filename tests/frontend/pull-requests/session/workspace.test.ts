@@ -73,7 +73,8 @@ test("unmapping preserves loading, method, confirmation, list and focus without 
     expect(calls).toHaveLength(before);
     pick("Rebase and merge…");
     const confirm = visiblePage(panel, "confirm-action");
-    expect(confirm.control).toBe("close");
+    expect(confirm.control).toBeUndefined();
+    expect(panel.rows(confirm)[confirm.at].primary).toBeTrue();
     panel.navigate("last", cx);
     const target = confirm.at;
     hide();

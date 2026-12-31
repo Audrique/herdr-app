@@ -51,7 +51,6 @@ function choices(panel: RowActions, plan: BatchPlan): Array<PullRow> {
             parent: panel.page,
             plan,
             method,
-            control: "close",
             title: `${method === "queue" ? "Queue" : "Merge"} ${plan.pulls.length} PRs?`,
           },
           cx,

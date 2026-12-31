@@ -26,8 +26,10 @@ export function renderToolbar(panel: PanelControls, frame: Frame, t: Theme, popu
       ? title.slice(title.lastIndexOf("/") + 1)
       : title;
   const action = view?.action;
+  const progress = popup && !!page?.actionTitle;
   return h_flex()
-    .h(34)
+    .min_h(34)
+    .when(progress, (el) => el.py(5))
     .flex_none()
     .px(panel.narrow ? 4 : 7)
     .gap(panel.narrow ? 3 : 6)
@@ -56,7 +58,8 @@ export function renderToolbar(panel: PanelControls, frame: Frame, t: Theme, popu
       div()
         .flex_1()
         .min_w(0)
-        .truncate()
+        .when(!progress, (el) => el.truncate())
+        .when(progress, (el) => el.whitespace_normal().max_h(44))
         .font_semibold()
         .tooltip(title)
         .when(page?.kind === "diff", (el) => el.text_ellipsis_middle())

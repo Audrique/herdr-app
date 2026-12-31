@@ -19,7 +19,7 @@ import {
 } from "./pages/cursor.js";
 import { pageRows } from "./pages/rows.js";
 import { affectedPulls } from "./pages/merge/feedback.js";
-import { mergeTitle, resultTitle } from "./pages/merge/confirmation.js";
+import { mergeTitle, resultTitle, progressTitle } from "./pages/merge/confirmation.js";
 import { prepareBatch } from "./pages/merge/batch.js";
 import type { Agent, NewPage, Page, PageOf, PageUpdate, PageControl } from "./pages/navigation.js";
 import {
@@ -631,6 +631,14 @@ export default class PullRequests extends View {
     if (mergeParent(page)) {
       page.actionTitle = page.title?.replace(/\?$/, "");
       page.note = undefined;
+      if (page.kind === "confirm-action" && page.operation.kind === "merge") {
+        page.actionTitle = progressTitle(page.operation.layers);
+        page.note = page.operation.layers.at(-1)?.stack ? "Checking stack…" : "Checking pull request…";
+      }
+      page.control = undefined;
+      page.at = 0;
+      page.selection.resetList();
+      this.reveal = true;
     }
     page.posting = true;
     cx.notify();
@@ -662,8 +670,8 @@ export default class PullRequests extends View {
         }
         page.posting = false;
         if (this.current(page) && (page.kind === "confirm-action" || page.kind === "batch") && mergeParent(page)) {
-          page.control = affectedPulls(page).length < 2 ? "close" : undefined;
-          page.at = page.control ? 0 : 1;
+          page.control = undefined;
+          page.at = affectedPulls(page).length < 2 ? 0 : 1;
           page.selection.resetList();
           this.reveal = true;
         }
@@ -864,25 +872,32 @@ export default class PullRequests extends View {
       this.commitTitle.set_value(message.title);
       this.commitBody.set_value(message.body);
     }
-    this.show(
-      {
-        kind: "confirm-action",
-        control: popup ? "close" : undefined,
-        title:
-          operation.kind === "restack"
-            ? `Rebase stack #${operation.layers[0].stack?.number} → ${operation.layers[0].stack?.base.ref}?`
-            : popup && operation.kind === "merge"
-              ? mergeTitle(operation)
-              : operation.kind === "create"
-                ? "Create GitHub stack?"
-                : operation.kind === "append"
-                  ? `Add to stack #${operation.stack}?`
-                  : `${mergeMethods[operation.method]}?`,
-        parent: this.page,
-        operation,
-      },
-      cx,
-    );
+    const page = preparePage({
+      kind: "confirm-action",
+      control: popup && operation.kind !== "merge" ? "close" : undefined,
+      title:
+        operation.kind === "restack"
+          ? `Rebase stack #${operation.layers[0].stack?.number} → ${operation.layers[0].stack?.base.ref}?`
+          : popup && operation.kind === "merge"
+            ? mergeTitle(operation)
+            : operation.kind === "create"
+              ? "Create GitHub stack?"
+              : operation.kind === "append"
+                ? `Add to stack #${operation.stack}?`
+                : `${mergeMethods[operation.method]}?`,
+      parent: this.page,
+      operation,
+    });
+    if (popup && operation.kind === "merge") {
+      // The optional commit editor can precede the button. Resolve the
+      // actual primary action now, even before the next paint.
+      const rows = this.rows(page);
+      page.at = page.selection.reconcile(
+        rows,
+        rows.findIndex((item) => item.primary && item.action),
+      );
+    }
+    this.show(page, cx);
   }
 
   publish(page: PageOf<"confirm-action">, cx: Context) {
@@ -931,7 +946,21 @@ export default class PullRequests extends View {
               client,
               operation,
               (ms) => cx.sleep(ms),
-              () => this.checkCheckout(page),
+              async () => {
+                await this.checkCheckout(page);
+                if (operation.kind === "merge" && mergeParent(page)) {
+                  const stack = !!operation.layers.at(-1)?.stack;
+                  page.note =
+                    operation.method === "queue"
+                      ? stack
+                        ? "Queueing stack…"
+                        : "Queueing…"
+                      : stack
+                        ? "Merging stack…"
+                        : "Merging…";
+                  cx.notify();
+                }
+              },
             );
       if (!this.current(page)) {
         return;
