@@ -43,6 +43,47 @@ function keyboard(panel: Panel, keys = stock) {
 
 for (const keys of [stock, custom]) {
   const profile = keys === custom ? "remapped" : "default";
+  test(profile + " stack badge starts at the selected PR and preserves the list and links", async () => {
+    const { panel, host, tick, calls, cx } = listing();
+    const layers = Array.from({ length: 24 }, (_, i) => ({
+      ...pull(i + 81, "topic-" + i, "main"),
+      stackEntry: { position: i + 1, stack: { number: 42, size: 24, baseRefName: "main" } },
+    }));
+    host.open = layers;
+    host.labels = { "herdr.pr.92": layers[11].url };
+    await tick();
+    const list = currentPage(panel);
+    const { paint, press } = keyboard(panel, keys);
+    const opened: Array<number> = [];
+    panel.open = (n) => opened.push(n);
+    paint();
+    for (const [stroke, id] of [
+      [keys.first, "pr:92"],
+      ["shift-tab", "view-stack"],
+      ["enter", "layer:92"],
+      [keys.last, "layer:81"],
+      [keys.first, "layer:104"],
+      [keys.down, "layer:103"],
+    ]) {
+      press(stroke, cx);
+      expect(paint()).toBe(id);
+    }
+    expect(opened).toEqual([]);
+    press("enter", cx);
+    expect(opened).toEqual([103]);
+    panel.back(cx);
+    expect(currentPage(panel)).toBe(list);
+    expect(paint()).toBe("view-stack");
+    press("tab");
+    expect(paint()).toBe("pr:92");
+    panel.activateControl(list, "view-stack", cx);
+    expect(paint()).toBe("layer:92");
+    press("enter", cx);
+    expect(opened).toEqual([103, 92]);
+    expect(calls).toEqual(["graphql"]);
+    expect(panel.session.review.rows(panel.session.pulls).map((row) => row.number)).toEqual([92]);
+  });
+
   test(profile + " movement stays on the selected PR until explicit activation, even across a reorder", async () => {
     const { panel, tick, calls } = listing();
     await tick();
@@ -183,6 +224,23 @@ test("folded groups and a long virtual list never select a hidden row", async ()
   press("enter");
   press("gg");
   expect(paint()).toBe("pr:13");
+});
+
+test("a stale stack badge cannot retarget another stack or fall through to a PR", () => {
+  const { panel, cx, calls } = actionPanel(() => ({}));
+  panel.session.pulls = [liveTip, baseLayer];
+  const { paint, press } = keyboard(panel);
+  paint();
+  press("gg");
+  press("shift-tab");
+  expect(paint()).toBe("view-stack");
+  panel.session.pulls = [{ ...liveTip, stack: { ...liveTip.stack, number: 43 } }, baseLayer];
+  press("enter", cx);
+  expect(currentPage(panel).kind).toBe("list");
+  expect(paint()).toBeUndefined();
+  press("enter", cx);
+  expect(currentPage(panel).kind).toBe("list");
+  expect(calls).toEqual([]);
 });
 
 test("a native stack skips missing layers and the inert trunk even when only one layer remains", () => {

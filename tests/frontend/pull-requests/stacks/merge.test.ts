@@ -162,10 +162,16 @@ test("the popup retires the merge button and distinguishes confirmed, queued, pe
     const outcomes = panel.rows(page).filter((row) => row.id?.startsWith("outcome:"));
     expect(outcomes.map((row) => row.title)).toEqual(["#10", "#11"]);
     expect(outcomes[0].status).toBe(status === "merged" ? "Passed" : status === "failed" ? "Skipped" : "Pending");
+    // The expanded rows have painted. Collapse, G and Enter can all
+    // arrive before another frame, especially on a long stack.
+    page.at = page.selection.reconcile(panel.rows(page), page.at);
     panel.navigate("pick", cx);
     expect(panel.rows(page)).toHaveLength(titles.length);
     if (waiting) {
-      pick("Refresh result");
+      panel.navigate("last", cx);
+      expect(panel.rows(page)[page.at]?.id).toBe("refresh-result");
+      panel.navigate("pick", cx);
+      expect(page.refreshing).toBeTrue();
       await done();
       expect(page.title).toBe(title);
     }

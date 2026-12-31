@@ -340,10 +340,11 @@ those files or the generated guide. The app rewrites them on start.
   Use Link to session in Conversation or enter a number or same-origin URL
   under Link a pull request.
   Relinking restores local drafts. Preview stack shows a possible chain of
-  open session PRs. The stack badge by the PR state opens
-  the linked layers with the current one highlighted.
+  open session PRs. The stack badge by the PR state or in the selected
+  card’s toolbar opens the loaded layers across both list sections with
+  the current one highlighted. From a card use Shift+Tab, 0 and Enter.
   Ctrl+D and Ctrl+U page through long lists and stack previews.
-  Opening either view only uses loaded session PRs. Create stack on GitHub
+  Browsing changes no links. Create stack on GitHub
   in the preview and Merge pull request in Conversation require confirmation.
   A matching chain above the current tip appears in the same preview.
   Use Add to stack to confirm just the new layers from bottom to top.

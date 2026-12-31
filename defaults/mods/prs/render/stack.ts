@@ -1,12 +1,10 @@
 import type { Theme } from "../../../frontend.js";
-import type { Detail, PullRow, Stack } from "../../../types/pulls.js";
+import type { Detail, GitHubStack, PullRow, Stack } from "../../../types/pulls.js";
 import { mergeStatus } from "../github/client.js";
 import { h_flex, v_flex } from "gpui-base";
 import type { Color, Element } from "gpui-kit";
 import { div, svg } from "gpui-kit";
 
-// Match the GitHub merge button and status pills within the dark panel.
-export const mergeGreen = "#238636";
 export const prIcon = (name: "merged" | "discussion" | "diff" | "up", color: Color) =>
   svg(`mods/prs/${name}.svg`).size(14).flex_none().text_color(color);
 
@@ -14,6 +12,30 @@ export const icon = (name: string, color: Color) =>
   svg(`mods/workspace-chrome/${name}.svg`).size(14).flex_none().text_color(color);
 
 export const caption = (text: string, color: Color) => div().text_size(11).text_color(color).truncate().child(text);
+
+export function stackBadge(stack: GitHubStack, t: Theme, compact = false) {
+  const position = `${stack.position}/${stack.size}`;
+  return h_flex()
+    .flex_none()
+    .cursor_pointer()
+    .items_center()
+    .gap(4)
+    .px(6)
+    .py(3)
+    .rounded(6)
+    .bg(`${t.accent}18`)
+    .text_color(t.accent)
+    .hover((el) => el.bg(`${t.accent}33`))
+    .tooltip(`View stack #${stack.number} · ${stack.position} of ${stack.size}`)
+    .child(icon("layers", t.accent))
+    .child(
+      div()
+        .text_size(12)
+        .font_semibold()
+        .child(compact ? position : `Stack #${stack.number} · ${position}`),
+    )
+    .child(icon("chevron-down", t.accent).size(12));
+}
 
 // Keep the opening list to two lines. Only secondary text shrinks
 // between the PR number and status. The row tooltip has the full title.
@@ -82,7 +104,7 @@ export function banner(line: Element, stack: Stack, item: PullRow, t: Theme) {
 }
 
 export function mapTitle(line: Element, item: PullRow, state: NonNullable<PullRow["mapHeader"]>, t: Theme) {
-  const color = state.ready ? mergeGreen : t.muted;
+  const color = state.ready ? t.ansi2 : t.muted;
   return line
     .py(9)
     .gap(9)
@@ -94,7 +116,7 @@ export function mapTitle(line: Element, item: PullRow, state: NonNullable<PullRo
       h_flex()
         .gap(8)
         .items_start()
-        .child(h_flex().size(24).items_center().justify_center().rounded(12).bg(color).child(icon("layers", "#ffffff")))
+        .child(h_flex().size(24).items_center().justify_center().rounded(12).bg(color).child(icon("layers", t.canvas)))
         .child(
           v_flex()
             .min_w(0)
@@ -119,8 +141,7 @@ export function mapTitle(line: Element, item: PullRow, state: NonNullable<PullRo
 export function layer(line: Element, item: PullRow, t: Theme, bounded: boolean) {
   const { current, trunk, pr } = item;
   const status = pr && mergeStatus(pr, item.activity);
-  const color =
-    status?.color === "ansi2" ? "#3fb950" : status?.color === "ansi5" ? "#bc8cff" : status ? t[status.color] : t.muted;
+  const color = status?.color === "ansi5" ? "#bc8cff" : status ? t[status.color] : t.muted;
   const badge = item.proposed ? "Proposed" : status?.label === "Mergeable" ? "Ready" : (status?.label ?? "Open");
   const rail = () => div().absolute().left(16).w(2).bg(`${color}70`);
   line

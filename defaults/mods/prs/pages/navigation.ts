@@ -37,6 +37,7 @@ export type PageControl =
   | "refresh"
   | "close"
   | "stack-action"
+  | "view-stack"
   | "summary"
   | "conversation"
   | "files";
@@ -46,6 +47,7 @@ export type PageTarget = FocusTarget & { control?: PageControl };
 // retain callbacks or assume a virtual row is mounted.
 export class PageSelection extends ListSelection<PullRow> {
   targets: Array<PageTarget> = [];
+  readonly stacks = new Map<number, { member: number; stack: NonNullable<Detail["stack"]> }>();
   summary = false;
   private readonly kind: Page["kind"];
 
@@ -58,8 +60,12 @@ export class PageSelection extends ListSelection<PullRow> {
     const initial = this.count === undefined;
     const index = super.reconcile(rows, at);
     this.targets = [];
+    this.stacks.clear();
     this.summary = !!rows[1]?.tabs && !!rows[0].action;
     for (const [row, item] of rows.entries()) {
+      if (this.kind === "list" && item.pr?.stack && item.position && !item.proposed) {
+        this.stacks.set(row, { member: item.pr.number, stack: item.pr.stack });
+      }
       if (item.tabs || (row === 0 && rows[1]?.tabs)) {
         continue;
       }

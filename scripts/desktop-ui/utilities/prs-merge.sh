@@ -29,7 +29,7 @@ import subprocess, sys
 shot = Path(sys.argv[1])
 w = int(subprocess.check_output(["magick", shot, "-format", "%w", "info:"]))
 rgb = subprocess.check_output(["magick", shot, "-depth", "8", "rgb:-"])
-color = bytes.fromhex("238636")
+color = bytes.fromhex("A6BD91")
 rows = [i for i in range(len(rgb)//(w*3)) if color * 80 in rgb[(i*w+w-240)*3:(i+1)*w*3]
         or color * 80 in rgb[(i*w+w-365)*3:(i+1)*w*3]]
 if not rows or rows[-1] - rows[0] < 20:

@@ -76,6 +76,12 @@ export function stackAction(page: Page) {
   return page.kind === "stack" && (last === "create-stack" || last === "extend-stack") ? last : undefined;
 }
 
+export function selectedStack(page: Page) {
+  if (page.kind === "list" && !page.loading && !page.range) {
+    return page.selection.stacks.get(page.at);
+  }
+}
+
 function control(id: PageControl, region: string, start: number, row = 0): PageTarget {
   return { id, region, row, start, role: "control", control: id };
 }
@@ -96,6 +102,9 @@ export function pageTargets(page: Page) {
     }
     if (stackAction(page)) {
       targets.push(control("stack-action", "toolbar", 1));
+    }
+    if (selectedStack(page)) {
+      targets.push(control("view-stack", "toolbar", 1));
     }
     if (reviewable(page)) {
       targets.push(control("review", "toolbar", 2));
@@ -132,10 +141,14 @@ export function reconcileCursor(page: Page, rows: Array<PullRow>) {
   }
   const { selection, control } = page;
   const summary = selection.idAt(0);
+  const previous = selectedStack(page);
   page.at = selection.reconcile(rows, page.at);
+  const next = selectedStack(page);
   if (
     control &&
     ((control === "summary" && selection.idAt(0) !== summary) ||
+      (control === "view-stack" &&
+        (previous?.member !== next?.member || previous?.stack.number !== next?.stack.number)) ||
       !pageTargets(page).some((target) => target.control === control))
   ) {
     page.control = undefined;

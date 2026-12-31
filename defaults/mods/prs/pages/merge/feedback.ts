@@ -65,6 +65,9 @@ export function feedbackRows(panel: RowActions, page: Popup): Array<PullRow> {
         "Pull requests",
         (cx) => {
           page.expanded = !page.expanded;
+          // A following G must see the rows after this explicit fold,
+          // even if the next frame has not painted yet.
+          page.at = page.selection.reconcile(feedbackRows(panel, page), page.at);
           cx.notify();
         },
         null,

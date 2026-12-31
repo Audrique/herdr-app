@@ -7,7 +7,7 @@ import { discussion } from "../review/conversation.js";
 import type { Page, PageOf } from "../navigation.js";
 import { staleNotes } from "../review/drafts.js";
 import { draftPreview, label, prose, summary } from "../text.js";
-import { mergeBox, nativeStack, stackBanner } from "./stack.js";
+import { mergeBox, nativeStack, stackBanner, stackMap } from "./stack.js";
 
 export function overviewRows(panel: RowActions, page: PageOf<"detail">): Array<PullRow> {
   const { pr, activity } = page;
@@ -20,6 +20,7 @@ export function overviewRows(panel: RowActions, page: PageOf<"detail">): Array<P
   const tracked = linked.some((other) => other.number === pr.number);
   const stack = sessionStacks(linked, panel.session.review.repo).get(pr.number);
   const confirmed = stack?.number && !stack.proposed ? stack : nativeStack(pr, linked, panel.session);
+  const map = stackMap(pr, panel.session);
   const preview = stack && stack !== confirmed ? stackBanner(panel, stack, pr.number) : undefined;
   const checks = activity?.statusCheckRollup ?? [];
   const count = activity?.checkCount ?? checks.length;
@@ -36,7 +37,7 @@ export function overviewRows(panel: RowActions, page: PageOf<"detail">): Array<P
       id: resume?.id ?? "summary",
       title: resume?.title,
       pr,
-      action: confirmed ? stackBanner(panel, confirmed, pr.number).action : resume?.action,
+      action: map ? stackBanner(panel, map, pr.number).action : resume?.action,
     },
     { id: "tabs", tabs: true },
     ...(preview ? [preview] : []),
