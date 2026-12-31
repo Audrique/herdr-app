@@ -45,13 +45,13 @@ export function renderMeasuredList(
           .pb(item.map || item.mapHeader ? 0 : 3)
           .child(card);
   };
-  const id = sizes ? "pr-cards" : `pr-${page.kind}-${page.pr?.number ?? 0}`;
+  const id = sizes ? `pr-${page.kind}-cards` : `pr-${page.kind}-${page.pr?.number ?? 0}`;
   const count = rows.length - pinned;
   const key = (i: number) => rowId(rows[pinned + i]);
   const list = sizes
     ? v_virtual_list(id, count, sizes.slice(pinned), key, (range) =>
         Array.from({ length: range.end - range.start }, (_, i) => paint(pinned + range.start + i)),
-      ).track_scroll(panel.cards)
+      ).track_scroll(panel.cardScroll(page))
     : measuredList(id, count, key, (i) => paint(pinned + i)).track_scroll(panel.scroll);
   list.size_full().on_item_click((id, cx) => {
     const row = rows.find((item) => rowId(item) === id);
@@ -197,12 +197,12 @@ export function renderList(panel: PanelControls, page: Page, rows: Array<PullRow
     page.resume = undefined;
     if (resume && index >= pinned && index < rows.length) {
       if (page.cardSizes) {
-        restoreCard(panel.cards, page.cardSizes, index - pinned);
+        restoreCard(panel.cardScroll(page), page.cardSizes, index - pinned);
       } else {
         panel.scroll.scroll_to_item(index - pinned, resume.offset);
       }
     } else if (reveal) {
-      (page.cardSizes ? panel.cards : panel.scroll).scroll_to_item(Math.max(page.at - pinned, 0));
+      (page.cardSizes ? panel.cardScroll(page) : panel.scroll).scroll_to_item(Math.max(page.at - pinned, 0));
     }
     const list = renderMeasuredList(panel, page, rows, t, active, pinned);
     if (!pinned) {

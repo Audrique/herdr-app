@@ -134,6 +134,7 @@ export type NewPage = PageState &
     | { kind: "link"; parent: PageOf<"list"> }
     | {
         kind: "detail";
+        filesRequested?: boolean;
         activity?: Activity | null;
         timeline?: Timeline | null;
         showChecks?: boolean;

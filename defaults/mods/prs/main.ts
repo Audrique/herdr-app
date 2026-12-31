@@ -76,6 +76,7 @@ export default class PullRequests extends View {
   declare popupScroll: ScrollHandle;
 
   declare cards: VirtualListScrollHandle;
+  private declare stackCards: VirtualListScrollHandle;
 
   declare lines: VirtualListScrollHandle;
 
@@ -113,6 +114,7 @@ export default class PullRequests extends View {
     this.scroll = ScrollHandle.new();
     this.popupScroll = ScrollHandle.new();
     this.cards = VirtualListScrollHandle.new();
+    this.stackCards = VirtualListScrollHandle.new();
     this.lines = VirtualListScrollHandle.new();
     this.fileScroll = VirtualListScrollHandle.new();
     this.input = TextareaState.new({ placeholder: "Write a review note…", rows: 4 });
@@ -206,6 +208,12 @@ export default class PullRequests extends View {
       }
       cx.notify();
     });
+  }
+
+  // The stack preview has taller rows than the PR list. Keep the list's
+  // exact offset while browsing a stack, even when both are virtualized.
+  cardScroll(page: Page) {
+    return page.kind === "stack" ? this.stackCards : this.cards;
   }
 
   // A visit owns its requests, even if we leave and return to the same cwd.
@@ -337,6 +345,10 @@ export default class PullRequests extends View {
         const result = await request(cx);
         if (this.current(page)) {
           Object.assign(page, result);
+          if (this.page.kind === "detail" && this.page.filesRequested && this.page.pr) {
+            this.page.filesRequested = false;
+            this.switchTab(this.page, 1, cx);
+          }
         }
       } catch (error) {
         if (this.current(page) && (page.kind !== "list" || page.loading || page.refreshing)) {
@@ -592,7 +604,7 @@ export default class PullRequests extends View {
     this.typing = false;
     this.nav.normal();
     // The form reuses both fields. Release native focus even if the
-    // terminal is unavailable so reopening still starts on Cancel.
+    // terminal is unavailable so reopening honors the initial selection.
     if (this.page?.kind === "confirm-action") {
       editor.blur();
     }
@@ -1254,11 +1266,17 @@ export default class PullRequests extends View {
       }
       return;
     }
-    if (page && key === "browse-files" && !page.loading && !page.error) {
-      if (page.kind === "detail" && page.pr) {
+    if (page && key === "browse-files" && !page.error) {
+      if (page.kind === "detail") {
+        // A fast R f can arrive before the first loading frame. Keep
+        // only the requested tab on this page, never a delayed keypress.
+        if (page.loading) {
+          page.filesRequested = true;
+          return;
+        }
         return this.switchTab(page, 1, cx);
       }
-      if (page.kind === "files" && page.files.length) {
+      if (page.kind === "files" && !page.loading && page.files.length) {
         return this.changes.browseList(page, cx);
       }
     }
@@ -1319,7 +1337,7 @@ export default class PullRequests extends View {
     }
     if (
       moveCursor(page, key, () => {
-        const handle = page.kind === "diff" ? this.lines : page.cardSizes ? this.cards : this.scroll;
+        const handle = page.kind === "diff" ? this.lines : page.cardSizes ? this.cardScroll(page) : this.scroll;
         const file =
           page.kind === "files" && page.measuredFrom !== undefined
             ? this.scroll.list_position(Math.max(0, page.at - page.measuredFrom))

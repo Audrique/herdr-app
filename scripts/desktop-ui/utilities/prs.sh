@@ -37,7 +37,7 @@ test_prs() {
   # The shell can publish focus before the next GPUI paint. Wait for the
   # expected outline in the actual frame, including on software Vulkan.
   # Name, vertical search range, minimum edge length, optional panel
-  # bounds and minimum distance between the top and bottom edges.
+  # bounds and minimum/maximum distance between the top and bottom edges.
   outlined() {
     shot "$1"
     python3 - "$evidence/$1.png" "$root/outline-colors.json" "${@:2}" <<'PY'
@@ -46,9 +46,9 @@ from pathlib import Path
 color = bytes.fromhex(json.loads(Path(sys.argv[2]).read_text())["whistle"].removeprefix("#"))
 rgb = subprocess.check_output(["magick", sys.argv[1], "-depth", "8", "rgb:-"])
 top, bottom, length, *bounds = map(int, sys.argv[3:])
-left, width, height = bounds or (905, 1280, 0)
+left, width, height, *maximum = bounds or (905, 1280, 0)
 edges = [y for y in range(top, bottom) if color * length in rgb[(width*y+left)*3:width*(y+1)*3]]
-if not edges or edges[-1] - edges[0] < height:
+if not edges or not height <= edges[-1] - edges[0] <= (maximum[0] if maximum else bottom - top):
     sys.exit(1)
 Path(sys.argv[1]).with_suffix(".y").write_text(str((edges[0] + edges[-1]) // 2))
 PY
@@ -148,7 +148,9 @@ PY
   await files_verified 2
   sleep .5
   key g g k
-  await outlined expanded 95 160 200
+  # Capture both edges. A frame between gg and k can show the first
+  # card's top edge in the same band as the session heading.
+  await outlined expanded 95 160 200 905 1280 24
   # The outline stays on the heading. Wait for the cards underneath it
   # to disappear and return before moving to the first PR.
   session_fold() {
@@ -635,7 +637,8 @@ TOML
   await stack_ready
   cmp <(printf 'create\n') "$HOME/created"
   key g g k
-  await outlined creation-list 139 182 200 905 1280 24
+  # The creation receipt occupies one line above the session heading.
+  await outlined creation-list 175 214 200 905 1280 24
   merge_popup() {
     shot "$1"
     magick "$evidence/$1.png" -crop 350x320+910+250 -depth 8 -format '%c' histogram:info: |
@@ -1044,11 +1047,12 @@ PY
   details=$(wc -l <"$HOME/large-reads")
   key Escape
   await shared_state '.["nix-whistle.pr-view"].page == "detail"'
-  key shift+r
+  # Send f before the replacement Conversation can paint or return
+  # its first network read. The new page must honor the tab request.
+  key --delay 0 shift+r f
   refreshed_detail() { [[ $(wc -l <"$HOME/large-reads") -gt $details ]]; }
   await refreshed_detail
-  await shared_state '.["nix-whistle.pr-view"].page == "detail" and .["nix-whistle.pr-view"].action != "loading"'
-  key f
+  await shared_state '.["nix-whistle.pr-view"].page == "files" and .["nix-whistle.pr-view"].action != "loading"'
   await outlined batch-two-refresh 300 358 200 905 1280 42
   [[ $(grep -cF 'pulls/99/files?per_page=100&page=1' "$HOME/requests") -eq 1 ]]
   [[ $(grep -cF 'pulls/99/files?per_page=100&page=2' "$HOME/requests") -eq 2 ]]
@@ -1094,8 +1098,9 @@ PY
   key Escape
   key g g k
   # The virtual list may keep its heading in view or scroll it offscreen.
-  # Both edges of the preview action fit above the first full card in either case.
-  await outlined rollout-list 110 190 200 905 1280 24
+  # Distinguish the preview heading from the taller first PR painted
+  # between gg and k. They can start at exactly the same pixel.
+  await outlined rollout-list 110 190 200 905 1280 30 34
   key Return
   await shared_state '."nix-whistle.pr-view".action == "extend"'
   await outlined rollout-preview 82 226 200 905 1280 65
@@ -1142,7 +1147,8 @@ PY
   key Tab g g
   await outlined rollout-first 82 226 200 905 1280 65
   key Escape
-  await outlined rollout-back 110 190 200 905 1280 24
+  await outlined rollout-back 110 190 200 905 1280 30 34
+  cmp "$evidence/rollout-list.y" "$evidence/rollout-back.y"
   click 1050 "$(<"$evidence/rollout-back.y")"
   await opened_preview
   await outlined rollout-click 82 226 200 905 1280 65

@@ -42,7 +42,7 @@ export interface PanelControls {
   readonly nav: Utility;
   readonly session: PullSession;
   readonly typing?: boolean;
-  readonly cards: VirtualListScrollHandle;
+  cardScroll(page: Page): VirtualListScrollHandle;
   readonly lines: VirtualListScrollHandle;
   readonly fileScroll: VirtualListScrollHandle;
   readonly scroll: ScrollHandle;
