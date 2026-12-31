@@ -9,8 +9,11 @@ import type { Args, Target } from "./target.js";
 import { revisions, string } from "./target.js";
 
 export interface Outcome {
-  state: "preview" | "cancelled" | "failed" | "unconfirmed" | "handed-off" | "posted";
-  detail?: { recipient: string; kept: number } | { published: number; warning?: string };
+  state: "preview" | "cancelled" | "failed" | "unconfirmed" | "handed-off" | "posted" | "created" | "appended";
+  detail?:
+    | { recipient: string; kept: number }
+    | { published: number; warning?: string }
+    | { stack: number; added: number };
   error?: string;
 }
 
@@ -25,7 +28,9 @@ export interface Proposal {
   action: string;
   pulls: Array<Detail>;
   locks: Array<string>;
-  preview: { url: string; drafts: Array<Draft>; recipient?: Recipient; message?: string; keepsDrafts: boolean };
+  preview:
+    | { url: string; drafts: Array<Draft>; recipient?: Recipient; message?: string; keepsDrafts: boolean }
+    | { stack: number | null; destination: string; adding: Array<number>; tip?: number };
   execute(work: Execution): Promise<Outcome>;
 }
 

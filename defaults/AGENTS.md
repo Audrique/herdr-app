@@ -875,6 +875,10 @@ The main ones:
   for the idle neighboring agent. Only `prs.confirm` with the original
   checkout, a live token and `confirm: true` performs a send. Cancel
   with `prs.cancel` or read `prs.result` using the same scope and token.
+  `prs.stack` takes the same scope and PR number and distinguishes native
+  membership from a local suggestion. Pass `proposal.action` and the
+  complete `proposal.targets` array to `prs.preview` to create or append.
+  The first append target pins the existing tip.
 - Spaces: `space.new {name?, folder?, project?, tabs?, tab?, argv?, task?, machine?, focus?}`
   (machine: another machine from `hc machine ls`; omitted: the focused space's
   machine for keys and clicks, this computer for scripts; `""`: this computer.

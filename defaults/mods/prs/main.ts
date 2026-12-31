@@ -1001,8 +1001,8 @@ export default class PullRequests extends View {
       if (!this.current(page)) {
         return;
       }
-      if (typeof result === "string" || !mergeParent(page)) {
-        return this.refresh(cx, false, typeof result === "string" ? result : result.note);
+      if ("stack" in result || !mergeParent(page)) {
+        return this.refresh(cx, false, result.note);
       }
       // Retire the write control before the next paint, even if a click is queued.
       page.result = result;

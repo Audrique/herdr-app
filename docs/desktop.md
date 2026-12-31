@@ -793,6 +793,25 @@ A handoff keeps the notes and uses Core's idle check. On a lost reply,
 read the result. If it says `unconfirmed`, check the destination before
 making another request.
 
+#### Preview a stack from the CLI
+
+`prs.stack` lists GitHub membership and the local session's view separately.
+Read layers in base-to-tip order. `partial` means at least one layer is
+absent from that view. A compatible linked chain includes a `proposal`
+with `action` and `targets`. Pass the exact array of `{number,head,base}`
+objects to `prs.preview`.
+
+```sh
+herdr-app do prs.stack --space "$space" --pane "$pane" --repo "$repo" --number 42
+herdr-app do prs.preview --space "$space" --pane "$pane" --repo "$repo" --action create --targets "$targets"
+```
+
+For `append`, the first target is the existing tip. It is checked again
+and excluded from the additions. Review `preview.adding`, the destination
+and each revision before using the same single-use confirmation flow.
+If the links or order change, inspect the proposal again. Only GitHub
+can confirm that it created or extended the stack.
+
 #### List and refresh
 
 Moving between panes in one session keeps the current checkout, scroll

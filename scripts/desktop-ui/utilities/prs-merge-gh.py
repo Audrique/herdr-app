@@ -11,6 +11,7 @@ repo = "example/project"
 uuid = "630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42"
 size = int((home / "stack-size").read_text())
 case = (home / "case").read_text().strip()
+native_size = 0 if case == "cli-create" else 2 if case == "cli-append" else size
 args = sys.argv[1:]
 assert args[:3] == ["api", "--hostname", "github.com"]
 path = args[3]
@@ -46,7 +47,7 @@ def gate(stage):
 
 def card(i):
     number = 200 + i
-    entry = dict(position=i, stack=dict(number=20, size=size, baseRefName="main"))
+    entry = dict(position=i, stack=dict(number=20, size=native_size, baseRefName="main"))
     return dict(
         number=number, title=f"Search rollout, part {i}",
         url=f"https://github.com/{repo}/pull/{number}",
@@ -56,11 +57,18 @@ def card(i):
         baseRefName="main" if i == 1 else f"layer-{i - 1}",
         headRefOid=f"commit-{i}", baseRefOid=f"commit-{i - 1}",
         mergeable="MERGEABLE", mergeStateStatus="CLEAN", updatedAt="2026-09-11T12:00:00Z",
-        stackEntry=entry if size > 1 else None,
+        stackEntry=entry if 1 < native_size and i <= native_size else None,
     )
 
 
 record("requests", f"{case} {path}")
+if case in {"cli-create", "cli-append"} and "--method" in args:
+    record("writes", case)
+    assert "POST" in args
+    expected = [201, 202, 203] if case == "cli-create" else [203]
+    assert path == f"repos/{repo}/stacks" + ("/20/add" if case == "cli-append" else "")
+    assert [a for a in args if a.startswith("pull_requests")] == [f"pull_requests[]={n}" for n in expected]
+    send(dict(number=20, pull_requests=[dict(number=n) for n in (201, 202, 203)]))
 if case == "cli-review" and "--method" in args:
     record("writes", "comment")
     assert "POST" in args and path == f"repos/{repo}/issues/201/comments"
@@ -159,7 +167,7 @@ if match := re.fullmatch(r"repos/example/project/pulls/(2\d\d)", path):
         mergeable_state="clean", changed_files=2, additions=16, deletions=3, updated_at=pr["updatedAt"],
         head=dict(repo=dict(full_name=repo), ref=pr["headRefName"], sha=pr["headRefOid"]),
         base=dict(ref=pr["baseRefName"], sha=pr["baseRefOid"]),
-        stack=dict(position=i, number=20, size=size, base=dict(ref="main")) if size > 1 else None,
+        stack=dict(position=i, number=20, size=native_size, base=dict(ref="main")) if pr["stackEntry"] else None,
     ))
 record("unexpected", json.dumps(args))
 sys.exit(98)
