@@ -42,6 +42,12 @@ Missing checks are unknown. Readiness is advisory and changes over time.
 
 ## Show something when asked
 
+For PRs, use `herdr-app do prs.open --space "$space" --pane "$pane"
+--repo "$repo" --number 42 --head "$head" --base "$base"`. This selects
+the requested session and shows Overview. Add `--view changes` or
+`--view file --path search.ts`. If already shown, the same view keeps
+its reading position. An active editor or confirmation blocks the switch.
+
 New spaces and tabs are shown immediately unless the person moves elsewhere
 while the launch starts (use the returned IDs rather than assuming focus): only
 create them when asked.
