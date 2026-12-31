@@ -40,6 +40,14 @@ These queries leave focus and saved links unchanged. The PR panel can be
 closed. Local checkouts only. Check `ok`, `error` and `readiness.rulesKnown`.
 Missing checks are unknown. Readiness is advisory and changes over time.
 
+Use the same session, pane, repository and number with `prs.link`,
+`prs.unlink` and `prs.drafts`. Unlinking keeps local drafts. To save a
+local note, use `prs.draft` with both revisions and `--body`. For inline
+notes, add `--path` and `--line`, optionally `--start` and `--side LEFT`
+for a deletion. Edit with `--id` and `--previous` (the exact old body).
+Discard only a specifically requested note using `prs.discard` with those
+same two fields. None of these commands posts to GitHub.
+
 ## Show something when asked
 
 For PRs, use `herdr-app do prs.open --space "$space" --pane "$pane"

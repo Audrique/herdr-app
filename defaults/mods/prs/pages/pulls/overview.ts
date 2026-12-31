@@ -96,12 +96,10 @@ export function overviewRows(panel: RowActions, page: PageOf<"detail">): Array<P
     row(
       tracked ? "Unlink from session" : "Link to session",
       (cx) => {
-        panel.session.review.update(pr.number, (entry) => {
-          entry.reason = tracked ? "Hidden" : "Pinned";
-          if (!tracked) {
-            panel.session.folded.delete("session");
-          }
-        });
+        panel.session.review.setLinked(pr.number, !tracked);
+        if (!tracked) {
+          panel.session.folded.delete("session");
+        }
         // Removing a layer invalidates all previews in the history.
         // Returning to a cached Conversation could expose the removed PR.
         let list: Page = page;

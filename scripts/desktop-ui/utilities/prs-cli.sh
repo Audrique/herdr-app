@@ -67,6 +67,27 @@ test_prs_cli() {
   await cli_page files
   key Escape
   await cli_page detail
+  local -a pull=("${scope[@]}" --number 201)
+  action prs.unlink "${pull[@]}" | jq -e '.linked == false' >/dev/null
+  action prs.list "${scope[@]}" | jq -e '.linked == []' >/dev/null
+  action prs.link "${revision[@]}" | jq -e '.linked' >/dev/null
+  action prs.draft "${revision[@]}" --path ranking.ts --line 2 --body "Check an empty result" >"$evidence/draft.json"
+  local note
+  note=$(jq -er .draft.id "$evidence/draft.json")
+  action prs.drafts "${pull[@]}" --id "$note" | jq -e '.drafts[0].anchor.line == 2' >/dev/null
+  key r
+  await cli_page review
+  await outlined cli-review 81 155 200
+  if action prs.discard "${pull[@]}" --id "$note" --previous "wrong" >"$evidence/changed.json"; then
+    fail "Discarded a changed draft"
+  fi
+  action prs.draft "${revision[@]}" --id "$note" --previous "Check an empty result" --body "Cover empty results" >/dev/null
+  action prs.drafts "${pull[@]}" | jq -e '.drafts[0].body == "Cover empty results" and .drafts[0].anchor.path == "ranking.ts"' >/dev/null
+  shot cli-edited
+  action prs.discard "${pull[@]}" --id "$note" --previous "Cover empty results" | jq -e --arg note "$note" '.discarded == $note' >/dev/null
+  action prs.drafts "${pull[@]}" | jq -e '.drafts == []' >/dev/null
+  key Escape
+  await cli_page detail
   [[ ! -s $HOME/elsewhere.input ]]
   [[ ! -s $HOME/writes && ! -s $HOME/unexpected && ! -s $HOME/left.input && ! -s $HOME/right.input ]]
 }

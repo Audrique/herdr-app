@@ -269,6 +269,10 @@ function savedReviews(value: unknown): value is Record<number, Tracking> {
   );
 }
 
+export function newDraft(body: string, anchor?: Anchor | null): Draft {
+  return { body, anchor, id: `${Date.now()}-${Math.random()}` };
+}
+
 export class Review {
   readonly store: Pick<Storage, "getItem" | "setItem">;
   readonly repo: string;
@@ -297,6 +301,12 @@ export class Review {
       delete data[number];
     }
     this.store.setItem(this.key, JSON.stringify(data));
+  }
+
+  setLinked(number: number, linked: boolean) {
+    this.update(number, (item) => {
+      item.reason = linked ? "Pinned" : "Hidden";
+    });
   }
 
   private include(data: Record<number, Tracking>, reports: Iterable<number>, reason: "Reported" | "Checkout") {
