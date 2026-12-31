@@ -322,6 +322,7 @@ export function commentsOf(data: Json): Array<Comment> {
 
 export function checkedMergeRules(data: Json, repo: string) {
   const values = repository(data);
+  const viewer = required(field(object(object(data).data).viewer, "id"), "viewer");
   if (
     text(values.nameWithOwner)?.toLowerCase() !== repo.toLowerCase() ||
     (values.mergeQueue !== null && !field(values.mergeQueue, "id"))
@@ -352,6 +353,7 @@ export function checkedMergeRules(data: Json, repo: string) {
       return methods === null || (isArray(methods) && methods.includes(method));
     });
   return {
+    viewer,
     queue: values.mergeQueue !== null || nodes.some((rule) => rule.type === "MERGE_QUEUE"),
     preferred: preference === "merge" || preference === "squash" || preference === "rebase" ? preference : undefined,
     merge: !linear && permitted("MERGE") && flag(values.mergeCommitAllowed),
@@ -384,6 +386,9 @@ export function mergeReport(result: JsonObject) {
   return {
     status: text(result.status),
     uuid: field(result.details, "uuid"),
+    head: field(result.details, "expected_head_sha"),
+    method: field(result.details, "merge_method"),
+    action: field(result.details, "merge_action"),
     message: field(result.details, "message"),
   };
 }

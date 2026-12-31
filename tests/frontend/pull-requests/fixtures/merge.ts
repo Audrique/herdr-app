@@ -17,9 +17,10 @@ export const repository = {
   delete_branch_on_merge: false,
 };
 
-export function queueResponse(enabled: boolean) {
+export function queueResponse(enabled: boolean, viewer = "user-1") {
   return {
     data: {
+      viewer: { id: viewer },
       repository: {
         nameWithOwner: repo,
         mergeQueue: enabled ? { id: "queue" } : null,

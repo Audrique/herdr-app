@@ -28,6 +28,7 @@ export interface RowActions {
   resume(id: string): void;
   back(cx: Context): void;
   refresh(cx: Context): void;
+  refreshMerge(page: PageOf<"confirm-action">, cx: Context): void;
   show(page: NewPage, cx: Context): void;
   load(page: NewPage, cx: Context, request: Request): void;
   open(number: number, cx: Context, refresh?: boolean): void;

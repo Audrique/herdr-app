@@ -16,19 +16,22 @@ function stackOutcome(page: PageOf<"confirm-action">, number: number): PullRow {
   const { result, error } = page;
   if (error) {
     const failed = error.match(/^#\d+ · /)?.[0];
-    if (failed && !failed.startsWith(title + " ")) {
+    if (!failed?.startsWith(title + " ")) {
       return { title, status: "Skipped" };
     }
-    return { title, status: "Failed", subtitle: failed ? error.slice(failed.length) : undefined };
+    return { title, status: "Failed", subtitle: error.slice(failed.length) };
   }
   if (result?.status === "rebased" && !result.changed?.includes(number)) {
     return { title, status: "Skipped", tag: "Unchanged" };
   }
-  const status = result?.status ?? "pending";
+  if (result?.status === "merged" || result?.status === "rebased") {
+    return { title, tag: result.status === "merged" ? "Merged" : "Rebased", status: "Passed" };
+  }
+  const tag = result?.outcomes?.get(number) ?? "Unconfirmed";
   return {
     title,
-    tag: { merged: "Merged", rebased: "Rebased", enqueued: "Queued", pending: "Pending" }[status],
-    status: status === "enqueued" || status === "pending" ? "Pending" : "Passed",
+    tag,
+    status: tag === "Merged" ? "Passed" : tag === "Changed" || tag === "Closed" ? "Skipped" : "Pending",
   };
 }
 
@@ -56,23 +59,33 @@ export function feedbackRows(panel: RowActions, page: Popup): Array<PullRow> {
       subtitle: page.expanded && pulls.some((pr) => error?.startsWith(`#${pr.number} · `)) ? undefined : error,
     },
   ];
-  if (pulls.length < 2) {
-    return rows;
+  if (pulls.length >= 2) {
+    rows.push({
+      ...row(
+        "Pull requests",
+        (cx) => {
+          page.expanded = !page.expanded;
+          cx.notify();
+        },
+        null,
+        null,
+        "merge-results",
+      ),
+      collapsed: !page.expanded,
+    });
   }
-  rows.push({
-    ...row(
-      "Pull requests",
-      (cx) => {
-        page.expanded = !page.expanded;
-        cx.notify();
-      },
-      null,
-      null,
-      "merge-results",
-    ),
-    collapsed: !page.expanded,
-  });
-  if (page.expanded) {
+  if (!batch && waiting) {
+    rows.push(
+      row(
+        page.refreshing ? "Checking result…" : "Refresh result",
+        (cx) => panel.refreshMerge(page, cx),
+        null,
+        null,
+        "refresh-result",
+      ),
+    );
+  }
+  if (page.expanded && pulls.length >= 2) {
     const results = batch ? batchRows(panel, page) : pulls.map((pr) => stackOutcome(page, pr.number));
     for (const [i, result] of results.entries()) {
       const number = pulls[i].number;

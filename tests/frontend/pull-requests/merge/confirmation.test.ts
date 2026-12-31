@@ -72,6 +72,7 @@ test("Overview requires method and confirmation, pins the head and preserves dra
       `repos/${repo}/pulls/11/merge`,
       "-H",
       "X-GitHub-Api-Version: 2026-03-10",
+      "--include",
       "--method",
       "PUT",
       "-f",

@@ -1,5 +1,5 @@
 import type { ExecResult } from "herdr";
-import type { Json } from "../shared/json.js";
+import type { Json, JsonObject } from "../shared/json.js";
 import type { Detail, Comment, Anchor, Draft, Check, Activity } from "../../../types/pulls.js";
 import { parseJson } from "../shared/json.js";
 import {
@@ -18,6 +18,7 @@ import {
   timelineOf,
 } from "./responses.js";
 import { FILES_PER_BATCH } from "./files.js";
+import { mergeResponse, readOutcomes, validReceipt } from "./receipts.js";
 import { urlFor } from "../shared/projects/checkout.js";
 
 type Execute = (command: string, args: Array<string>) => Promise<ExecResult>;
@@ -107,8 +108,42 @@ export function github(exec: Execute, repo: string) {
   const api = (path: string, ...args: Array<string>) =>
     request(path ? `repos/${repo}/${path}` : `repos/${repo}`, ...args);
   // Use one REST version for stack membership, creation and merge checks.
-  const pullApi = async (path: string, ...args: Array<string>) =>
-    object(await api(path, "-H", "X-GitHub-Api-Version: 2026-03-10", ...args));
+  const version = ["-H", "X-GitHub-Api-Version: 2026-03-10"];
+  const pullApi = async (path: string, ...args: Array<string>) => object(await api(path, ...version, ...args));
+
+  function submitMerge(path: string, ...args: Array<string>): Promise<JsonObject> {
+    // Local guards run synchronously before dispatch. Once dispatched,
+    // even a process timeout may follow acceptance on GitHub.
+    const pending = exec("gh", [
+      "api",
+      "--hostname",
+      "github.com",
+      `repos/${repo}/${path}`,
+      ...version,
+      "--include",
+      "--method",
+      "PUT",
+      ...args,
+    ]);
+    return pending.then(mergeResponse, () => ({}));
+  }
+
+  async function outcomes(pulls: ReadonlyArray<Detail>, viewer: string) {
+    const fields = pulls.map(({ number }) => {
+      if (!Number.isSafeInteger(number) || number < 1) {
+        throw new Error("Invalid PR number.");
+      }
+      return `p${number}: pullRequest(number: ${number}) { number url headRefOid state isInMergeQueue }`;
+    });
+    const query = `query HerdrMergeResult($owner: String!, $name: String!) {
+      viewer { id }
+      repository(owner: $owner, name: $name) {
+        nameWithOwner
+        ${fields.join("\n")}
+      }
+    }`;
+    return readOutcomes(await graphql(query, ...repository), repo, pulls, viewer);
+  }
 
   async function policy() {
     return policyOf(await pullApi(""), repo);
@@ -116,6 +151,7 @@ export function github(exec: Execute, repo: string) {
 
   async function mergeRules(branch: string) {
     const query = `query($owner: String!, $name: String!, $branch: String!, $ref: String!) {
+      viewer { id }
       repository(owner: $owner, name: $name) {
         nameWithOwner viewerDefaultMergeMethod
         mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
@@ -205,6 +241,14 @@ export function github(exec: Execute, repo: string) {
   return {
     repo,
     pullApi,
+    submitMerge,
+    outcomes,
+    async getReceipt(number: number, uuid: string) {
+      if (!Number.isSafeInteger(number) || number < 1 || !validReceipt(uuid)) {
+        throw new Error("Invalid merge request.");
+      }
+      return pullApi(`pulls/${number}/merge-async/${uuid}`);
+    },
     policy,
     mergeRules,
     openPulls,

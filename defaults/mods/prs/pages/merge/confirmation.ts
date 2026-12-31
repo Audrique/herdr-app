@@ -1,5 +1,6 @@
 import type { Detail, PullRow } from "../../../../types/pulls.js";
-import type { MergeResult, PullAction } from "../../github/mutations.js";
+import type { PullAction } from "../../github/mutations.js";
+import type { MergeResult } from "../../github/receipts.js";
 import { mergeMethods, suggestedMessage } from "../../github/mutations.js";
 import { urlFor } from "../../shared/projects/checkout.js";
 import type { RowActions } from "../controls.js";
@@ -26,9 +27,17 @@ export function mergeTitle(action: Extract<PullAction, { kind: "merge" }>) {
   return `${verb} ${label}?`;
 }
 
-export function resultTitle(layers: Array<Detail>, status: MergeResult["status"]) {
-  const verb = { rebased: "Rebased", merged: "Merged", enqueued: "Queued", pending: "Merge pending ·" }[status];
-  return `${verb} ${mergeScope(layers)}`;
+export function resultTitle(layers: Array<Detail>, result: MergeResult) {
+  if (result.status === "rebased") {
+    return result.note;
+  }
+  if (result.status === "merged") {
+    return `Merged ${mergeScope(layers)}`;
+  }
+  if (result.status === "enqueued") {
+    return "Queue accepted";
+  }
+  return result.uuid ? "Merge pending" : "Merge unconfirmed";
 }
 
 export function confirmationRows(panel: RowActions, page: PageOf<"confirm-action">): Array<PullRow> {

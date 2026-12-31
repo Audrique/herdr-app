@@ -59,9 +59,9 @@ test("unknown queue status is explicit and a different or incomplete repository 
       expect(currentPage(panel).error).toContain("Cannot verify repository settings");
       expect(rows.map((row) => row.title)).toEqual(["Go back"]);
     } else {
-      expect(rows.some((row) => row.text?.includes("queue status unavailable"))).toBeTrue();
+      expect(rows.some((row) => row.text?.includes("Cannot verify merge rules"))).toBeTrue();
       expect(rows.some((row) => row.title === "Add to merge queue…")).toBeFalse();
-      expect(rows.some((row) => row.title === "Squash and merge…")).toBeTrue();
+      expect(rows.some((row) => row.title === "Squash and merge…")).toBeFalse();
     }
   }
 });
@@ -132,6 +132,7 @@ test("the GitHub viewer's default is checked only when the repository and queue 
       () => ({ ...repository, allow_rebase_merge: false }),
       () => ({
         data: {
+          ...queueResponse(queue).data,
           repository: {
             ...queueResponse(queue).data.repository,
             viewerDefaultMergeMethod: preferred,
@@ -164,6 +165,7 @@ test("the GitHub viewer's default is checked only when the repository and queue 
 function restrictions(nodes: Array<object>, linear = false, more = false) {
   return {
     data: {
+      ...queueResponse(false).data,
       repository: {
         ...queueResponse(false).data.repository,
         viewerDefaultMergeMethod: "MERGE",

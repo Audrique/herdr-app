@@ -20,9 +20,9 @@ case "$*" in
     settings
     echo policy >>"$HOME/policy"; exit ;;
   'api --hostname github.com graphql -f query=query('*'mergeQueue(branch: $branch)'*' -f owner=example -f name=project -f branch=main')
-    echo '{"data":{"repository":{"nameWithOwner":"example/project","viewerDefaultMergeMethod":"SQUASH","mergeCommitAllowed":true,"squashMergeAllowed":true,"rebaseMergeAllowed":false,"mergeQueue":null,"ref":{"refUpdateRule":null,"rules":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}}'
+    echo '{"data":{"viewer":{"id":"user-1"},"repository":{"nameWithOwner":"example/project","viewerDefaultMergeMethod":"SQUASH","mergeCommitAllowed":true,"squashMergeAllowed":true,"rebaseMergeAllowed":false,"mergeQueue":null,"ref":{"refUpdateRule":null,"rules":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}}'
     echo queue >>"$HOME/queue"; exit ;;
-  'api --hostname github.com repos/example/project/pulls/42/merge-async'"$version"' --method PUT -f sha=1234567 -f merge_action=direct_merge -f merge_method=squash')
+  'api --hostname github.com repos/example/project/pulls/42/merge-async'"$version"' --include --method PUT -f sha=1234567 -f merge_action=direct_merge -f merge_method=squash')
     [[ -f $HOME/stacked && ! -f $HOME/merged ]] || exit 98
     echo '{"status":"merged","details":{}}'
     echo merge >>"$HOME/merged"; exit ;;
@@ -61,7 +61,7 @@ case "$*" in
     if [[ -s $HOME/batch-writes ]]; then base=merged501; fi
     jq --argjson n "$number" --arg base "$base" '{number:$n,html_url:"https://github.com/example/project/pull/\($n)",title:(if $n==501 then .title else "Remember recent filters" end),draft:false,changed_files:.changedFiles,additions,deletions,state:"open",mergeable:true,mergeable_state:(if $n==501 then "unstable" else "clean" end),head:{repo:{full_name:"example/project"},ref:"batch-\($n)",sha:"head\($n)"},base:{ref:"main",sha:$base}}' <<<"$pr"
     exit ;;
-  'api --hostname github.com repos/example/project/pulls/50'[12]'/merge'"$version"' --method PUT -f sha=head50'[12]' -f merge_method=squash')
+  'api --hostname github.com repos/example/project/pulls/50'[12]'/merge'"$version"' --include --method PUT -f sha=head50'[12]' -f merge_method=squash')
     number=${4%/merge}; number=${number##*/}
     [[ $* == *"sha=head$number "* && -f $HOME/batch ]] || exit 98
     echo "$number" >>"$HOME/batch-writes"

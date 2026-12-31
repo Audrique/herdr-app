@@ -190,10 +190,10 @@ export function mergeRows(
   const popup = page.parent?.kind === "list";
   const notice = policy.archived
     ? "Archived repositories are read-only."
-    : policy.permissions?.push === false
+    : policy.permissions?.push !== true
       ? "You need write access to merge in this repository."
       : queue === null
-        ? "Merge queue status unavailable. Showing repository methods only."
+        ? "Cannot verify merge rules. Refresh to try again."
         : !methods.length && !(page.reason && page.queueOnly)
           ? "No merge method available."
           : queue && !popup

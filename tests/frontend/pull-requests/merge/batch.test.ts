@@ -32,7 +32,12 @@ function selectedPulls(
         const allowedMergeMethods = branches.allowed(required(args.at(-1)).slice("branch=".length));
         const rule = { type: "PULL_REQUEST", parameters: { allowedMergeMethods } };
         const ref = { rules: { nodes: [rule], pageInfo: { hasNextPage: false } } };
-        return { data: { repository: { ...response.data.repository, ref, viewerDefaultMergeMethod: "SQUASH" } } };
+        return {
+          data: {
+            ...response.data,
+            repository: { ...response.data.repository, ref, viewerDefaultMergeMethod: "SQUASH" },
+          },
+        };
       }
       const number = Number(args.at(-1)?.split("=")[1]);
       return {
